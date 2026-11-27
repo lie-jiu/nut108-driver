@@ -1,0 +1,7 @@
+# 运行依赖（Windows 10/11）
+hidapi>=0.14
+numpy>=1.24
+soundcard>=0.4
+pywebview>=5.0
+pystray>=0.19
+Pillow>=10.0

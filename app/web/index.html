@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NUT108</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1c1f26;
+    --line: #2a2f38;
+    --text: #e6e8ec;
+    --muted: #8b93a1;
+    --accent: #4c9aff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 18px; border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .3px; }
+  #status { color: var(--muted); font-size: 13px; }
+  #status.on { color: #4ade80; }
+  nav { display: flex; gap: 4px; padding: 10px 18px 0; }
+  nav button {
+    background: none; border: 0; color: var(--muted); padding: 8px 14px;
+    font: inherit; cursor: pointer; border-radius: 8px 8px 0 0;
+  }
+  nav button.active { background: var(--panel); color: var(--text); }
+  main { flex: 1; background: var(--panel); margin: 0 18px 18px; border-radius: 0 10px 10px 10px; padding: 20px; }
+  .hint { color: var(--muted); }
+  dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 16px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>NUT108</h1>
+    <span id="status">正在连接…</span>
+  </header>
+
+  <nav>
+    <button class="active" data-tab="conn">连接</button>
+    <button data-tab="effect">灯效</button>
+    <button data-tab="audio">律动</button>
+    <button data-tab="keymap">键位</button>
+    <button data-tab="setting">设置</button>
+  </nav>
+
+  <main>
+    <section id="tab-conn">
+      <dl id="info"><dt>状态</dt><dd class="hint">读取中…</dd></dl>
+    </section>
+    <section id="tab-effect" hidden><p class="hint">灯效页待实现</p></section>
+    <section id="tab-audio" hidden><p class="hint">律动页待实现</p></section>
+    <section id="tab-keymap" hidden><p class="hint">键位页待实现</p></section>
+    <section id="tab-setting" hidden><p class="hint">设置页待实现</p></section>
+  </main>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+
+  document.querySelectorAll("nav button").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.querySelectorAll("main section").forEach((s) => (s.hidden = true));
+      $("#tab-" + btn.dataset.tab).hidden = false;
+    };
+  });
+
+  const LABELS = {
+    connected: "已连接",
+    vid: "VID",
+    pid: "PID",
+    protocol: "协议版本",
+    leds: "逻辑灯数",
+    compact: "compact 模式",
+    link: "连接方式",
+  };
+
+  async function refresh() {
+    const el = $("#info");
+    if (!window.pywebview || !window.pywebview.api) {
+      el.innerHTML = '<dt>状态</dt><dd class="hint">未在 WebView2 里运行，界面可看但无数据</dd>';
+      return;
+    }
+    const info = await window.pywebview.api.device_info();
+    el.innerHTML = "";
+    for (const [k, label] of Object.entries(LABELS)) {
+      const v = info[k];
+      const text = typeof v === "boolean" ? (v ? "支持" : "不支持") : v ?? "—";
+      el.insertAdjacentHTML("beforeend", `<dt>${label}</dt><dd>${text}</dd>`);
+    }
+    const s = $("#status");
+    s.textContent = info.connected ? "已连接" : "未找到设备";
+    s.classList.toggle("on", !!info.connected);
+  }
+
+  window.addEventListener("pywebviewready", refresh);
+  refresh();
+</script>
+</body>
+</html>
