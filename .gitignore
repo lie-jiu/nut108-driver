@@ -15,3 +15,10 @@ state.json
 
 # 本地打包产物
 release/
+
+# Rust
+/target/
+**/*.rs.bk
+
+# Tauri
+/web-dist/

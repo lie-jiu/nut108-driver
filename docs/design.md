@@ -11,8 +11,25 @@
 | 有现成驱动能直接用吗 | **没有**。唯一形态接近的 DMLit 只适配 VEGA108，且它自己的适配电图明确写着"QMK/VIA 键盘别用 DMLit" |
 | 要逆向私有协议吗 | **不用**。NUT108 是 QMK + VIA（协议 12），键位和灯效参数都有标准命令，比 DMLit 那套厂商私有协议省事得多 |
 | 需要改固件吗 | **大部分不用**。灯效模式/亮度/速度/颜色、改键、逐键上色、休眠时间全部走现成通道；只有"实时读色""电量""连接方式"需要加命令 |
-| 外壳怎么做 | Python + pywebview(WebView2) + HTML，和 DMLit 同构，界面骨架可参考它（MIT） |
+| 外壳怎么做 | **Rust + Tauri 2（WebView2）+ HTML**，单文件 8–12 MB。详见 [plan.md](plan.md) |
+| 和 VIA 什么关系 | **配置类交给 VIA**（键位/宏/灯效参数它已全支持），我们只做律动、持久逐键上色、刷机 |
 | 工作量重心 | 不在协议，在 **UI + 状态管理 + 打包** |
+
+## 0.1 技术栈定案（2026-11-28）
+
+定为 **Rust**：`hidapi` + `flexaudio`（WASAPI 回环）+ `realfft` + `tauri` 2，单文件 8–12 MB、无运行时。
+
+各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
+
+| 语言 | 回环 | HID | 判语 |
+|---|---|---|---|
+| Rust | `flexaudio`（MIT）/ `maudio` | `hidapi` | **选定**：体积最小、无运行时 |
+| C# | `NAudio.WasapiLoopbackCapture` | `HidSharp` | 回环最省事，但单文件 70 MB 或需装 .NET |
+| Go | `gen2brain/malgo` → `malgo.Loopback` | — | 可用，GUI 生态偏弱 |
+| Electron/TS | `setDisplayMediaRequestHandler(audio:'loopback')` | WebHID | 可行但 150 MB |
+| Python | `PyAudioWPatch`（比现用的 `soundcard` 稳） | `hidapi` | 现状，产物形态吃亏 |
+
+详细 crate 清单、里程碑与风险见 [plan.md](plan.md)。Python 原型保留在 `prototypes/python/`，作为算法基准与对拍 fixture。
 
 ## 1. 先看轮子
 
@@ -65,13 +82,13 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 ## 4. 架构
 
 ```
-app/
-  nut108_app.py        入口：pywebview 窗口 + Api 桥 + 托盘
-  proto/via.py         VIA 协议：键位、灯效参数、custom channel、宏
-  proto/srgb.py        0x21–0x29：流式、compact、握手
-  engine/audio.py      AudioEngine（从 tools/nut108_stream.py 抽出，可热更参数）
-  web/index.html       界面：连接 / 灯效 / 律动 / 键位 / 设置
-  web/layout.json      由 nut108-via-v3.json 转出：109 键坐标 + 矩阵位置 + LED 编号
+crates/
+  nut108-core/     HID 设备 + VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x29）+ 灯表常量
+  nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
+  nut108-cli/      probe / solid / rainbow / wave / audio / off / keymap
+  nut108-app/      Tauri 2 壳：托盘、单实例、state.json、两页界面
+web/               界面资源（HTML/CSS/JS，复用 prototypes/python/web 的设计）
+prototypes/python/ 旧原型：算法基准与对拍 fixture，不再发版
 ```
 
 关键约束：
@@ -79,32 +96,26 @@ app/
 - **所有 raw HID 请求串行化**（一把锁）。律动 30 fps 在写、用户点"改键"也在写，不串行就是随机错包。
 - **只有采集线程碰 HID**；UI 线程只改参数（`gain/desat/fps` 原子赋值），不直接写设备。
 - 律动运行时点"改键" → 先自动停律动，改完再恢复（DMLit 也是这个思路）。
-- CLI 保留：`tools/nut108_stream.py` 改成薄壳，复用 `engine/audio.py`，不破坏现有用法。
+- **CLI 与 GUI 共用同一个 core**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
 ## 5. 页面
 
-| 页 | 内容 |
-|---|---|
-| 连接 | 设备名/VID:PID、固件协议版本、灯数 130、compact 支持、连接方式、电量（能读就显示） |
-| 灯效 | 模式网格（来自 `rgb_matrix` 效果表）、亮度、速度、颜色轮、方向（待定）。切模式即释放律动 |
-| 律动 | 音频源下拉、灵敏度、去白、帧率、**21 段实时频谱预览**、带宽占用条（`包/s / 200`） |
-| 键位 | 键盘图（来自 VIA JSON）+ 5 层切换 + 点键改键 + 键码表搜索 + 整层保存/恢复 |
-| 逐键上色 | 调色板 + 点键上色 + 批量（全选/WASD/数字键/方向键）+ "写入键盘"（EEPROM）或"仅本次"（RAM） |
-| 设置 | 休眠时间、开机自启、关窗口行为、恢复默认、固件刷写入口 |
+配置类页面**全部不自己做** —— VIA（`usevia.app` + nut108-via 的定义）已经支持键位、宏、层、灯效模式/亮度/速度/颜色、自定义键名。我们只保留两页：
+
+| 页 | 内容 | 为什么必须自己做 |
+|---|---|---|
+| 律动 | 回环设备下拉、gain / desat / fps、启停、21 段实时频谱预览、带宽占用条（`包/s / 200`） | VIA 没有音频采集，也不认识 `0x24` / `0x29` |
+| 设备 | 握手信息（协议版本 / 灯数 / 固件类型 / compact）、键位备份与恢复、逐键上色、固件刷写入口 | 厂商 `rgb_record` 通道与 WB32 DFU 都不在 VIA 范围内 |
+
+> 逐键上色即使以后做成"点键上色"画布，也不与 VIA 重叠：VIA 的 Lighting 页只有单个 `color` 控件，没有键位画布。
 
 带宽条不是装饰：这次"运动太快就断"的根因就是 450 包/s 超了 200 的上限，把它可视化，用户自己能判断该不该降帧率。
 
 ## 6. 里程碑
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| P0 | `proto/via.py` + `proto/srgb.py` + 全局 HID 锁；CLI 改薄壳 | `probe` / `audio` / 键位导出三项行为与现在完全一致 |
-| P1 | 壳 + 连接页 | 启动 2 s 内显示"已连接 130 灯 · compact ✓" |
-| P2 | 灯效页 + 律动页 | 点模式键盘真的变；律动页频谱预览与键盘同步；带宽条显示 90/200 |
-| P3 | 键位页 | 读出现有 5 层、改一个键、写回、重新读出校验一致 |
-| P4 | 逐键上色 + 设置页 | 上色后断电重启仍在（EEPROM 路径）；休眠时间可改 |
-| P5 | 托盘 + 自启 + 状态记忆 + 最小化暂停 | 关窗口进托盘，CPU < 1% |
-| P6 | 固件补命令 `0x2A/0x2B` + 打包发布 | 干净机器双击可用；`GET_LED_RGB` 预览准确 |
+已从 Python 阶段的 P0–P6 重排为 Rust 阶段的 **M0–M6**，含每步验收标准与 crate 选型 —— 见 [plan.md §4](plan.md)。
+
+一句话顺序：**先协议（M1）→ 再音频（M2）→ CLI 对齐（M3）→ 界面（M4）→ 打包（M5）**，固件补命令放最后。
 
 ## 7. 风险
 
@@ -112,11 +123,11 @@ app/
 2. **VIA 抢设备**：VIA 网页/客户端占着 raw HID 时我们会写失败 → 启动时探测并提示关掉 VIA。
 3. **电量/无线通道未知**：`md_*` 无线模块的电源管理命令没有文档，需要抓 2.4G 通道的包才能确认。列为可选项，做不了就从 UI 撤掉。
 4. **方向参数**：QMK VIA 通道不暴露 effect flags，要做只能加命令，收益低，先不做。
-5. **打包**：`collect_data_files('webview')` 必须加，否则前端拿不到 `window.pywebview.api`；`hidapi.dll` 要显式 `--add-binary`。
+5. **打包**：Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时要在启动器里引导安装；`hidapi` 依赖 C 编译链，CI 用 `windows-latest` 自带的 MSVC。回环首选 `flexaudio`，太新的话退 `wasapi` 手写，用 trait 隔离。
 6. **键位图数据**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 的伪键（其实是侧灯条占位），渲染时要单独处理，别当成真键。
 
 ## 8. 不做的事
 
 - 不 fork DMLit 代码库（协议层 100% 不同，fork 后同步上游成本高于收益）；只参考结构与交互，MIT 允许，注明来源。
-- 不做网页版驱动（音频回环要用户每次手点共享屏幕，体验倒退）。
-- 不重写 VIA 的完整键码编辑器体验，只做常用集合 + 搜索。
+- 不做纯浏览器版驱动：浏览器里 `getDisplayMedia` 要用户每次手点共享屏幕，体验倒退。Electron 虽能静默回环（`audio:'loopback'`），但 150 MB 的体积换不来什么，Rust 壳更划算。
+- 不在我们自己的 UI 里重做键位 / 灯效参数编辑器 —— 那部分 VIA 已经做完了，重做只是复刻。
