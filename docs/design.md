@@ -1,6 +1,6 @@
 # NUT108 完整驱动 — 设计方案
 
-> 目标：不是"音乐律动小工具"，而是 **NUT108 的一体化驱动**（对齐 [DMLit](https://github.com/MoChaPF/DMLit) 的形态）：连接状态、键位改键、灯效模式、逐键上色、音乐律动、休眠设置、托盘常驻、开机自启。
+> 目标：不是"音乐律动小工具"，而是 **NUT108 的一体化驱动**：先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)，完成连接、改键、宏、灯效、逐键上色、休眠和配置方案，再叠加音乐律动、刷机与托盘常驻。
 >
 > 本文是设计稿，先定边界与顺序，再动手。
 
@@ -11,13 +11,13 @@
 | 有现成驱动能直接用吗 | **没有**。唯一形态接近的 DMLit 只适配 VEGA108，且它自己的适配电图明确写着"QMK/VIA 键盘别用 DMLit" |
 | 要逆向私有协议吗 | **不用**。NUT108 是 QMK + VIA（协议 12），键位和灯效参数都有标准命令，比 DMLit 那套厂商私有协议省事得多 |
 | 需要改固件吗 | **大部分不用**。灯效模式/亮度/速度/颜色、改键、逐键上色、休眠时间全部走现成通道；只有"实时读色""电量""连接方式"需要加命令 |
-| 外壳怎么做 | **Rust + Tauri 2（WebView2）+ HTML**，单文件 8–12 MB。详见 [plan.md](plan.md) |
-| 和 VIA 什么关系 | **配置类交给 VIA**（键位/宏/灯效参数它已全支持），我们只做律动、持久逐键上色、刷机 |
-| 工作量重心 | 不在协议，在 **UI + 状态管理 + 打包** |
+| 外壳怎么做 | **Rust + Tauri 2（WebView2）+ React + React Three Fiber**，3D 键盘使用 Three.js；便携 exe 目标 ≤25 MB。详见 [plan.md](plan.md) |
+| 和 VIA 什么关系 | **基础配置自己做，但保持 VIA 协议兼容**；VIA 定义提供布局/键码，并保留为高级配置与排障工具 |
+| 工作量重心 | v0.1 在 **官方功能对标 + 写后读回 + Profile 状态管理**；音频与刷机后置 |
 
 ## 0.1 技术栈定案（2026-11-28）
 
-定为 **Rust**：`hidapi` + `flexaudio`（WASAPI 回环）+ `realfft` + `tauri` 2，单文件 8–12 MB、无运行时。
+定为 **Rust 核心 + Web 前端**：`hidapi` + `flexaudio`（WASAPI 回环）+ `realfft` + `tauri` 2；GUI 使用 React + TypeScript + Mantine + React Three Fiber，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
 
 各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
 
@@ -29,7 +29,7 @@
 | Electron/TS | `setDisplayMediaRequestHandler(audio:'loopback')` | WebHID | 可行但 150 MB |
 | Python | `PyAudioWPatch`（比现用的 `soundcard` 稳） | `hidapi` | 现状，产物形态吃亏 |
 
-详细 crate 清单、里程碑与风险见 [plan.md](plan.md)。Python 原型保留在 `prototypes/python/`，作为算法基准与对拍 fixture。
+详细 crate 清单、里程碑与风险见 [plan.md](plan.md)。Python 原型保留在 `prototypes/python/`，仅作历史骨架；完整协议与算法基准以 plan 中固定的官方页面和固件 commit 为准。
 
 ## 1. 先看轮子
 
@@ -85,37 +85,41 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 crates/
   nut108-core/     HID 设备 + VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x29）+ 灯表常量
   nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
-  nut108-cli/      probe / solid / rainbow / wave / audio / off / keymap
-  nut108-app/      Tauri 2 壳：托盘、单实例、state.json、两页界面
-web/               界面资源（HTML/CSS/JS，复用 prototypes/python/web 的设计）
-prototypes/python/ 旧原型：算法基准与对拍 fixture，不再发版
+  nut108-cli/      probe / keymap / macro / light / rgb / sleep / profile（audio 在 v0.2）
+  nut108-app/      Tauri 2 commands/events、托盘、单实例
+web/               React + TypeScript + Vite + Mantine + R3F 3D 键盘
+prototypes/python/ 旧原型：历史骨架，不再发版
 ```
 
 关键约束：
 
-- **所有 raw HID 请求串行化**（一把锁）。律动 30 fps 在写、用户点"改键"也在写，不串行就是随机错包。
-- **只有采集线程碰 HID**；UI 线程只改参数（`gain/desat/fps` 原子赋值），不直接写设备。
-- 律动运行时点"改键" → 先自动停律动，改完再恢复（DMLit 也是这个思路）。
+- **所有 raw HID 请求串行化**，由单一设备 actor 持有句柄；React/3D 与 CLI 只发命令，JS 不直接访问 HID。
+- Rust 下发 `KeyLayout` / `KeyVisual`，3D 与 2D 共用布局；前端只回传选中键、层和草稿。
+- 改键、宏、灯效、RGB record 都进入 `Servicing` 独占状态，关键写入后读回。
+- v0.2 律动运行时点"改键" → 先自动停律动，完成配置后再由用户恢复。
 - **CLI 与 GUI 共用同一个 core**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
 ## 5. 页面
 
-配置类页面**全部不自己做** —— VIA（`usevia.app` + nut108-via 的定义）已经支持键位、宏、层、灯效模式/亮度/速度/颜色、自定义键名。我们只保留两页：
+v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部交给 VIA：
 
-| 页 | 内容 | 为什么必须自己做 |
+| 页 | 内容 | 版本 |
 |---|---|---|
-| 律动 | 回环设备下拉、gain / desat / fps、启停、21 段实时频谱预览、带宽占用条（`包/s / 200`） | VIA 没有音频采集，也不认识 `0x24` / `0x29` |
-| 设备 | 握手信息（协议版本 / 灯数 / 固件类型 / compact）、键位备份与恢复、逐键上色、固件刷写入口 | 厂商 `rgb_record` 通道与 WB32 DFU 都不在 VIA 范围内 |
+| 改键 | VIA 风格 3D 键盘、层切换、键码分类、拖放/点选赋值、自定义键码、2D 精确模式 | v0.1 |
+| 灯效 | 官方效果列表、亮度/速度/颜色、3D 逐键 HS 预览与编辑、保存 | v0.1 |
+| 宏 | 宏动作、延迟、录制、导入/导出、写入 | v0.1 |
+| 配置/其他 | 配置方案、设备版本、休眠、EEPROM 重置、厂商 `0x21` 设置 | v0.1 |
+| 律动 | 回环设备、gain/desat/fps、21 段电平、包/s 统计 | v0.2 |
 
-> 逐键上色即使以后做成"点键上色"画布，也不与 VIA 重叠：VIA 的 Lighting 页只有单个 `color` 控件，没有键位画布。
+配置方案是主机侧数据，不冒充固件槽位；原生版存 `%APPDATA%`，支持官方 JSON 导入导出。所有写操作都走同一 runtime，并在关键操作后读回。
 
-带宽条不是装饰：这次"运动太快就断"的根因就是 450 包/s 超了 200 的上限，把它可视化，用户自己能判断该不该降帧率。
+3D 首版使用 `RoundedBox + CanvasTexture Atlas`，懒加载并按需渲染，WebGL 失败时退回 2D；复用 VIA App 的 GPL 代码或资产必须保留版权与许可声明。
 
 ## 6. 里程碑
 
-已从 Python 阶段的 P0–P6 重排为 Rust 阶段的 **M0–M6**，含每步验收标准与 crate 选型 —— 见 [plan.md §4](plan.md)。
+已重排为 Rust 阶段的 **M0–M8**，含官方功能对标、协议、写后读回、Profile 与发布验收 —— 见 [plan.md §10](plan.md)。
 
-一句话顺序：**先协议（M1）→ 再音频（M2）→ CLI 对齐（M3）→ 界面（M4）→ 打包（M5）**，固件补命令放最后。
+一句话顺序：**官方基线快照 → VIA 协议 → 改键/宏 → 灯效/RGB/休眠 → 四模块 GUI → v0.1 发布 → 音频律动 → 刷机与固件扩展**。
 
 ## 7. 风险
 
@@ -130,4 +134,4 @@ prototypes/python/ 旧原型：算法基准与对拍 fixture，不再发版
 
 - 不 fork DMLit 代码库（协议层 100% 不同，fork 后同步上游成本高于收益）；只参考结构与交互，MIT 允许，注明来源。
 - 不做纯浏览器版驱动：浏览器里 `getDisplayMedia` 要用户每次手点共享屏幕，体验倒退。Electron 虽能静默回环（`audio:'loopback'`），但 150 MB 的体积换不来什么，Rust 壳更划算。
-- 不在我们自己的 UI 里重做键位 / 灯效参数编辑器 —— 那部分 VIA 已经做完了，重做只是复刻。
+- 不无限复刻 VIA 的高级功能；v0.1 只对标官方 Web Driver 的日常配置范围，额外高级设置仍可使用 VIA。

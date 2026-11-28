@@ -1,21 +1,22 @@
 # nut108-driver
 
-WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：音乐律动、实时推流、逐键上色、键位备份、固件刷写。
+WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**计划阶段**。技术栈已定案 Rust，实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 是已验证过的原型，只作算法参考。
+> 状态：**计划阶段**。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
 
 ## 这是什么，不是什么
 
-NUT108 本身就是 QMK + VIA，**配置类功能不需要我们重做**：
+NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 VIA 协议兼容**：
 
-| 功能 | 用谁 |
+| 功能 | 版本 / 实现 |
 |---|---|
-| 键位 / 宏 / 层 / 灯效模式·亮度·速度·颜色 / 自定义键名 | **VIA**（`usevia.app` + [nut108-via](https://github.com/lie-jiu/nut108-via) 的键盘定义） |
-| 音乐律动（实时推流） | 本仓库 |
-| 持久逐键上色（厂商 `rgb_record` 通道） | 本仓库 |
-| 固件刷写 / 回滚 / 键位备份 | 本仓库 |
+| 连接、5 层改键、宏、灯效模式·亮度·速度·颜色 | **本仓库 v0.1**，与 VIA 协议兼容 |
+| 4 通道持久逐键上色（厂商 `rgb_record`） | **本仓库 v0.1** |
+| 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
+| 音乐律动（实时推流） | **本仓库 v0.2** |
+| 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
 
-VIA 没有插件机制、会在同一个 raw HID 端点上和我们抢写、且是 GPL-3.0，所以只做"它做不了的那部分"。
+基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。
 
 ## 相关仓库
 
@@ -24,22 +25,24 @@ VIA 没有插件机制、会在同一个 raw HID 端点上和我们抢写、且�
 | [nut108-via](https://github.com/lie-jiu/nut108-via) | VIA 键盘定义（109 键 row/col + 坐标 + 灯效菜单 + 21 个自定义键码） |
 | [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) | QMK 固件补丁：`0x21`–`0x29` 流式灯效通道 + 预编译固件（含原厂回滚包） |
 
-**必须先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 的固件**，原生固件不接受推流。
+**仅音乐律动需要先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件**；v0.1 的改键、宏、灯效和逐键上色应直接兼容原厂固件。
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
 | [docs/design.md](docs/design.md) | 设计方案：现成方案调研、能力矩阵、协议边界、架构 |
-| [docs/plan.md](docs/plan.md) | 实施计划：crate 选型、仓库结构、M0–M6 里程碑与验收标准、风险 |
-| [prototypes/python/](prototypes/python/) | Python 原型（pywebview + hidapi），律动算法以它为准 |
+| [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8 里程碑与验收标准、风险 |
+| [prototypes/python/](prototypes/python/) | Python 历史骨架；协议常量可参考，完整算法以计划中固定的外部 commit 为准 |
 
 ## 技术栈（定案）
 
 Rust 2024 · MSRV 1.85 · `hidapi` · `flexaudio`（WASAPI 回环）· `realfft` · `tauri` 2
 
-选型理由与备选方案见 [docs/plan.md §1](docs/plan.md)。
+GUI：React + TypeScript + Vite + Mantine + React Three Fiber / Drei / Three.js；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。
+
+依赖清单与备选方案见 [docs/plan.md §5](docs/plan.md)。
 
 ## License
 
-MIT。固件部分（[nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb)）衍生自 QMK，为 GPL-2.0。
+本仓库主机代码采用 **GNU GPL v3.0**，Copyright © 2026 lie-jiu。固件部分（[nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb)）衍生自 QMK，为 GPL-2.0，作为独立作品分发；若未来随主机一起捆绑，需单独审查组合分发许可。
