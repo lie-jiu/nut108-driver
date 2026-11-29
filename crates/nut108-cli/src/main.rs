@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::mpsc::channel;
+use std::thread;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
@@ -16,8 +18,10 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
-use nut108_core::types::{HsColor, LightingState};
-use nut108_runtime::connect::{connect, connect_reconnecting};
+use nut108_core::types::{HsColor, LightingState, MacroBuffer};
+use nut108_runtime::apply::{ApplyPlan, StageStatus, capture_profile};
+use nut108_runtime::connect::{connect, connect_reconnecting, data_dir};
+use nut108_runtime::profile_store::{DeviceScope, Profile, ProfileStore};
 use nut108_runtime::{DeviceState, ReconnectPolicy, Snapshot};
 
 const SCHEMA: &str = "nut108.keymap/1";
@@ -246,13 +250,77 @@ enum RgbAction {
 
 #[derive(Debug, Subcommand)]
 enum ProfileAction {
-    /// 列出配置方案（M4）
-    List,
-    /// 应用某个方案（M4）
-    Apply {
-        /// 方案名或序号
+    /// 列出本地方案
+    List {
+        /// 输出 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 显示一个方案
+    Show {
+        /// 方案 id
+        id: String,
+        /// 输出完整 JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// 把设备当前状态保存为新方案
+    Save {
+        /// 方案名
         name: String,
     },
+    /// 应用方案（键位 → 宏 → 灯效 → RGB → 休眠）
+    Apply {
+        /// 方案 id
+        id: String,
+        /// 只显示将写入的内容，不碰设备
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 重命名
+    Rename {
+        /// 方案 id
+        id: String,
+        /// 新名字
+        name: String,
+    },
+    /// 复制为新方案
+    Copy {
+        /// 源方案 id
+        id: String,
+        /// 新名字
+        name: String,
+    },
+    /// 删除方案
+    Delete {
+        /// 方案 id
+        id: String,
+        /// 确认删除
+        #[arg(long)]
+        yes: bool,
+    },
+    /// 导出方案 JSON
+    Export {
+        /// 方案 id
+        id: String,
+        /// 目标文件
+        path: PathBuf,
+    },
+    /// 导入方案（自有格式或官方 keycode-profile.json）
+    Import {
+        /// 源文件
+        path: PathBuf,
+    },
+    /// 恢复一份完整方案文件（含应用前自动备份）
+    Restore {
+        /// 方案文件
+        path: PathBuf,
+        /// 只显示将写入的内容
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 列出应用前自动备份
+    Backups,
 }
 
 /// 键位备份文件。
@@ -277,12 +345,9 @@ struct KeymapDevice {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    if cli.portable {
-        eprintln!("提示：--portable 尚未接入 ProfileStore（M4）");
-    }
     let _ = cli.verbose;
 
-    match run(cli.command) {
+    match run(cli.command, cli.portable) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("错误：{error}");
@@ -318,13 +383,16 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
         | Command::Rgb {
             action: RgbAction::Fill { .. } | RgbAction::Set { .. },
         } => Some(WRITE),
+        Command::Profile {
+            action: ProfileAction::Apply { dry_run, .. } | ProfileAction::Restore { dry_run, .. },
+        } => (!*dry_run).then_some(WRITE),
         // 无法从载荷判断读写，一律按可能写入处理。
         Command::Raw { .. } => Some(RAW),
         _ => None,
     }
 }
 
-fn run(command: Command) -> Result<()> {
+fn run(command: Command, portable: bool) -> Result<()> {
     if let Some(warning) = webhid_warning(&command) {
         eprintln!("{warning}");
     }
@@ -340,7 +408,7 @@ fn run(command: Command) -> Result<()> {
             interval_ms,
             heartbeat_ms,
         } => watch(interval_ms, heartbeat_ms),
-        Command::Profile { .. } => Err(Error::Protocol("配置方案尚未实现（M4）".into())),
+        Command::Profile { action } => profile(action, portable),
     }
 }
 
@@ -1048,6 +1116,410 @@ fn rgb(action: RgbAction) -> Result<()> {
     }
 }
 
+fn profile(command: ProfileAction, portable: bool) -> Result<()> {
+    let store = profile_store(portable)?;
+    match command {
+        ProfileAction::List { json } => {
+            let listing = store.list()?;
+            for broken in &listing.broken {
+                eprintln!(
+                    "警告：{} 无法解析（{}），已隔离到 {}",
+                    broken.path.display(),
+                    broken.reason,
+                    broken.quarantined.as_ref().map_or_else(
+                        || "（改名失败）".to_string(),
+                        |path| path.display().to_string()
+                    )
+                );
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&listing.profiles)?);
+                return Ok(());
+            }
+            if listing.profiles.is_empty() {
+                println!(
+                    "还没有方案。用 `nut108 profile save <名字>` 把设备当前状态保存为第一个方案。"
+                );
+                return Ok(());
+            }
+            println!(
+                "{:<20}  {:<18}  {:<10}  {:<22}  内容",
+                "ID", "名称", "来源", "更新时间"
+            );
+            for profile in &listing.profiles {
+                println!(
+                    "{:<20}  {:<18}  {:<10}  {:<22}  {}",
+                    profile.id,
+                    profile.name,
+                    source_label(profile.source),
+                    profile.updated_at,
+                    if profile.partial {
+                        "仅键位"
+                    } else {
+                        "完整"
+                    }
+                );
+            }
+            println!(
+                "\n共 {} 个（上限 {}）；目录 {}",
+                listing.profiles.len(),
+                nut108_runtime::profile_store::MAX_PROFILES,
+                store.root().display()
+            );
+            Ok(())
+        }
+        ProfileAction::Show { id, json } => {
+            let profile = resolve_profile(&store, &id)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&profile)?);
+            } else {
+                print_profile(&profile);
+            }
+            Ok(())
+        }
+        ProfileAction::Save { name } => {
+            let connection = connect()?;
+            let mut profile = capture_profile(&connection.client, &name)?;
+            connection.close();
+            store.save(&mut profile)?;
+            println!(
+                "已保存方案「{}」（{}）：{} 层键位 / 宏 {} / 灯效 / RGB 147 格 / 休眠 {} 分钟",
+                profile.name,
+                profile.id,
+                profile.keymap.as_ref().map_or(0, Vec::len),
+                profile
+                    .macros
+                    .as_ref()
+                    .map_or_else(|| "—".to_string(), macro_summary),
+                profile.sleep_minutes.unwrap_or(0)
+            );
+            Ok(())
+        }
+        ProfileAction::Apply { id, dry_run } => {
+            let profile = resolve_profile(&store, &id)?;
+            apply_profile_file(&profile, dry_run, portable)
+        }
+        ProfileAction::Rename { id, name } => {
+            let profile = resolve_profile(&store, &id)?;
+            let renamed = store.rename(&profile.id, &name)?;
+            println!("已重命名：{} → {}", profile.name, renamed.name);
+            Ok(())
+        }
+        ProfileAction::Copy { id, name } => {
+            let profile = resolve_profile(&store, &id)?;
+            let copy = store.duplicate(&profile.id, &name)?;
+            println!("已复制为「{}」（{}）", copy.name, copy.id);
+            Ok(())
+        }
+        ProfileAction::Delete { id, yes } => {
+            if !yes {
+                return Err(Error::Profile("删除方案不可撤销，确认请加 --yes".into()));
+            }
+            let profile = resolve_profile(&store, &id)?;
+            store.delete(&profile.id)?;
+            println!("已删除方案「{}」（{}）", profile.name, profile.id);
+            Ok(())
+        }
+        ProfileAction::Export { id, path } => {
+            let profile = resolve_profile(&store, &id)?;
+            store.export_to(&profile.id, &path)?;
+            println!("已导出「{}」到 {}", profile.name, path.display());
+            Ok(())
+        }
+        ProfileAction::Import { path } => {
+            let outcome = store.import_file(&path)?;
+            for warning in &outcome.warnings {
+                eprintln!("警告：{warning}");
+            }
+            println!(
+                "已导入「{}」（{}，{}）",
+                outcome.profile.name,
+                outcome.profile.id,
+                if outcome.degraded {
+                    "仅键位"
+                } else {
+                    "完整"
+                }
+            );
+            Ok(())
+        }
+        ProfileAction::Restore { path, dry_run } => {
+            let text = fs::read_to_string(&path)
+                .map_err(|error| Error::Io(format!("读取 {} 失败: {error}", path.display())))?;
+            let profile: Profile = serde_json::from_str(&text)
+                .map_err(|error| Error::Profile(format!("方案文件无效: {error}")))?;
+            if profile.format != nut108_runtime::profile_store::PROFILE_FORMAT {
+                return Err(Error::Profile(format!(
+                    "不是 nut108.profile（format={}）",
+                    profile.format
+                )));
+            }
+            if !profile.has_payload() {
+                return Err(Error::Profile("方案不含任何可应用的内容".into()));
+            }
+            println!("恢复自 {}（原名「{}」）", path.display(), profile.name);
+            apply_profile_file(&profile, dry_run, portable)
+        }
+        ProfileAction::Backups => {
+            let dir = backup_dir(portable)?;
+            let mut entries = fs::read_dir(&dir)
+                .map_err(|error| Error::Io(format!("读取备份目录失败: {error}")))?
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
+                .collect::<Vec<_>>();
+            entries.sort();
+            if entries.is_empty() {
+                println!("备份目录为空：{}", dir.display());
+                return Ok(());
+            }
+            println!("应用前自动备份（{}）：", dir.display());
+            for path in entries {
+                println!("  {}", path.display());
+            }
+            println!("\n恢复：nut108 profile restore <文件>");
+            Ok(())
+        }
+    }
+}
+
+fn source_label(source: nut108_runtime::profile_store::ProfileSource) -> &'static str {
+    use nut108_runtime::profile_store::ProfileSource;
+    match source {
+        ProfileSource::Capture => "设备保存",
+        ProfileSource::Import => "自有导入",
+        ProfileSource::OfficialImport => "官方导入",
+        ProfileSource::Duplicate => "副本",
+    }
+}
+
+fn profile_store(portable: bool) -> Result<ProfileStore> {
+    if portable {
+        let program_dir = program_dir()?;
+        ProfileStore::open_portable(&program_dir)
+    } else {
+        Ok(ProfileStore::open_default())
+    }
+}
+
+fn program_dir() -> Result<PathBuf> {
+    let exe = std::env::current_exe()
+        .map_err(|error| Error::Io(format!("取可执行文件路径失败: {error}")))?;
+    exe.parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| Error::Io("可执行文件没有父目录".into()))
+}
+
+fn backup_dir(portable: bool) -> Result<PathBuf> {
+    let base = if portable { program_dir()? } else { data_dir() };
+    let dir = base.join("backups");
+    fs::create_dir_all(&dir).map_err(|error| Error::Io(format!("创建备份目录失败: {error}")))?;
+    Ok(dir)
+}
+
+fn resolve_profile(store: &ProfileStore, key: &str) -> Result<Profile> {
+    if let Ok(profile) = store.load(key) {
+        return Ok(profile);
+    }
+    let listing = store.list()?;
+    let matches = listing
+        .profiles
+        .iter()
+        .filter(|profile| profile.name == key)
+        .collect::<Vec<_>>();
+    match matches.len() {
+        1 => store.load(&matches[0].id),
+        0 => Err(Error::Profile(format!(
+            "找不到方案 {key}（既不是 id，也不是任何方案名）"
+        ))),
+        count => Err(Error::Profile(format!(
+            "名称 {key} 对应 {count} 个方案，请改用 id"
+        ))),
+    }
+}
+
+fn print_profile(profile: &Profile) {
+    println!("名称        {}", profile.name);
+    println!("ID          {}", profile.id);
+    println!("来源        {}", source_label(profile.source));
+    println!(
+        "设备        {:04X}:{:04X}  {}×{} / {} 层 / {:?}",
+        profile.device.vendor_id,
+        profile.device.product_id,
+        profile.device.rows,
+        profile.device.cols,
+        profile.device.layers,
+        profile.device.firmware_kind
+    );
+    println!("创建        {}", profile.created_at);
+    println!("修改        {}", profile.updated_at);
+    match &profile.keymap {
+        Some(layers) => println!(
+            "键位        {} 层 × {}",
+            layers.len(),
+            layers.first().map_or(0, Vec::len)
+        ),
+        None => println!("键位        —"),
+    }
+    if let Some(macros) = &profile.macros {
+        println!("宏          {}", macro_summary(macros));
+    } else {
+        println!("宏          —");
+    }
+    match profile.lighting {
+        Some(state) => println!(
+            "灯效        效果 {} / 亮度 {} / 速度 {} / H{} S{}",
+            state.effect, state.brightness, state.speed, state.color.h, state.color.s
+        ),
+        None => println!("灯效        —"),
+    }
+    match &profile.rgb {
+        Some(cells) => println!("RGB         {} 格（记录 3）", cells.len()),
+        None => println!("RGB         —"),
+    }
+    match profile.sleep_minutes {
+        Some(minutes) => println!("休眠        {minutes} 分钟"),
+        None => println!("休眠        —"),
+    }
+}
+
+fn print_plan(plan: &ApplyPlan) {
+    if let Some(layers) = &plan.keymap {
+        println!(
+            "键位        {} 层 × {}（只写方案包含的层）",
+            layers.len(),
+            layers.first().map_or(0, Vec::len)
+        );
+    }
+    if let Some(macros) = &plan.macros {
+        println!("宏          {}", macro_summary(macros));
+    }
+    if let Some(state) = plan.lighting {
+        println!(
+            "灯效        效果 {} / 亮度 {} / 速度 {} / H{} S{}",
+            state.effect, state.brightness, state.speed, state.color.h, state.color.s
+        );
+    }
+    if let Some(cells) = &plan.rgb {
+        println!("RGB         {} 格（记录 3）", cells.len());
+    }
+    if let Some(minutes) = plan.sleep_minutes {
+        println!("休眠        {minutes} 分钟");
+    }
+    let stages = plan
+        .stages()
+        .iter()
+        .map(|stage| stage.label())
+        .collect::<Vec<_>>()
+        .join(" → ");
+    println!("阶段        {stages}");
+}
+
+/// 宏缓冲的一句话摘要：有效字节数（去掉容量补零）/ 容量 / 非空宏条数。
+fn macro_summary(macros: &MacroBuffer) -> String {
+    match MacroSet::decode(&macros.bytes) {
+        Ok(set) => {
+            let used = set.trimmed().encode().len();
+            let non_empty = set
+                .macros
+                .iter()
+                .filter(|actions| !actions.is_empty())
+                .count();
+            format!(
+                "有效 {used} 字节 / 容量 {} / {non_empty} 条非空",
+                macros.capacity
+            )
+        }
+        Err(_) => format!(
+            "原始 {} 字节 / 容量 {}（无法解析，将按原样写回）",
+            macros.bytes.len(),
+            macros.capacity
+        ),
+    }
+}
+
+/// 应用一份方案：校验作用域 → 自动备份 → 单事务逐阶段写入。
+fn apply_profile_file(profile: &Profile, dry_run: bool, portable: bool) -> Result<()> {
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    let target = DeviceScope::from_device(&handshake.info, &handshake.capabilities);
+    if let Err(error) = profile.ensure_compatible(&target) {
+        connection.close();
+        return Err(error);
+    }
+    let plan = ApplyPlan::from_profile(profile);
+    if plan.stages().is_empty() {
+        connection.close();
+        return Err(Error::Profile("方案不含任何可应用的内容".into()));
+    }
+
+    if dry_run {
+        print_plan(&plan);
+        connection.close();
+        println!("dry-run：未写入设备");
+        return Ok(());
+    }
+
+    let backup = capture_profile(&connection.client, "pre-apply")?;
+    let backup_path = write_backup(&backup, portable)?;
+    println!("当前状态已备份：{}", backup_path.display());
+
+    let (progress_tx, progress_rx) = channel::<nut108_runtime::apply::ApplyProgress>();
+    let printer = thread::spawn(move || {
+        while let Ok(progress) = progress_rx.recv() {
+            let detail = progress
+                .detail
+                .as_deref()
+                .map_or_else(String::new, |detail| format!("（{detail}）"));
+            let mark = match progress.status {
+                StageStatus::Started => "…",
+                StageStatus::Finished => "✓",
+                StageStatus::Failed => "✗",
+            };
+            eprintln!("{mark} {}{detail}", progress.stage.label());
+        }
+    });
+    let result = connection.client.apply_profile(plan, progress_tx);
+    let _ = printer.join();
+    let report = result?;
+    connection.close();
+
+    for stage in &report.stages {
+        println!(
+            "{}  {}{}",
+            if stage.ok { "✓" } else { "✗" },
+            stage.stage.label(),
+            stage
+                .detail
+                .as_deref()
+                .map_or_else(String::new, |detail| format!("：{detail}"))
+        );
+    }
+    if report.complete {
+        println!("完成：全部阶段读回一致");
+        return Ok(());
+    }
+
+    let failed = report
+        .failed_stage
+        .map_or("未知", nut108_runtime::apply::WriteStage::label);
+    Err(Error::Profile(format!(
+        "应用在「{failed}」阶段失败；已写阶段保留，不自动回滚。\n恢复到应用前状态：nut108 profile restore {}",
+        backup_path.display()
+    )))
+}
+
+fn write_backup(profile: &Profile, portable: bool) -> Result<PathBuf> {
+    let dir = backup_dir(portable)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs());
+    let path = dir.join(format!("pre-apply-{stamp}.json"));
+    let text = serde_json::to_string_pretty(profile)?;
+    fs::write(&path, text).map_err(|error| Error::Io(format!("写入备份失败: {error}")))?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1119,7 +1591,33 @@ mod tests {
             ),
             (
                 Command::Profile {
-                    action: ProfileAction::List,
+                    action: ProfileAction::List { json: false },
+                },
+                false,
+            ),
+            (
+                Command::Profile {
+                    action: ProfileAction::Apply {
+                        id: "p-1".into(),
+                        dry_run: false,
+                    },
+                },
+                true,
+            ),
+            (
+                Command::Profile {
+                    action: ProfileAction::Apply {
+                        id: "p-1".into(),
+                        dry_run: true,
+                    },
+                },
+                false,
+            ),
+            (
+                Command::Profile {
+                    action: ProfileAction::Save {
+                        name: "日常".into(),
+                    },
                 },
                 false,
             ),
