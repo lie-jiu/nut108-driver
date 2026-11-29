@@ -5,7 +5,7 @@
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 全部完成**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-`main` 与 `origin/main` 上次同步于 2026-11-29 18:22；本次改动（runtime 自动重连 + CLI `watch` + 文档）尚未提交，工作区不干净。
+`main` 与 `origin/main` 已同步于 HEAD `1c0756a`（2026-11-29 19:23 推送）；本次改动（runtime 自动重连 + CLI `watch` + 文档）已提交上线，工作区干净。
 **120 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
 
 ## 2. 提交链（最新在前）
