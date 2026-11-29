@@ -116,9 +116,9 @@ React → Tauri 适配 ┘                         │
 
 **跨进程设备租约**
 
-- v0.1 用 Windows 命名互斥量按设备接口标识独占 HID；GUI 与 CLI 不并发打开同一设备。
+- v0.1 用 `fs4` 独占文件锁（`%LOCALAPPDATA%\nut108-driver\device-<hash>.lock`，写入 PID 与设备路径便于诊断）按设备接口标识独占 HID，必要时可换 Windows 命名互斥量；GUI 与 CLI 不并发打开同一设备。
 - 未取得租约的进程返回 `DeviceBusy`，提示关闭占用者；不允许“打开试试”或绕过租约。
-- ProfileStore 使用独立跨进程互斥；写入流程为同目录临时文件 → flush → 原子替换，避免 GUI/CLI 互相覆盖。
+- ProfileStore 使用独立的跨进程文件锁（与设备租约锁分开、不兼用）；写入流程为同目录临时文件 → flush → 原子替换，避免 GUI/CLI 互相覆盖。
 - 只有一个进程能写设备，但 ProfileStore 仍可能被 CLI 读写，因此两把锁不可合并成 UI 层的“单实例”判断。
 
 ## 4. 改键

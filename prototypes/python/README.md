@@ -20,7 +20,7 @@ python main.py
 
 **当前不可直接运行**：目录从 `app/` 改名为 `prototypes/python/` 后，`main.py` 里的 `from app.proto import ...` 已失效；`engine/audio.py::_run()` 也未实现。这里只做静态参考，不投入修复成本。
 
-依赖 `hidapi`、`numpy`、`soundcard`、`pywebview`。注意 `soundcard` 在部分声卡上抓回环会失败，Rust 版改用 `flexaudio`（或回退 `wasapi`）。
+依赖 `hidapi`、`numpy`、`soundcard`、`pywebview`。注意 `soundcard` 在部分声卡上抓回环会失败，Rust 版改用 `wasapi` 0.28 系统回环 + `rubato` 重采样；`flexaudio` 只留 feature spike，不进 v0.2 主路径。
 
 ## 不要做的事
 

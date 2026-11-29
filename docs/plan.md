@@ -466,7 +466,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 路径：`%APPDATA%\nut108-driver\`；`--portable` 时使用程序目录。
 
 - `state.json` 保存窗口状态、当前 Profile、设备偏好，带 schema version。
-- Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持跨进程互斥量，避免 GUI/CLI 互相覆盖。
+- Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持**独立的**跨进程文件锁（`fs4`，与设备租约锁分开、不兼用），避免 GUI/CLI 互相覆盖。
 - 不存密钥；损坏 JSON 不覆盖原文件，保留 `.broken` 供诊断。
 - 导入文件先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。
 - `--portable` 写入程序目录前必须验证目录可写；安装在 `Program Files` 等只读位置时明确报错，不静默回退。
