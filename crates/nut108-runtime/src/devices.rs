@@ -3,6 +3,7 @@
 //! 只做只读枚举：列出 `0x342D:0xE554` 且 usage page 为 `0xFF60` 的接口。
 //! 打开、握手、actor 与写事务在 M1a。
 
+use nut108_core::error::{Error, Result};
 use nut108_core::protocol::{PRODUCT_ID, USAGE_PAGE, VENDOR_ID};
 use serde::Serialize;
 
@@ -38,10 +39,9 @@ impl HidInterface {
 }
 
 /// 枚举所有 HID 接口并过滤出 NUT108。
-///
-/// 失败时返回字符串错误：M1a 会换成 `nut108_core::Error`，这里保持 spike 轻量。
-pub fn enumerate_nut108() -> Result<Vec<HidInterface>, String> {
-    let api = hidapi::HidApi::new().map_err(|error| format!("初始化 hidapi 失败: {error}"))?;
+pub fn enumerate_nut108() -> Result<Vec<HidInterface>> {
+    let api = hidapi::HidApi::new()
+        .map_err(|error| Error::Transport(format!("初始化 hidapi 失败: {error}")))?;
 
     Ok(api
         .device_list()
@@ -76,7 +76,7 @@ mod tests {
                     assert!(device.is_nut108_raw_hid(), "{device:?}");
                 }
             }
-            Err(message) => panic!("枚举失败: {message}"),
+            Err(error) => panic!("枚举失败: {error}"),
         }
     }
 }

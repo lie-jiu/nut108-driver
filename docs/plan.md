@@ -14,8 +14,8 @@
 |---|---|---|
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
 | M1a VIA transport（fake） | ☑ 完成 | 63 个测试；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
-| M1b 实机 smoke | ☐ 未开始 | 可与 M2/M3 并行，但 M4 前必须通过；需插线真机 |
-| M2 改键与宏 | ☐ 未开始 | |
+| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；待官方 WebHID 抓包、拔插与双进程实测 |
+| M2 改键与宏 | 🟡 进行中 | keymap codec + 键码解析（含 QK_LIGHTING/QUANTUM 扩展表）+ CLI dump/apply/diff 完成；宏 codec 未开始 |
 | M3 灯效/RGB/休眠 | ☐ 未开始 | v0.1 四通道只读，只写通道 3 |
 | M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
@@ -790,6 +790,19 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 | 集成测试 | `crates/nut108-runtime/tests/m1a.rs` | 8 个用例覆盖 ready/写回/读回不符/断连/未握手/握手失败/revision 单调/租约竞争 |
 
 测试总数从 42 增至 **63**；GNU 与 MSVC、stable 与 1.92 四组组合均通过。
+
+### 14.4 M1b 与 M2 键位（2026-11-29，实机）
+
+| 项 | 结果 | 位置 |
+|---|---|---|
+| 真机 probe | `342D:E554`、VIA 协议 12、SignalRgb、5 层、16 宏 / 1380 字节 | `docs/baseline/m1b-results.md` |
+| 写帧格式修正 | hidapi 必须写 **33 字节**（首字节 `0x00` 作 report id）；只写 32 字节时固件命令号错位、回 `0xFF` | `crates/nut108-runtime/src/hid.rs` |
+| 键位读取 | 5 层 × 147 单元，11 包/层（28 字节分块） | `nut108 keymap dump` |
+| 键位写入 | 用备份 `--force` 重写第 0 层，读回 diff=0；全 5 层仍与备份一致 | `nut108 keymap apply/diff` |
+| 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`scripts/gen_keycode_table.py` |
+| 备份格式 | `nut108.keymap/1`：`{schema, device, layers: [[键码名 ×147] ×N]}` | `nut108-cli` |
+
+未完成项见 `docs/baseline/m1b-results.md` §5（官方 WebHID 抓包、拔插、双进程租约、休眠）。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 

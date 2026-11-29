@@ -8,8 +8,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 
 use nut108_core::error::{Error, Result};
+use nut108_core::keycode::Keycode;
+use nut108_core::keymap::KeyDiff;
+use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
 use nut108_core::transport::HidTransport;
-use nut108_core::types::{DeviceCapabilities, DeviceInfo};
+use nut108_core::types::{DeviceCapabilities, DeviceInfo, Keymap};
 
 use crate::session::{Handshake, Session};
 use crate::{DeviceState, Revision, Snapshot};
@@ -28,6 +31,17 @@ pub enum Request {
         /// 回执。
         reply: Sender<Result<()>>,
     },
+    /// 读全部层键位。
+    ReadKeymap(Sender<Result<Keymap>>),
+    /// 写一层键位并读回比对（完整写事务）。
+    WriteLayer {
+        /// 层号。
+        layer: u8,
+        /// 该层 147 个键码。
+        keys: Vec<Keycode>,
+        /// 回执：返回差异，空表示一致。
+        reply: Sender<Result<Vec<KeyDiff>>>,
+    },
     /// 退出 actor 线程。
     Shutdown(Sender<()>),
 }
@@ -39,6 +53,7 @@ struct Actor<T: HidTransport> {
     revision: Revision,
     info: Option<DeviceInfo>,
     capabilities: Option<DeviceCapabilities>,
+    layers: u8,
     events: Sender<Snapshot>,
 }
 
@@ -50,6 +65,7 @@ impl<T: HidTransport> Actor<T> {
             revision: Revision::initial(),
             info: None,
             capabilities: None,
+            layers: 0,
             events,
         }
     }
@@ -78,6 +94,7 @@ impl<T: HidTransport> Actor<T> {
         match self.session.handshake() {
             Ok(handshake) => {
                 self.info = Some(handshake.info.clone());
+                self.layers = handshake.capabilities.layers;
                 self.capabilities = Some(handshake.capabilities.clone());
                 self.set_state(DeviceState::Ready);
                 Ok(handshake)
@@ -113,6 +130,37 @@ impl<T: HidTransport> Actor<T> {
         result
     }
 
+    fn read_keymap(&mut self) -> Result<Keymap> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        let fast = self.session.via_protocol() >= 8;
+        self.session
+            .read_keymap(self.layers, MATRIX_ROWS, MATRIX_COLS, fast)
+    }
+
+    fn write_layer(&mut self, layer: u8, keys: Vec<Keycode>) -> Result<Vec<KeyDiff>> {
+        if !self.state.can_start_write() {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能开始写事务",
+                self.state
+            )));
+        }
+        if layer >= self.layers {
+            return Err(Error::Protocol(format!(
+                "层 {layer} 超出设备层数 {}",
+                self.layers
+            )));
+        }
+        self.set_state(DeviceState::Servicing);
+        let fast = self.session.via_protocol() >= 8;
+        let result =
+            self.session
+                .write_layer_verified(layer, &keys, MATRIX_ROWS, MATRIX_COLS, fast);
+        self.end_transaction();
+        result
+    }
+
     /// 写事务唯一出口。
     fn end_transaction(&mut self) {
         let next = if self.session.is_alive() {
@@ -134,6 +182,12 @@ impl<T: HidTransport> Actor<T> {
             }
             Request::WriteSleep { value, reply } => {
                 let _ = reply.send(self.write_sleep(value));
+            }
+            Request::ReadKeymap(reply) => {
+                let _ = reply.send(self.read_keymap());
+            }
+            Request::WriteLayer { layer, keys, reply } => {
+                let _ = reply.send(self.write_layer(layer, keys));
             }
             Request::Shutdown(reply) => {
                 let _ = reply.send(());
@@ -205,6 +259,22 @@ impl RuntimeClient {
     /// 写休眠时间（完整写事务，含读回校验）。
     pub fn write_sleep(&self, value: u8) -> Result<()> {
         self.call(|reply| Request::WriteSleep { value, reply })
+    }
+
+    /// 读全部层键位。
+    pub fn read_keymap(&self) -> Result<Keymap> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx
+            .send(Request::ReadKeymap(reply_tx))
+            .map_err(|_| Error::Transport("actor 已退出".into()))?;
+        reply_rx
+            .recv()
+            .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 写一层键位并读回；返回差异（空 = 一致）。
+    pub fn write_layer(&self, layer: u8, keys: Vec<Keycode>) -> Result<Vec<KeyDiff>> {
+        self.call(|reply| Request::WriteLayer { layer, keys, reply })
     }
 
     /// 非阻塞取一条状态事件。

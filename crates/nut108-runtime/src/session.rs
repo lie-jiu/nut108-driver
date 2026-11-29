@@ -5,11 +5,15 @@
 //! 上层据此把状态推到 `Disconnected` 而不是继续写。
 
 use nut108_core::error::{Error, Result};
+use nut108_core::keycode::Keycode;
+use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
     DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, SrgbCommand, ViaCommand, encode_write, validate_response,
 };
 use nut108_core::transport::{HidTransport, TransportInfo};
-use nut108_core::types::{DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, LightingState};
+use nut108_core::types::{
+    DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
+};
 
 /// 握手结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +203,134 @@ impl<T: HidTransport> Session<T> {
     /// 灯数上限：SignalRGB + compact 时应为 21，其余 130。
     pub fn logical_led_limit(&self) -> u16 {
         LOGICAL_LED_COUNT
+    }
+
+    /// VIA 协议版本；`>= 8` 才能用批量 keymap 命令。
+    #[must_use]
+    pub fn via_protocol(&self) -> u16 {
+        self.via_protocol
+    }
+
+    /// 读一段 keymap 缓冲（`0x12`），返回 `len` 字节。
+    pub fn read_keymap_chunk(&mut self, offset: u32, len: u8) -> Result<Vec<u8>> {
+        if len as usize > keymap::MAX_CHUNK_BYTES {
+            return Err(Error::Protocol(format!("分块 {len} 字节超过 28")));
+        }
+        let payload = [
+            ViaCommand::DynamicKeymapGetBuffer.code(),
+            (offset >> 8) as u8,
+            offset as u8,
+            len,
+        ];
+        let response = self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        let end = 4 + len as usize;
+        match response.get(4..end) {
+            Some(bytes) => Ok(bytes.to_vec()),
+            None => Err(Error::Protocol("keymap 响应过短".into())),
+        }
+    }
+
+    /// 写一段 keymap 缓冲（`0x13`）。
+    pub fn write_keymap_chunk(&mut self, offset: u32, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > keymap::MAX_CHUNK_BYTES {
+            return Err(Error::Protocol(format!("分块 {} 字节超过 28", bytes.len())));
+        }
+        let mut payload = vec![
+            ViaCommand::DynamicKeymapSetBuffer.code(),
+            (offset >> 8) as u8,
+            offset as u8,
+            bytes.len() as u8,
+        ];
+        payload.extend_from_slice(bytes);
+        self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        Ok(())
+    }
+
+    /// 读一层键位：协议 <8 或 `fast == false` 时退回逐键读。
+    pub fn read_layer(
+        &mut self,
+        layer: u8,
+        rows: u8,
+        cols: u8,
+        fast: bool,
+    ) -> Result<Vec<Keycode>> {
+        if fast && self.via_protocol >= 8 {
+            self.read_layer_fast(layer, rows, cols)
+        } else {
+            self.read_layer_slow(layer, rows, cols)
+        }
+    }
+
+    fn read_layer_fast(&mut self, layer: u8, rows: u8, cols: u8) -> Result<Vec<Keycode>> {
+        let base = layer_offset(layer, rows, cols);
+        let total = bytes_per_layer(rows, cols);
+        let mut bytes = Vec::with_capacity(total);
+        for chunk in plan_chunks(base, total) {
+            bytes.extend_from_slice(&self.read_keymap_chunk(chunk.offset, chunk.len)?);
+        }
+        decode(&bytes)
+    }
+
+    fn read_layer_slow(&mut self, layer: u8, rows: u8, cols: u8) -> Result<Vec<Keycode>> {
+        let mut keys = Vec::with_capacity(rows as usize * cols as usize);
+        for row in 0..rows {
+            for col in 0..cols {
+                let response = self.transact(
+                    &[ViaCommand::DynamicKeymapGetKeycode.code(), layer, row, col],
+                    DEFAULT_TIMEOUT_MS,
+                )?;
+                keys.push(Keycode::new(u16::from_be_bytes([response[4], response[5]])));
+            }
+        }
+        Ok(keys)
+    }
+
+    /// 读全部层。
+    pub fn read_keymap(&mut self, layers: u8, rows: u8, cols: u8, fast: bool) -> Result<Keymap> {
+        let mut keycodes = Vec::with_capacity(layers as usize * rows as usize * cols as usize);
+        for layer in 0..layers {
+            let layer_keys = self.read_layer(layer, rows, cols, fast)?;
+            keycodes.extend(layer_keys.iter().map(|key| key.raw()));
+        }
+        Ok(Keymap {
+            layers,
+            rows,
+            cols,
+            keycodes,
+        })
+    }
+
+    /// 写一层键位（批量）。
+    pub fn write_layer(&mut self, layer: u8, keys: &[Keycode], rows: u8, cols: u8) -> Result<()> {
+        let expected = rows as usize * cols as usize;
+        if keys.len() != expected {
+            return Err(Error::Protocol(format!(
+                "一层应有 {expected} 个键码，收到 {}",
+                keys.len()
+            )));
+        }
+        let bytes = encode(keys);
+        let base = layer_offset(layer, rows, cols);
+        for chunk in plan_chunks(base, bytes.len()) {
+            let start = (chunk.offset - base) as usize;
+            let end = start + chunk.len as usize;
+            self.write_keymap_chunk(chunk.offset, &bytes[start..end])?;
+        }
+        Ok(())
+    }
+
+    /// 写一层并读回比对；返回差异（空 = 一致）。
+    pub fn write_layer_verified(
+        &mut self,
+        layer: u8,
+        keys: &[Keycode],
+        rows: u8,
+        cols: u8,
+        fast: bool,
+    ) -> Result<Vec<keymap::KeyDiff>> {
+        self.write_layer(layer, keys, rows, cols)?;
+        let readback = self.read_layer(layer, rows, cols, fast)?;
+        keymap::diff(keys, &readback)
     }
 }
 

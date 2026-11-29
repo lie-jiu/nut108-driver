@@ -129,8 +129,12 @@ def via_baseline() -> None:
         {
             "source": "official-webhid-derived",
             "firmware": {
-                "kind": "stock",
-                "note": "原厂固件协议版本未知，需 M1b 实测后回填 firmware.protocol / via_protocol",
+                "kind": "signalrgb",
+                "via_protocol": 12,
+                "layers": 5,
+                "macro_count": 16,
+                "macro_capacity": 1380,
+                "note": "2026-11-29 实机测得（docs/baseline/m1b-results.md）；原厂固件待另测",
             },
             "derivation": "docs/baseline/official-web-driver.md §3（命令矩阵）",
             "notes": "骨架帧：字节布局确定，期望响应待 M1b 实测；expect_source 为 null 表示未测定",
@@ -152,7 +156,10 @@ def via_baseline() -> None:
         ([0x09, 0x03], "CUSTOM_SAVE channel 3"),
         ([0x12, 0x00, 0x00, 0x1c], "DYNAMIC_KEYMAP_GET_BUFFER 前 28 字节"),
         ([0x13, 0x00, 0x00, 0x02, 0x00, 0x04], "DYNAMIC_KEYMAP_SET_BUFFER 一个 keycode"),
-        ([0x0F, 0x01, 0xFD, 0x01, 0xFF], "MACRO_SET_BUFFER 结束哨兵（cap=510）"),
+        (
+            [0x0F, 0x05, 0x63, 0x01, 0xFF],
+            "MACRO_SET_BUFFER 结束哨兵（cap=1380 → offset 1379 = 0x0563）",
+        ),
     ]
 
     frames = []

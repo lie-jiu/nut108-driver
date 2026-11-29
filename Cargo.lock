@@ -2065,6 +2065,10 @@ name = "nut108-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "nut108-core",
+ "nut108-runtime",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

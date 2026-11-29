@@ -4,8 +4,10 @@
 //! 这里先固定「谁说真话」：前端只存草稿，设备真相永远来自 actor 快照 + revision。
 
 pub mod actor;
+pub mod connect;
 pub mod devices;
 pub mod fake;
+pub mod hid;
 pub mod lease;
 pub mod session;
 

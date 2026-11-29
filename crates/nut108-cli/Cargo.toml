@@ -13,7 +13,11 @@ name = "nut108"
 path = "src/main.rs"
 
 [dependencies]
+nut108-core = { workspace = true }
+nut108-runtime = { workspace = true }
 clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

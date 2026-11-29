@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>NUT108 WebHID 抓包</title>
+    <style>
+      :root { color-scheme: dark; font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+      body { margin: 0; padding: 16px; background: #12141a; color: #e6e8ec; }
+      h1 { font-size: 16px; margin: 0 0 12px; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+      button, input { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #2b303a; background: #1b1f27; color: inherit; }
+      button { cursor: pointer; }
+      button:disabled { opacity: .5; cursor: default; }
+      #status { color: #8fbf7f; margin-bottom: 10px; }
+      pre { background: #0d0f14; border: 1px solid #232833; border-radius: 6px; padding: 10px; overflow: auto; max-height: 60vh; }
+      .hint { color: #8b93a3; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>NUT108 官方 WebHID 抓包（M1b）</h1>
+    <div class="row">
+      <button id="connect">连接键盘</button>
+      <button id="probe" disabled>跑 probe 序列</button>
+      <button id="keymap" disabled>读 keymap 第 0 层</button>
+      <button id="sleep" disabled>读休眠</button>
+      <button id="save" disabled>下载 JSONL</button>
+      <button id="clear" disabled>清空</button>
+    </div>
+    <div class="row">
+      <input id="cmd" value="01" size="8" />
+      <button id="send" disabled>发送该命令（十六进制）</button>
+    </div>
+    <div id="status">未连接</div>
+    <pre id="log"></pre>
+    <p class="hint">
+      这个页面只做「发一帧、记一帧」，不做协议解释。产出的 JSONL 与
+      <code>docs/baseline/trace-format.md</code> 同构，可直接放进
+      <code>fixtures/traces/webhid-m1b.jsonl</code>。
+    </p>
+
+    <script type="module">
+      const USAGE_PAGE = 0xff60;
+      const USAGE = 0x61;
+      const RECORDS = [];
+      let device = null;
+      let seq = 0;
+
+      const $ = (id) => document.getElementById(id);
+      const status = (text) => { $("status").textContent = text; };
+      const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
+
+      function record(dir, payload, note) {
+        if (dir === "tx") {
+          // 与固件侧 33 字节写帧对齐：首字节 0x00 + 32 字节负载
+          const frame = new Uint8Array(33);
+          frame.set(payload.slice(0, 32), 1);
+          RECORDS.push({ type: "frame", seq: ++seq, dir, cmd: payload[0] ?? null, hex: hex(frame), note });
+        } else {
+          RECORDS.push({ type: "frame", seq: ++seq, dir, cmd: payload[0] ?? null, hex: hex(payload), note, expect_source: "measured" });
+        }
+      }
+
+      function log(text) {
+        const pre = $("log");
+        pre.textContent += text + "\n";
+        pre.scrollTop = pre.scrollHeight;
+      }
+
+      function setEnabled(enabled) {
+        for (const id of ["probe", "keymap", "sleep", "save", "clear", "send"]) {
+          $(id).disabled = !enabled;
+        }
+      }
+
+      device = null;
+
+      $("connect").addEventListener("click", async () => {
+        try {
+          const [picked] = await navigator.hid.requestDevice({
+            filters: [{ usagePage: USAGE_PAGE, usage: USAGE }],
+          });
+          if (!picked) return;
+          if (!picked.opened) await picked.open();
+          device = picked;
+          device.addEventListener("inputreport", onReport);
+          status(`已连接 ${picked.productName || "(无名)"} ${picked.vendorId.toString(16)}:${picked.productId.toString(16)}`);
+          setEnabled(true);
+          log("# 记录开始，命令与响应会按发送顺序落盘");
+        } catch (error) {
+          status(`连接失败：${error}`);
+        }
+      });
+
+      let pending = null;
+      function onReport(event) {
+        const payload = new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength);
+        record("rx", payload, pending?.note ?? "inputreport");
+        log(`← ${hex(payload)}`);
+        pending?.resolve(payload);
+        pending = null;
+      }
+
+      async function send(payload, note, timeoutMs = 500) {
+        if (!device) throw new Error("未连接");
+        const frame = new Uint8Array(32);
+        frame.set(payload.slice(0, 32));
+        record("tx", frame, note);
+        log(`→ ${hex(frame)}  (${note})`);
+
+        const answer = new Promise((resolve) => { pending = { resolve, note }; });
+        await device.sendReport(0, frame);
+        return Promise.race([
+          answer,
+          new Promise((resolve) => setTimeout(() => { pending = null; resolve(null); }, timeoutMs)),
+        ]);
+      }
+
+      $("probe").addEventListener("click", async () => {
+        for (const [cmd, note] of [
+          [[0x01], "GET_PROTOCOL_VERSION"],
+          [[0x11], "GET_LAYER_COUNT"],
+          [[0x0c], "MACRO_GET_COUNT"],
+          [[0x0d], "MACRO_GET_BUFFER_SIZE"],
+          [[0x28], "GET_FIRMWARE_TYPE (0x21 冲突对照请另跑 0x21)"],
+        ]) {
+          const response = await send(cmd, note);
+          if (!response) log("  (超时)");
+        }
+      });
+
+      $("keymap").addEventListener("click", async () => {
+        const total = 7 * 21 * 2;
+        for (let offset = 0; offset < total; offset += 28) {
+          const len = Math.min(28, total - offset);
+          await send([0x12, (offset >> 8) & 0xff, offset & 0xff, len], `GET_KEYMAP_BUFFER offset=${offset} len=${len}`);
+        }
+      });
+
+      $("sleep").addEventListener("click", async () => {
+        await send([0x08, 0x00, 0x01], "CUSTOM_GET sleep");
+      });
+
+      $("send").addEventListener("click", async () => {
+        const value = $("cmd").value.trim();
+        const bytes = value.split(/[\s,]+/).filter(Boolean).map((part) => parseInt(part.replace(/^0x/i, ""), 16));
+        if (bytes.some(Number.isNaN)) { log("! 命令格式错误"); return; }
+        const response = await send(bytes, `manual ${value}`);
+        if (!response) log("  (超时)");
+      });
+
+      $("clear").addEventListener("click", () => {
+        RECORDS.length = 0;
+        seq = 0;
+        $("log").textContent = "";
+        log("# 已清空");
+      });
+
+      $("save").addEventListener("click", () => {
+        const meta = {
+          type: "meta",
+          schema_version: 1,
+          created_at: new Date().toISOString(),
+          source: "official-webhid-capture",
+          device: {
+            vendor_id: device?.vendorId ?? null,
+            product_id: device?.productId ?? null,
+            usage_page: USAGE_PAGE,
+            usage: USAGE,
+            interface: 1,
+            report_size: 32,
+            no_report_id: true,
+          },
+          firmware: { kind: "unknown", note: "由 probe 结果回填" },
+          captured_by: navigator.userAgent,
+          notes: "官方 Web Driver / 本页抓包；expect_source=measured 才可用于验收",
+        };
+        const text = [JSON.stringify(meta), ...RECORDS.map((item) => JSON.stringify(item))].join("\n") + "\n";
+        const blob = new Blob([text], { type: "application/jsonl" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `webhid-m1b-${Date.now()}.jsonl`;
+        link.click();
+        URL.revokeObjectURL(url);
+      });
+    </script>
+  </body>
+</html>

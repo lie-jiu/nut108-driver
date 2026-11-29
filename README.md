@@ -2,9 +2,9 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 完成、M1a 完成**，下一步 M1b（需插线真机）。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
+> 状态：**M0 / M1a 完成，M1b 部分完成（真机 probe 与键位写入读回已过）**，M2 键位部分完成。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局 fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板；runtime 已具备 fake transport、握手/能力探测、actor 单命令写事务与跨进程文件租约（63 个测试）。真机读写（M1b）尚未开始。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局 fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板；runtime 已具备 fake transport、握手/能力探测、actor 单命令写事务与跨进程文件租约（63 个测试）。真机已打通：`probe`、`keymap dump/apply/diff` 可用，细节见 `docs/baseline/m1b-results.md`。
 
 ## 本地构建
 
