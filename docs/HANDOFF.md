@@ -4,8 +4,8 @@
 
 ## 1. 现状一句话
 
-M0 / M1a / M2 / M3 完成，M1b 部分完成，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-`main` 与 `origin/main` 同步（2026-11-29 18:22 已由烈酒本人推送）；工作区干净；
+M0 / M1a / M2 / M3 完成，**M1b 部分完成（差 actor 内自动重连）**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
+`main` 与 `origin/main` 上次同步于 2026-11-29 18:22；本次 M1b 收尾 smoke 修改了 4 个文档，尚未提交，工作区不干净。
 **111 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
 
 ## 2. 提交链（最新在前）
@@ -32,6 +32,7 @@ M0 / M1a / M2 / M3 完成，M1b 部分完成，**M4（ProfileStore + Tauri 四�
 | `0x21` | SignalRGB 固件上返回 `[21,00,00,00]`（GET_QMK_VERSION）；官方"厂商开关"撞号，v0.1 只读 |
 | 键位 | 5 层 × 147 读通；`--force` 重写第 0 层读回 diff=0 |
 | 抓包 | 官方 WebHID 与 hidapi 的 16 个事务逐字节一致 |
+| 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；页面开启时写入冲突风险保留；**actor 内自动重连未实现**，见 `baseline/m1b-results.md` §8 |
 | 宏 | 控制码必须带 `0x01` 前缀（`01 01` tap / `01 04` delay）；播放验证通过，中文 IME 会吞 Enter |
 | 灯效 | 通道 3：效果 45 / 亮度 127 / 速度 175 / H4 S0；固件量化，读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
@@ -67,11 +68,10 @@ cd web && pnpm typecheck && pnpm build
 
 ## 6. 剩余项与下一步
 
-**M1b 只剩三项**（M4 前置）：拔插恢复、双进程租约真机验证、官方页面同时打开时的占用冲突。
-休眠读写与宏播放已经完成，不要再列为待办。
+**M1b 仍差一项**：进程内自动重连。传输错误时 actor 只转 `Disconnected`（`actor.rs:170`），没有设备监视/重连；本次 smoke 验证的是新进程插回后 `probe` 成功，**不等价**。其余（进程级拔插、双进程租约、官方页面占用只读）均已实测，见 `baseline/m1b-results.md` §8。休眠读写与宏播放也已完成，不要再列为待办。
+保留风险：官方页面开着时**未做写入验证**，CLI 文件租约不覆盖 WebHID 句柄，GUI 需在写入前提示关闭官方页面。
 
-**下一步 M4**：ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）+
-Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D；需要把 `web/` 的 3D spike 接上 actor。
+**下一步（CLI/runtime 收尾，再 M4）**：① actor 内设备监视 + 自动重连（不重放破坏性写）；② ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）与 CLI `profile` 子命令、`--portable`；③ 真机 M2/M3 核心回归。然后才是 Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D，把 `web/` 的 3D spike 接上 actor。
 
 ## 7. 坑清单（别重复踩）
 

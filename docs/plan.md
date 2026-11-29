@@ -2,7 +2,7 @@
 
 > 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成，M4 未开始**；111 个测试通过，提交已推送。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成（差 actor 内自动重连），M4 未开始**；111 个测试通过，代码已推送，本次 smoke 文档更新未提交。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -14,10 +14,10 @@
 |---|---|---|
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
 | M1a VIA transport（fake） | ☑ 完成 | 当时 63 个测试（当前 111）；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
-| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；仅剩拔插、双进程租约与官方页面占用冲突 |
+| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；进程级拔插、真机租约、官方页面只读占用已验，见 `baseline/m1b-results.md` §8。**缺 actor 内自动重连**（§M1b 验收项），页面写入冲突风险保留 |
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
-| M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
+| M4 Profile 与四模块 GUI | ☐ 未开始 | 需先补齐 M1b 的 actor 内自动重连，并做真机 M2/M3 核心回归 |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
 | M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
 
@@ -128,6 +128,8 @@
 | D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `fs4` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写通道 3**；0/1/2 仅只读备份与 fixture，不提供覆盖入口 |
 | D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
+| D15 | 后台占用 | **默认不常驻/不自启**，用户可通过 D16 显式开启。律动可在窗口最小化时继续，暂停/静音/断连即停采集与推流，停止/退出发 `0x26`；compact 30fps 为上限，禁止 full 30fps。托盘常驻若做须单列门禁与占用指标 |
+| D16 | 开机自启与律动恢复 | **显式开关，默认关**：`state.json` 保存 `autostart` + `startup_mode`（`normal`/`rhythm`）。开启后随登录启动；`startup_mode=rhythm` 时手动启动与开机自启都直接进入律动。便携版写启动文件夹快捷方式、不写注册表，关闭开关即移除。回环设备未就绪/静音则停在暂停态（包/s 为 0），不空转、不弹窗轰炸 |
 
 ## 5. 架构与仓库结构
 
@@ -458,6 +460,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - `0x24` 无成功响应，错误帧异步返回，必须由 actor 统一读取。
 - 无 compact 时每次询问；非交互默认中止，只有显式参数允许 full 10fps。
 - 暂停保持最后一帧；停止/退出发送 `0x26` 交还固件。
+- **降低后台占用**：静音/暂停/断连时停 WASAPI 采集与推流定时器，推流包/s 归零，不空转 90 包/s；恢复播放由用户显式触发，不自动续播。
+- **启动恢复（D16）**：`startup_mode=rhythm` 时，无论手动启动还是开机自启，启动完成后直接进入律动；回环设备未就绪/静音则停在暂停态，不后台轮询设备，由用户恢复或显式重试。
 
 ## 9. 数据与安全
 
@@ -465,7 +469,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 路径：`%APPDATA%\nut108-driver\`；`--portable` 时使用程序目录。
 
-- `state.json` 保存窗口状态、当前 Profile、设备偏好，带 schema version。
+- `state.json` 保存窗口状态、当前 Profile、设备偏好、`autostart` 与 `startup_mode`（`normal`/`rhythm`），带 schema version。
 - Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持**独立的**跨进程文件锁（`fs4`，与设备租约锁分开、不兼用），避免 GUI/CLI 互相覆盖。
 - 不存密钥；损坏 JSON 不覆盖原文件，保留 `.broken` 供诊断。
 - 导入文件先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。
@@ -607,13 +611,14 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 **验收**
 
 - 官方四模块在真机上逐项通过。
-- M1b 已完成，真机回归 M2 整层改键与 M3 通道 3 RGB 写入/读回。
+- M1b 全项完成（含 actor 内自动重连）后，真机回归 M2 整层改键与 M3 通道 3 RGB 写入/读回。
 - 3D 键盘可准确选中全部真实键位；层切换、键码预览、HS 上色与 2D 状态一致。
 - WebGL 失败或低性能时自动退回 2D，功能不丢失。
 - Profile 应用后全量读回；失败停在该阶段并保留备份，手动恢复后可验证 diff=0。
 - GUI 所有动作走 runtime，不绕过 actor；JS 不直接访问 HID；CLI 与 GUI 不会同时持有设备。
 - 1080p 与 125% 缩放可用，键盘焦点、标签、reduced-motion 路径完整。
 - 记录 3D 首帧、交互 p95 帧率、整棵 WebView2 进程树内存与空闲 CPU；达到 7.7 口径或记录降级方案。
+- 空闲态（连接完成、无操作 5 分钟）不轮询设备，进程 CPU 回落到空闲基线；关闭窗口后无残留进程或 HID 句柄。
 
 ### M5 · v0.1 打包发布
 
@@ -644,6 +649,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 音频 fixture 全部通过。
 - compact 30fps 连续 30 分钟稳定；full 不超过 10fps。
 - 音频设备拔出/切换有明确错误，不卡 UI。
+- 静音/暂停/断连时推流包/s 归零、采集线程不空转；恢复后仍稳定在 30fps ± 抖动（compact）。
 
 ### M7 · v0.2 律动页
 
@@ -651,11 +657,14 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 回环设备、gain/desat/fps、启停、21 段电平、包/s 统计。
 - 暂停/停止/退出语义。
+- 开机自启开关、启动模式（普通/律动）设置与启动恢复；关闭开关时移除启动项。
 
 **验收**
 
 - 所有控件与 CLI 行为一致。
 - 暂停保持、停止恢复；断连不自动续播。
+- 记录最小化、暂停、停止、关闭窗口四种状态的进程 CPU、内存与包/s：空闲态包/s 为 0，内存不持续增长，关闭窗口后无残留进程/句柄。
+- 开启自启且 `startup_mode=rhythm` 时，登录/重启后自动进入律动；关闭开关后不再自启；设备未就绪时停在暂停态、不空转，错误只提示一次。
 
 ### M8 · v0.3 刷机与固件扩展
 
@@ -801,11 +810,15 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 | 键位写入 | 用备份 `--force` 重写第 0 层，读回 diff=0；全 5 层仍与备份一致 | `nut108 keymap apply/diff` |
 | 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`scripts/gen_keycode_table.py` |
 | 备份格式 | `nut108.keymap/1`：`{schema, device, layers: [[键码名 ×147] ×N]}` | `nut108-cli` |
+| 拔插恢复 | `rgb fill` 写入中拔线报 transport error + 退出码 1；拔线态 probe 未找到设备；插回后能力/5 层键位/宏/灯效全一致 | `nut108 probe/keymap diff/rgb dump` |
+| 真机租约 | 并发 `keymap dump` + `probe`：后者退出码 1、报 `device-busy`；释放后恢复 | `nut108-runtime::lease` |
+| 官方页面占用 | 页面连接下 23 次 probe + keymap dump/diff 均正常；CLI 文件租约不覆盖 WebHID 句柄，页面开启时写入冲突未测、风险保留 | `docs/baseline/m1b-results.md` §8 |
+| 自动重连（缺口） | 传输错误时 actor 只转 `Disconnected`，无设备监视/重连；仅**新进程** probe 恢复已验，不满足 §M1b 验收 | `crates/nut108-runtime/src/actor.rs` |
 
 官方 WebHID 对拍已完成：`fixtures/traces/webhid-m1b.jsonl` 与 `hidapi-m1b.jsonl` 的 16 个事务
 （0x01/0x11/0x0C/0x0D/0x28 + 第 0 层 11 个 0x12）逐字节一致；`0x21` 在 SignalRGB 固件上返回
 `[0x21,0,0,0]`（即 GET_QMK_VERSION），实证了厂商开关与 SignalRGB 命令撞号。
-验收与未决项见 `docs/baseline/m1b-results.md` §8；宏与灯效实测分别在 §6 / §7。
+验收与全部实测结论见 `docs/baseline/m1b-results.md`；收尾实测与自动重连缺口在 §8，宏与灯效实测分别在 §6 / §7。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 
