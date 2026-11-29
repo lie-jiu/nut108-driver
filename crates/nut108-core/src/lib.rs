@@ -14,6 +14,7 @@ pub mod keymap;
 pub mod layout;
 pub mod macros;
 pub mod protocol;
+pub mod rgb;
 pub mod transport;
 pub mod types;
 

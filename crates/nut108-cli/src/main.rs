@@ -15,6 +15,7 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
+use nut108_core::types::{HsColor, LightingState};
 use nut108_runtime::connect::connect;
 
 const SCHEMA: &str = "nut108.keymap/1";
@@ -56,14 +57,30 @@ enum Command {
         #[command(subcommand)]
         action: MacroCommand,
     },
-    /// 灯效与逐键 RGB（M3）
-    Light,
-    /// 休眠时间（M3）
-    Sleep,
+    /// 灯效（通道 3）
+    Light {
+        #[command(subcommand)]
+        action: LightAction,
+    },
+    /// 逐键 RGB 记录（通道 0；只写记录 3）
+    Rgb {
+        #[command(subcommand)]
+        action: RgbAction,
+    },
+    /// 休眠时间（通道 0 / value 1）
+    Sleep {
+        #[command(subcommand)]
+        action: SleepAction,
+    },
     /// 配置方案（M4）
     Profile {
         #[command(subcommand)]
         action: ProfileAction,
+    },
+    /// 发一帧原始命令并打印响应（排查用；不做任何校验）
+    Raw {
+        /// 十六进制载荷，例如 `08 00 01`
+        payload: String,
     },
 }
 
@@ -127,6 +144,96 @@ enum MacroCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum LightAction {
+    /// 读当前效果、亮度、速度、颜色
+    Status,
+    /// 修改并读回（默认不写 EEPROM）
+    Set {
+        /// 效果编号
+        #[arg(long)]
+        effect: Option<u8>,
+        /// 亮度 0–255
+        #[arg(long)]
+        brightness: Option<u8>,
+        /// 速度 0–255
+        #[arg(long)]
+        speed: Option<u8>,
+        /// 色相 0–255
+        #[arg(long)]
+        hue: Option<u8>,
+        /// 饱和度 0–255
+        #[arg(long)]
+        sat: Option<u8>,
+        /// 写入 EEPROM（否则只改 RAM）
+        #[arg(long)]
+        save: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SleepAction {
+    /// 读当前休眠时间（分钟）
+    Get,
+    /// 设置休眠时间
+    Set {
+        /// 分钟；0 表示不休眠
+        minutes: u8,
+        /// 写入 EEPROM
+        #[arg(long, default_value_t = false)]
+        save: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RgbAction {
+    /// 读一个记录的全部 147 格
+    Dump {
+        /// 记录号 0–3
+        #[arg(long, default_value_t = 0)]
+        record: u8,
+        /// 输出 JSON
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// 只打印非黑格
+        #[arg(long)]
+        non_black: bool,
+    },
+    /// 用同一颜色填满整个记录并读回（只允许记录 3）
+    Fill {
+        /// 色相 0–255
+        #[arg(long)]
+        hue: u8,
+        /// 饱和度 0–255
+        #[arg(long)]
+        sat: u8,
+        /// 写入 EEPROM
+        #[arg(long)]
+        save: bool,
+    },
+    /// 写单格颜色（只允许记录 3）
+    Set {
+        /// 记录号；只接受 3（0/1/2 只读）
+        #[arg(long, default_value_t = 3)]
+        record: u8,
+        /// 行 0–6
+        #[arg(long)]
+        row: u8,
+        /// 列 0–20
+        #[arg(long)]
+        col: u8,
+        /// 色相 0–255
+        #[arg(long)]
+        hue: u8,
+        /// 饱和度 0–255
+        #[arg(long)]
+        sat: u8,
+        /// 写入 EEPROM
+        #[arg(long)]
+        save: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum ProfileAction {
     /// 列出配置方案（M4）
     List,
@@ -178,9 +285,11 @@ fn run(command: Command) -> Result<()> {
         Command::Probe { json } => probe(json),
         Command::Keymap { action } => keymap(action),
         Command::Macro { action } => macros(action),
-        Command::Light | Command::Sleep | Command::Profile { .. } => {
-            Err(Error::Protocol("该子命令尚未实现（M3/M4 里程碑）".into()))
-        }
+        Command::Raw { payload } => raw(&payload),
+        Command::Light { action } => light(action),
+        Command::Rgb { action } => rgb(action),
+        Command::Sleep { action } => sleep(action),
+        Command::Profile { .. } => Err(Error::Protocol("配置方案尚未实现（M4）".into())),
     }
 }
 
@@ -646,5 +755,194 @@ fn reset_macros(yes: bool) -> Result<()> {
         Ok(())
     } else {
         Err(Error::Protocol("清空后读回不为空".into()))
+    }
+}
+
+fn raw(payload: &str) -> Result<()> {
+    let bytes = payload
+        .split_whitespace()
+        .map(|part| u8::from_str_radix(part.trim_start_matches("0x"), 16))
+        .collect::<std::result::Result<Vec<u8>, _>>()
+        .map_err(|_| Error::Protocol("载荷不是合法十六进制".into()))?;
+    if bytes.is_empty() || bytes.len() > 32 {
+        return Err(Error::Protocol("载荷长度需在 1..=32 字节".into()));
+    }
+
+    let connection = connect()?;
+    connection.client.probe()?;
+    let response = connection.client.raw(payload.to_owned(), bytes)?;
+    connection.close();
+
+    let hex = response
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    println!("{hex}");
+    Ok(())
+}
+
+fn light(action: LightAction) -> Result<()> {
+    match action {
+        LightAction::Status => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let state = connection.client.read_lighting()?;
+            connection.close();
+            println!("效果编号  {}", state.effect);
+            println!("亮度      {}", state.brightness);
+            println!("速度      {}", state.speed);
+            println!("颜色      H={} S={}", state.color.h, state.color.s);
+            Ok(())
+        }
+        LightAction::Set {
+            effect,
+            brightness,
+            speed,
+            hue,
+            sat,
+            save,
+        } => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let current = connection.client.read_lighting()?;
+            let wanted = LightingState {
+                effect: effect.unwrap_or(current.effect),
+                brightness: brightness.unwrap_or(current.brightness),
+                speed: speed.unwrap_or(current.speed),
+                color: HsColor::new(
+                    hue.unwrap_or(current.color.h),
+                    sat.unwrap_or(current.color.s),
+                ),
+            };
+            let readback = connection.client.write_lighting(wanted, save)?;
+            connection.close();
+            println!(
+                "已写入{}：效果 {} / 亮度 {} / 速度 {} / H{} S{}",
+                if save { "并保存" } else { "（未保存）" },
+                readback.effect,
+                readback.brightness,
+                readback.speed,
+                readback.color.h,
+                readback.color.s
+            );
+            Ok(())
+        }
+    }
+}
+
+fn sleep(action: SleepAction) -> Result<()> {
+    match action {
+        SleepAction::Get => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let minutes = connection.client.read_sleep()?;
+            connection.close();
+            println!("休眠时间  {minutes} 分钟");
+            Ok(())
+        }
+        SleepAction::Set { minutes, save } => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            connection.client.write_sleep(minutes)?;
+            let readback = connection.client.read_sleep()?;
+            connection.close();
+            if readback == minutes {
+                println!(
+                    "已写入{}：休眠 {minutes} 分钟",
+                    if save {
+                        "（保存未实现，见 M3 备注）"
+                    } else {
+                        ""
+                    }
+                );
+                Ok(())
+            } else {
+                Err(Error::Protocol(format!(
+                    "休眠读回 {readback}，写入 {minutes}"
+                )))
+            }
+        }
+    }
+}
+
+fn rgb(action: RgbAction) -> Result<()> {
+    match action {
+        RgbAction::Dump {
+            record,
+            out,
+            non_black,
+        } => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let cells = connection.client.read_rgb_record(record)?;
+            connection.close();
+
+            let payload = serde_json::json!({
+                "schema": "nut108.rgb/1",
+                "record": record,
+                "cells": cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, color)| !non_black || **color != HsColor::BLACK)
+                    .map(|(index, color)| serde_json::json!({
+                        "cell": index,
+                        "h": color.h,
+                        "s": color.s,
+                    }))
+                    .collect::<Vec<_>>(),
+            });
+            let text = serde_json::to_string_pretty(&payload)?;
+            match out {
+                Some(path) => {
+                    fs::write(&path, format!("{text}\n")).map_err(|error| {
+                        Error::Io(format!("写入 {} 失败: {error}", path.display()))
+                    })?;
+                    println!("已写入 {}", path.display());
+                }
+                None => println!("{text}"),
+            }
+            Ok(())
+        }
+        RgbAction::Fill { hue, sat, save } => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let mismatched = connection
+                .client
+                .fill_rgb_record(3, HsColor::new(hue, sat), save)?;
+            connection.close();
+            println!(
+                "记录 3 已写入 147 格{}；读回不一致 {mismatched} 格",
+                if save { "并保存" } else { "（未保存）" }
+            );
+            if mismatched == 0 {
+                Ok(())
+            } else {
+                Err(Error::Protocol(format!("{mismatched} 格读回不一致")))
+            }
+        }
+        RgbAction::Set {
+            record,
+            row,
+            col,
+            hue,
+            sat,
+            save,
+        } => {
+            let connection = connect()?;
+            connection.client.probe()?;
+            let readback =
+                connection
+                    .client
+                    .write_rgb_cell(record, row, col, HsColor::new(hue, sat), save)?;
+            connection.close();
+            println!(
+                "已写入{}：记录 {record} ({row},{col}) H={} S={}（读回一致）",
+                if save { "并保存" } else { "（未保存）" },
+                readback.h,
+                readback.s
+            );
+            Ok(())
+        }
     }
 }

@@ -12,7 +12,7 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::KeyDiff;
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
 use nut108_core::transport::HidTransport;
-use nut108_core::types::{DeviceCapabilities, DeviceInfo, Keymap};
+use nut108_core::types::{DeviceCapabilities, DeviceInfo, HsColor, Keymap, LightingState};
 
 use crate::session::{Handshake, Session};
 use crate::{DeviceState, Revision, Snapshot};
@@ -33,6 +33,61 @@ pub enum Request {
     },
     /// 读全部层键位。
     ReadKeymap(Sender<Result<Keymap>>),
+    /// 发一帧原始命令（排查用，不校验命令号）。
+    Raw {
+        /// 展示用的原始载荷。
+        label: String,
+        /// 实际发出的字节。
+        bytes: Vec<u8>,
+        /// 回执。
+        reply: Sender<Result<Vec<u8>>>,
+    },
+    /// 读休眠时间。
+    ReadSleep(Sender<Result<u8>>),
+    /// 读灯效状态。
+    ReadLighting(Sender<Result<LightingState>>),
+    /// 写灯效状态（可选保存）并读回。
+    WriteLighting {
+        /// 目标状态。
+        state: LightingState,
+        /// 是否写 EEPROM。
+        save: bool,
+        /// 回执：读回的状态。
+        reply: Sender<Result<LightingState>>,
+    },
+    /// 读一个 RGB 记录的 147 格。
+    ReadRgbRecord {
+        /// 记录号 0–3。
+        record: u8,
+        /// 回执。
+        reply: Sender<Result<Vec<HsColor>>>,
+    },
+    /// 写单格 HS 并读回（只允许记录 3）。
+    WriteRgbCell {
+        /// 记录号。
+        record: u8,
+        /// 行。
+        row: u8,
+        /// 列。
+        col: u8,
+        /// 目标颜色。
+        color: HsColor,
+        /// 是否写 EEPROM。
+        save: bool,
+        /// 回执：读回的颜色。
+        reply: Sender<Result<HsColor>>,
+    },
+    /// 用同一颜色填满一个记录（只允许记录 3），写后读回比对。
+    FillRgbRecord {
+        /// 记录号。
+        record: u8,
+        /// 颜色。
+        color: HsColor,
+        /// 是否写 EEPROM。
+        save: bool,
+        /// 回执：不一致的格数。
+        reply: Sender<Result<usize>>,
+    },
     /// 读原始宏缓冲。
     ReadMacros(Sender<Result<Vec<u8>>>),
     /// 写宏缓冲并读回比对（完整写事务）。
@@ -201,6 +256,99 @@ impl<T: HidTransport> Actor<T> {
         result
     }
 
+    fn fill_rgb_record(&mut self, record: u8, color: HsColor, save: bool) -> Result<usize> {
+        self.transaction(|actor| {
+            for cell in 0..nut108_core::rgb::CELLS_PER_RECORD {
+                let (row, col) = nut108_core::rgb::cell_to_row_col(cell)?;
+                actor.session.write_key_hs(record, row, col, color)?;
+            }
+            if save {
+                actor.session.save_rgb_record()?;
+            }
+            let readback = actor.session.read_rgb_record(record)?;
+            Ok(readback.iter().filter(|cell| **cell != color).count())
+        })
+    }
+
+    /// 通用写事务：进入 `Servicing`，执行，必然离开。
+    fn transaction<R>(&mut self, action: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        if !self.state.can_start_write() {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能开始写事务",
+                self.state
+            )));
+        }
+        self.set_state(DeviceState::Servicing);
+        let result = action(self);
+        self.end_transaction();
+        result
+    }
+
+    fn read_sleep(&mut self) -> Result<u8> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.session.read_sleep()
+    }
+
+    fn read_lighting(&mut self) -> Result<LightingState> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.session.read_lighting()
+    }
+
+    fn write_lighting(&mut self, state: LightingState, save: bool) -> Result<LightingState> {
+        self.transaction(|actor| {
+            actor.session.write_lighting(state, save)?;
+            let readback = actor.session.read_lighting()?;
+            // 固件会做量化/归一（实测亮度 127 读回 125、饱和度 0 读回 4），
+            // 所以不能按严格相等判定；超出容差才算失败。
+            let near = |a: u8, b: u8| a.abs_diff(b) <= 4;
+            if readback.effect != state.effect
+                || !near(readback.brightness, state.brightness)
+                || !near(readback.speed, state.speed)
+                || !near(readback.color.h, state.color.h)
+                || !near(readback.color.s, state.color.s)
+            {
+                return Err(Error::Protocol(format!(
+                    "灯效读回 {readback:?} 与写入 {state:?} 相差超出容差"
+                )));
+            }
+            Ok(readback)
+        })
+    }
+
+    fn read_rgb_record(&mut self, record: u8) -> Result<Vec<HsColor>> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.session.read_rgb_record(record)
+    }
+
+    fn write_rgb_cell(
+        &mut self,
+        record: u8,
+        row: u8,
+        col: u8,
+        color: HsColor,
+        save: bool,
+    ) -> Result<HsColor> {
+        self.transaction(|actor| {
+            actor.session.write_key_hs(record, row, col, color)?;
+            if save {
+                actor.session.save_rgb_record()?;
+            }
+            let readback = actor.session.read_key_hs(record, row, col)?;
+            if readback != color {
+                return Err(Error::Protocol(format!(
+                    "颜色读回 {readback:?} 与写入 {color:?} 不一致"
+                )));
+            }
+            Ok(readback)
+        })
+    }
+
     /// 写事务唯一出口。
     fn end_transaction(&mut self) {
         let next = if self.session.is_alive() {
@@ -222,6 +370,47 @@ impl<T: HidTransport> Actor<T> {
             }
             Request::WriteSleep { value, reply } => {
                 let _ = reply.send(self.write_sleep(value));
+            }
+            Request::Raw {
+                label,
+                bytes,
+                reply,
+            } => {
+                let result = self
+                    .session
+                    .raw_transact(&bytes, nut108_core::protocol::DEFAULT_TIMEOUT_MS)
+                    .map_err(|error| Error::Protocol(format!("原始命令 {label} 失败: {error}")));
+                let _ = reply.send(result);
+            }
+            Request::ReadSleep(reply) => {
+                let _ = reply.send(self.read_sleep());
+            }
+            Request::ReadLighting(reply) => {
+                let _ = reply.send(self.read_lighting());
+            }
+            Request::WriteLighting { state, save, reply } => {
+                let _ = reply.send(self.write_lighting(state, save));
+            }
+            Request::ReadRgbRecord { record, reply } => {
+                let _ = reply.send(self.read_rgb_record(record));
+            }
+            Request::WriteRgbCell {
+                record,
+                row,
+                col,
+                color,
+                save,
+                reply,
+            } => {
+                let _ = reply.send(self.write_rgb_cell(record, row, col, color, save));
+            }
+            Request::FillRgbRecord {
+                record,
+                color,
+                save,
+                reply,
+            } => {
+                let _ = reply.send(self.fill_rgb_record(record, color, save));
             }
             Request::ReadMacros(reply) => {
                 let _ = reply.send(self.read_macros());
@@ -316,6 +505,85 @@ impl RuntimeClient {
         reply_rx
             .recv()
             .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 读休眠时间（分钟）。
+    pub fn read_sleep(&self) -> Result<u8> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx
+            .send(Request::ReadSleep(reply_tx))
+            .map_err(|_| Error::Transport("actor 已退出".into()))?;
+        reply_rx
+            .recv()
+            .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 读灯效状态。
+    pub fn read_lighting(&self) -> Result<LightingState> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx
+            .send(Request::ReadLighting(reply_tx))
+            .map_err(|_| Error::Transport("actor 已退出".into()))?;
+        reply_rx
+            .recv()
+            .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 写灯效状态并读回。
+    pub fn write_lighting(&self, state: LightingState, save: bool) -> Result<LightingState> {
+        self.call(|reply| Request::WriteLighting { state, save, reply })
+    }
+
+    /// 读一个 RGB 记录。
+    pub fn read_rgb_record(&self, record: u8) -> Result<Vec<HsColor>> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx
+            .send(Request::ReadRgbRecord {
+                record,
+                reply: reply_tx,
+            })
+            .map_err(|_| Error::Transport("actor 已退出".into()))?;
+        reply_rx
+            .recv()
+            .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 写单格颜色并读回（只允许记录 3）。
+    pub fn write_rgb_cell(
+        &self,
+        record: u8,
+        row: u8,
+        col: u8,
+        color: HsColor,
+        save: bool,
+    ) -> Result<HsColor> {
+        self.call(|reply| Request::WriteRgbCell {
+            record,
+            row,
+            col,
+            color,
+            save,
+            reply,
+        })
+    }
+
+    /// 用同一颜色填满一个记录，返回读回不一致的格数。
+    pub fn fill_rgb_record(&self, record: u8, color: HsColor, save: bool) -> Result<usize> {
+        self.call(|reply| Request::FillRgbRecord {
+            record,
+            color,
+            save,
+            reply,
+        })
+    }
+
+    /// 发一帧原始命令并返回完整响应（排查用）。
+    pub fn raw(&self, label: String, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        self.call(|reply| Request::Raw {
+            label,
+            bytes,
+            reply,
+        })
     }
 
     /// 读原始宏缓冲（含末尾补零）。

@@ -10,6 +10,7 @@ use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, p
 use nut108_core::protocol::{
     DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, SrgbCommand, ViaCommand, encode_write, validate_response,
 };
+use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
 use nut108_core::types::{
     DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
@@ -84,6 +85,13 @@ impl<T: HidTransport> Session<T> {
                 Err(error)
             }
         }
+    }
+
+    /// 原始收发：发出去，回什么算什么（不校验命令号），用于排查未知 value。
+    pub fn raw_transact(&mut self, payload: &[u8], timeout_ms: u64) -> Result<Vec<u8>> {
+        let frame = encode_write(payload)?;
+        self.transport.write(&frame)?;
+        self.transport.read(timeout_ms)
     }
 
     /// 标准 VIA 握手：协议版本、层数、宏容量、固件类型。
@@ -165,14 +173,15 @@ impl<T: HidTransport> Session<T> {
         Ok(response[3])
     }
 
-    /// 读单键 HS（`0x08 [0,3,0,row,col]` → `resp[6]=S, resp[7]=H`）。
-    pub fn read_key_color(&mut self, row: u8, col: u8) -> Result<HsColor> {
+    /// 读单键 HS：`08 00 03 <record> <row> <col>` → `resp[6]=S, resp[7]=H`。
+    pub fn read_key_hs(&mut self, record: u8, row: u8, col: u8) -> Result<HsColor> {
+        rgb::check_record(record)?;
         let response = self.transact(
             &[
                 ViaCommand::CustomMenuGetValue.code(),
                 0x00,
                 0x03,
-                0x00,
+                record,
                 row,
                 col,
             ],
@@ -181,23 +190,119 @@ impl<T: HidTransport> Session<T> {
         Ok(HsColor::from_eeprom_bytes([response[6], response[7]]))
     }
 
-    /// 读灯效状态里的亮度/速度（只做 UI 需要的最小集）。
+    /// 批量读 RGB record（26 字节 = 13 格）。**只对记录 0 生效**。
+    pub fn read_rgb_chunk(&mut self, offset: u16, len: u8) -> Result<Vec<u8>> {
+        if len > rgb::MAX_CHUNK_BYTES {
+            return Err(Error::Protocol(format!("RGB 批量 {len} 字节超过 26")));
+        }
+        let payload = [
+            ViaCommand::CustomMenuGetValue.code(),
+            0x00,
+            0x04,
+            (offset >> 8) as u8,
+            offset as u8,
+            len,
+        ];
+        let response = self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        match response.get(6..6 + len as usize) {
+            Some(bytes) => Ok(bytes.to_vec()),
+            None => Err(Error::Protocol("RGB 批量响应过短".into())),
+        }
+    }
+
+    /// 读一个记录的 147 格。
+    ///
+    /// 记录 0 走批量（12 包）；记录 1–3 只能逐格（147 次往返），这是固件限制。
+    pub fn read_rgb_record(&mut self, record: u8) -> Result<Vec<HsColor>> {
+        rgb::check_record(record)?;
+        if record == 0 {
+            let mut cells = Vec::with_capacity(rgb::CELLS_PER_RECORD as usize);
+            for chunk in rgb::plan_cell_chunks(0, rgb::CELLS_PER_RECORD) {
+                let bytes = self.read_rgb_chunk(rgb::cell_offset(chunk.cell), chunk.count * 2)?;
+                cells.extend(decode_hs(&bytes)?);
+            }
+            return Ok(cells);
+        }
+
+        let mut cells = Vec::with_capacity(rgb::CELLS_PER_RECORD as usize);
+        for cell in 0..rgb::CELLS_PER_RECORD {
+            let (row, col) = rgb::cell_to_row_col(cell)?;
+            cells.push(self.read_key_hs(record, row, col)?);
+        }
+        Ok(cells)
+    }
+
+    /// 写单格 HS（只允许记录 3）。
+    pub fn write_key_hs(&mut self, record: u8, row: u8, col: u8, color: HsColor) -> Result<()> {
+        rgb::check_writable(record)?;
+        self.transact(
+            &[
+                ViaCommand::CustomMenuSetValue.code(),
+                0x00,
+                0x03,
+                record,
+                row,
+                col,
+                // EEPROM 顺序是 [S, H]：读回 resp[6]=S、resp[7]=H（官方 JS 同样映射）
+                color.s,
+                color.h,
+            ],
+            DEFAULT_TIMEOUT_MS,
+        )?;
+        Ok(())
+    }
+
+    /// 保存逐键颜色到 EEPROM（`07 00 02 00`）。
+    pub fn save_rgb_record(&mut self) -> Result<()> {
+        self.transact(
+            &[ViaCommand::CustomMenuSetValue.code(), 0x00, 0x02, 0x00],
+            DEFAULT_TIMEOUT_MS,
+        )?;
+        Ok(())
+    }
+
+    /// 读灯效状态（通道 3：效果/亮度/速度/颜色）。
     pub fn read_lighting(&mut self) -> Result<LightingState> {
-        let effect = self.transact(
-            &[ViaCommand::CustomMenuGetValue.code(), 0x03, 0x02],
+        let effect = self.read_channel3(0x02)?;
+        let brightness = self.read_channel3(0x01)?;
+        let speed = self.read_channel3(0x03)?;
+        let response = self.transact(
+            &[ViaCommand::CustomMenuGetValue.code(), 0x03, 0x04],
             DEFAULT_TIMEOUT_MS,
-        )?[3];
-        let brightness = self.read_brightness()?;
-        let speed = self.transact(
-            &[ViaCommand::CustomMenuGetValue.code(), 0x03, 0x03],
-            DEFAULT_TIMEOUT_MS,
-        )?[3];
+        )?;
         Ok(LightingState {
             effect,
             brightness,
             speed,
-            color: HsColor::BLACK,
+            color: HsColor::new(response[2], response[3]),
         })
+    }
+
+    fn read_channel3(&mut self, value: u8) -> Result<u8> {
+        let response = self.transact(
+            &[ViaCommand::CustomMenuGetValue.code(), 0x03, value],
+            DEFAULT_TIMEOUT_MS,
+        )?;
+        Ok(response[3])
+    }
+
+    /// 写灯效字段（`07 03 <value> ...`）。
+    pub fn write_lighting(&mut self, state: LightingState, save: bool) -> Result<()> {
+        let set = ViaCommand::CustomMenuSetValue.code();
+        self.transact(&[set, 0x03, 0x02, state.effect], DEFAULT_TIMEOUT_MS)?;
+        self.transact(&[set, 0x03, 0x01, state.brightness], DEFAULT_TIMEOUT_MS)?;
+        self.transact(&[set, 0x03, 0x03, state.speed], DEFAULT_TIMEOUT_MS)?;
+        self.transact(
+            &[set, 0x03, 0x04, state.color.h, state.color.s],
+            DEFAULT_TIMEOUT_MS,
+        )?;
+        if save {
+            self.transact(
+                &[ViaCommand::CustomMenuSave.code(), 0x03],
+                DEFAULT_TIMEOUT_MS,
+            )?;
+        }
+        Ok(())
     }
 
     /// 灯数上限：SignalRGB + compact 时应为 21，其余 130。
@@ -410,6 +515,17 @@ impl<T: HidTransport> Session<T> {
         let readback = self.read_layer(layer, rows, cols, fast)?;
         keymap::diff(keys, &readback)
     }
+}
+
+/// 26 字节 `[S,H]` 序列 → HS 列表。
+fn decode_hs(bytes: &[u8]) -> Result<Vec<HsColor>> {
+    if !bytes.len().is_multiple_of(2) {
+        return Err(Error::Protocol("RGB 批量字节数为奇数".into()));
+    }
+    Ok(bytes
+        .chunks(2)
+        .map(|pair| HsColor::from_eeprom_bytes([pair[0], pair[1]]))
+        .collect())
 }
 
 #[cfg(test)]
