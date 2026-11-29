@@ -2,38 +2,120 @@
 //!
 //! 这里只放「命令 → runtime 请求」的映射与事件转发，不放设备逻辑。
 //! Tauri 依赖以可选 feature 引入：不启用时 workspace 只需 Rust 工具链即可
-//! `fmt / clippy / test`；启用 `--features tauri` 时 CI 在 stable 与 MSRV 1.92
-//! 双工具链上编译验证。M4 在此层补 command/event 映射与生命周期。
+//! `fmt / clippy / test`；启用 `--features tauri` 时才有窗口、托盘与单实例。
 
-use nut108_runtime::Snapshot;
+pub mod state;
 
-/// desktop shell 启动时向 UI 提供的第一帧数据。
-#[derive(Debug, Clone)]
-pub struct BootstrapPayload {
-    /// runtime 快照。
-    pub snapshot: Snapshot,
-    /// 应用版本。
-    pub version: &'static str,
-}
-
-impl BootstrapPayload {
-    /// 新建。
-    #[must_use]
-    pub const fn new(snapshot: Snapshot) -> Self {
-        Self {
-            snapshot,
-            version: env!("CARGO_PKG_VERSION"),
-        }
-    }
-}
-
-/// Tauri 最小编译 spike：只构造 builder，不启动事件循环。
-///
-/// 打开 `--features tauri` 时才会拉入 tauri 2.13；这样没有 MSVC/WebView2 的环境
-/// 仍能构建其他 crate，而 CI 上可以单独验证 Tauri 能否编译。
 #[cfg(feature = "tauri")]
-pub fn default_builder() -> tauri::Builder<tauri::Wry> {
+pub mod commands;
+
+pub use state::AppState;
+
+/// 桌面应用入口：单实例 → 托盘 → 命令注册 → 事件循环。
+///
+/// 关闭主窗口即退出（D15：默认不常驻、不自启）；托盘只提供「显示 / 退出」。
+#[cfg(feature = "tauri")]
+pub fn run() {
+    use tauri::Manager;
+
+    let state = AppState::new().expect("加载布局 fixture 失败");
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            commands::get_bootstrap,
+            commands::get_snapshot,
+            commands::get_layout,
+            commands::keycode_catalog,
+            commands::connect_device,
+            commands::disconnect_device,
+            commands::read_keymap,
+            commands::apply_layer,
+            commands::read_lighting,
+            commands::apply_lighting,
+            commands::read_rgb,
+            commands::apply_rgb,
+            commands::read_macros,
+            commands::write_macros,
+            commands::read_sleep,
+            commands::write_sleep,
+            commands::profile_list,
+            commands::profile_show,
+            commands::profile_save,
+            commands::profile_rename,
+            commands::profile_duplicate,
+            commands::profile_delete,
+            commands::profile_export,
+            commands::profile_import,
+            commands::profile_apply,
+            commands::profile_restore,
+            commands::app_data_dir,
+            commands::device_state,
+        ])
+        .setup(|app| {
+            build_tray(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                // 默认不常驻：关闭窗口就退出，避免残留进程占着 HID 租约
+                window.app_handle().exit(0);
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Tauri 启动失败");
+}
+
+#[cfg(feature = "tauri")]
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::Manager;
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+
+    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+
+    let mut builder = TrayIconBuilder::with_id("main")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -41,10 +123,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bootstrap_starts_disconnected() {
-        let payload = BootstrapPayload::new(Snapshot::disconnected());
-        assert_eq!(payload.snapshot.revision.get(), 0);
-        assert!(payload.snapshot.device.is_none());
-        assert!(!payload.version.is_empty());
+    fn app_state_loads_the_real_layout() {
+        let state = AppState::new().expect("状态可构造");
+        assert_eq!(state.layout.keys.len(), 109);
+        assert!(state.layout.width > 20.0);
     }
 }

@@ -30,15 +30,32 @@ jobs:
         with:
           key: ${{ matrix.toolchain }}
 
+      # Tauri 的 generate_context! 在编译期把 web/dist 打进二进制，必须先有产物
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 构建前端产物（供 Tauri 嵌入）
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
       - name: 格式
         run: cargo fmt --all --check
 
       - name: 编译（锁文件）
         run: cargo check --workspace --all-targets --locked
 
-      - name: Clippy
+      - name: Clippy（含 Tauri feature）
         if: matrix.toolchain == 'stable'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: 测试
         run: cargo test --workspace --locked
@@ -71,6 +88,12 @@ jobs:
       - name: 类型检查
         run: pnpm typecheck
 
+      - name: Lint
+        run: pnpm lint
+
+      - name: 单元测试（索引映射、颜色口径、宏字节）
+        run: pnpm test
+
       - name: 构建
         run: pnpm build
 
@@ -87,7 +110,7 @@ jobs:
       - name: 派生脚本可解析
         run: |
           python -m py_compile scripts/gen_layout_fixture.py scripts/gen_traces.py \
-            scripts/gen_keycode_table.py scripts/compare_traces.py
+            scripts/gen_keycode_table.py scripts/compare_traces.py scripts/gen_icons.py
 
       - name: fixture 必须是合法 JSON
         run: |

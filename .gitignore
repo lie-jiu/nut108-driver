@@ -22,6 +22,8 @@ release/
 
 # Tauri
 /web-dist/
+# tauri-build 每次构建重新生成的权限 schema
+crates/nut108-app/gen/
 
 # 前端
 node_modules/

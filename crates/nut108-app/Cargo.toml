@@ -12,13 +12,19 @@ authors.workspace = true
 nut108-core = { workspace = true }
 nut108-runtime = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 
 # Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate
-tauri = { version = "2.13", optional = true }
+tauri = { version = "2.13", optional = true, features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = { version = "2", optional = true }
+
+[build-dependencies]
+# build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译
+tauri-build = "2"
 
 [features]
 default = []
-tauri = ["dep:tauri"]
+tauri = ["dep:tauri", "dep:tauri-plugin-single-instance"]
 
 [lints]
 workspace = true

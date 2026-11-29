@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "主窗口最小权限：只用核心事件与窗口 API；所有设备操作走自定义命令",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
