@@ -5,9 +5,10 @@
 | 目录 | 内容 | 来源 |
 |---|---|---|
 | `layout/` | `nut108-layout.json`：147 矩阵槽位 / 230 物理灯 / 130 逻辑灯 / 109 键 / 21 锚点 的映射与不变量 | `scripts/gen_layout_fixture.py` |
-| `traces/` | `signalrgb-probe.jsonl`（固件派生 14 帧）、`via-baseline.jsonl`（VIA 骨架 15 帧，待实测） | `scripts/gen_traces.py` |
+| `traces/` | `signalrgb-probe.jsonl`（固件派生 14 帧）、`via-baseline.jsonl`（VIA 骨架 15 帧）、真机抓包 `webhid-m1b.jsonl` / `hidapi-m1b.jsonl` | `scripts/gen_traces.py`、CDP / `NUT108_TRACE` |
 | `via/` | 键位/宏/灯效的派生样本（M2 起填充） | — |
 | `macros/` | `sample-2-macros.json`：两条宏的备份样本（用于写入回归） | 手工构造 / 实机验证 |
+| `rgb/` | `record0-live.json`：真机记录 0 的 147 格 HS 样本 | `nut108 rgb dump --record 0` |
 | `profiles/` | 官方配置方案 JSON 样本（M4 起填充） | — |
 
 约定：

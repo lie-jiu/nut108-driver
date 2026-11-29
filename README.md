@@ -2,9 +2,10 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a 完成，M1b 部分完成（真机 probe 与键位写入读回已过）**，M2 键位部分完成。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
+> 状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成**，M4（Profile + Tauri GUI）未开始。8 个提交待推送（由烈酒本人推送）。
+> 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、剩余项与坑清单。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局 fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板；runtime 已具备 fake transport、握手/能力探测、actor 单命令写事务与跨进程文件租约（63 个测试）。真机已打通：`probe`、`keymap dump/apply/diff` 可用，细节见 `docs/baseline/m1b-results.md`。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw` 全部 CLI；测试 111 个，MSVC 与 GNU、stable 与 1.92 四组全绿。
 
 ## 本地构建
 
@@ -28,9 +29,9 @@ python scripts/gen_traces.py
 
 | 路径 | 内容 |
 |---|---|
-| `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、错误分类 |
-| `crates/nut108-runtime` | 设备状态机、revision、hidapi 枚举（M1a 起扩成 actor） |
-| `crates/nut108-cli` | `nut108` 命令行骨架 |
+| `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、键码/键位/宏/RGB codec、错误分类 |
+| `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路 |
+| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw` |
 | `crates/nut108-app` | Tauri 适配层（M4 接入） |
 | `crates/nut108-audio` | v0.2 音频推送预算常量 |
 | `web/` | React 19 + R3F 9 + Mantine 9；3D 懒加载、2D 回退 |
@@ -65,6 +66,8 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 
 | 文件 | 内容 |
 |---|---|
+| [docs/HANDOFF.md](docs/HANDOFF.md) | **新会话入口**：现状、真机事实、CLI、门禁、剩余项、坑清单 |
+| [docs/baseline/m1b-results.md](docs/baseline/m1b-results.md) | 真机全部实测结论、抓包对拍与未决项 |
 | [docs/design.md](docs/design.md) | 设计方案：现成方案调研、能力矩阵、协议边界、架构 |
 | [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8（M1 拆 a/b）里程碑与验收标准、风险 |
 | [docs/business-logic.md](docs/business-logic.md) | 写事务、actor、索引映射、Profile 应用与错误语义 |

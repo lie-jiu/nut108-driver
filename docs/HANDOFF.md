@@ -1,0 +1,97 @@
+# 会话交接（2026-11-29）
+
+> 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
+
+## 1. 现状一句话
+
+M0 / M1a / M2 / M3 完成，M1b 部分完成，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
+`main` 领先 `origin/main` **7 个提交，未推送**（由烈酒本人推送）；工作区干净；
+**111 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
+
+## 2. 提交链（最新在前）
+
+| 提交 | 内容 |
+|---|---|
+| `ca90c23` | M3 灯效读写、四记录 RGB、休眠；通道 3 整记录写回 0 差异 |
+| `6f92533` | 宏控制码补 `SS_QMK_PREFIX`，播放验证通过 |
+| `ebba976` | M2 宏 codec，实机写入读回一致 |
+| `eb53bde` | 官方 WebHID 抓包与 hidapi 逐字节对拍一致 |
+| `7d8b964` | M1b probe 与 keymap 读写，M2 键位编解码 |
+| `b258856` | M1a fake transport、actor 写事务、文件租约 |
+| `3674d58` | M0 基线、索引映射与工作区 |
+
+另：最近一次为会话交接文档整理（`docs/HANDOFF.md` + 漂移修正）。
+
+## 3. 已验证的真机事实（唯一权威：`baseline/m1b-results.md`）
+
+| 项 | 结论 |
+|---|---|
+| 设备 | `342D:E554`，raw HID 接口 usage `0xFF60/0x61` |
+| 固件 | VIA 协议 **12**、SignalRgb 分支、**5 层 / 16 宏 / 1380 字节** |
+| 写帧 | hidapi 必须写 **33 字节**（首字节 `00` 是 report id），只写 32 字节固件回 `0xFF` |
+| `0x21` | SignalRGB 固件上返回 `[21,00,00,00]`（GET_QMK_VERSION）；官方"厂商开关"撞号，v0.1 只读 |
+| 键位 | 5 层 × 147 读通；`--force` 重写第 0 层读回 diff=0 |
+| 抓包 | 官方 WebHID 与 hidapi 的 16 个事务逐字节一致 |
+| 宏 | 控制码必须带 `0x01` 前缀（`01 01` tap / `01 04` delay）；播放验证通过，中文 IME 会吞 Enter |
+| 灯效 | 通道 3：效果 45 / 亮度 127 / 速度 175 / H4 S0；固件量化，读回校验容差 ±4 |
+| 休眠 | `08 00 01` = 7 分钟 |
+| RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；写入只允许记录 3，字节序 `[S,H]` |
+| 副作用 | 灯效测试把亮度 127→125、S0→4（固件量化），肉眼无差别 |
+
+## 4. CLI 速查
+
+```bash
+nut108 probe [--json]
+nut108 keymap dump --out <file> | apply <file> [--layer N] [--dry-run] [--force] | diff <file>
+nut108 macro dump [--out <file>] [--raw] | apply <file> [--dry-run] [--force] | reset --yes
+nut108 light status | set [--effect] [--brightness] [--speed] [--hue] [--sat] [--save]
+nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --sat [--save] | fill --hue --sat [--save]
+nut108 sleep get | set <minutes>
+nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
+```
+
+备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）。
+
+## 5. 门禁命令
+
+```bash
+export PATH="/c/Users/liejiu/.workbuddy/binaries/PortableGit/versions/1.2.0/usr/bin:/c/Windows/System32:/c/Windows:$PATH"
+export PATH="$PATH:/c/Users/liejiu/.cargo/bin"
+export PATH="/c/Users/liejiu/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.MCF.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin:$PATH"  # 仅 GNU 目标需要
+cargo +stable-x86_64-pc-windows-msvc fmt --all --check
+cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warnings
+cargo +stable-x86_64-pc-windows-msvc test --workspace --locked
+cargo +1.92.0-x86_64-pc-windows-gnu test --workspace --locked   # MSRV
+cd web && pnpm typecheck && pnpm build
+```
+
+## 6. 剩余项与下一步
+
+**M1b 只剩三项**（M4 前置）：拔插恢复、双进程租约真机验证、官方页面同时打开时的占用冲突。
+休眠读写与宏播放已经完成，不要再列为待办。
+
+**下一步 M4**：ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）+
+Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D；需要把 `web/` 的 3D spike 接上 actor。
+
+## 7. 坑清单（别重复踩）
+
+- hidapi 写 33 字节；WebHID 必须按 `collections[].usagePage === 0xFF60` 选设备，否则 `sendReport` 抛 `NotAllowedError`。
+- 抓包 `cmd` 字段：tx 取 `hex[1]`，rx 取 `hex[0]`。
+- 宏缺 `SS_QMK_PREFIX` 时输出 `120|`；IME 中文状态吞 Enter，不是字节错。
+- RGB 写 `[H,S]` 会读回互换，必须 `[S,H]`；设备原样存储。
+- 灯效读回量化（127→125、S0→4），严格相等会误报。
+- `File::try_lock()` 命中 Rust 1.89+ std 固有方法，fs4 trait 被遮蔽 → 直接用 std。
+- TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
+- 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有。
+
+## 8. 文档地图
+
+| 文件 | 用途 |
+|---|---|
+| [plan.md](plan.md) | 决策、架构、里程碑定义、状态看板（进度只在此表维护） |
+| [baseline/m1b-results.md](baseline/m1b-results.md) | 真机全部实测结论与未决项 |
+| [baseline/official-web-driver.md](baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码、错误文案 |
+| [baseline/trace-format.md](baseline/trace-format.md) | trace 格式与对拍方法 |
+| [baseline/layout-derivation.md](baseline/layout-derivation.md) | 147/230/130/109/21 的推导 |
+| [baseline/m1b-runbook.md](baseline/m1b-runbook.md) | 新设备接入的操作手册 |
+| [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256 |

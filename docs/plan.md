@@ -2,7 +2,7 @@
 
 > 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**计划阶段，M0 尚未开始**。仓库内只有文档和 Python 骨架，没有 Cargo 工作区、Rust 源码、测试或 CI。
+> 当前状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成，M4 未开始**；111 个测试通过，8 个提交待推送。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -13,7 +13,7 @@
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
-| M1a VIA transport（fake） | ☑ 完成 | 63 个测试；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
+| M1a VIA transport（fake） | ☑ 完成 | 当时 63 个测试（当前 111）；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
 | M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；仅剩拔插、双进程租约与休眠 |
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
@@ -805,7 +805,7 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 官方 WebHID 对拍已完成：`fixtures/traces/webhid-m1b.jsonl` 与 `hidapi-m1b.jsonl` 的 16 个事务
 （0x01/0x11/0x0C/0x0D/0x28 + 第 0 层 11 个 0x12）逐字节一致；`0x21` 在 SignalRGB 固件上返回
 `[0x21,0,0,0]`（即 GET_QMK_VERSION），实证了厂商开关与 SignalRGB 命令撞号。
-剩余项见 `docs/baseline/m1b-results.md` §6（拔插、双进程租约、休眠）。
+验收与未决项见 `docs/baseline/m1b-results.md` §8；宏与灯效实测分别在 §6 / §7。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 
