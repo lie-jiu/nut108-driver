@@ -5,7 +5,7 @@
 ## 1. 现状一句话
 
 M0 / M1a / M2 / M3 完成，M1b 部分完成，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-`main` 领先 `origin/main` **7 个提交，未推送**（由烈酒本人推送）；工作区干净；
+`main` 与 `origin/main` 同步（2026-11-29 18:22 已由烈酒本人推送）；工作区干净；
 **111 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
 
 ## 2. 提交链（最新在前）

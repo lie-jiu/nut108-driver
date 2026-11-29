@@ -2,7 +2,7 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成**，M4（Profile + Tauri GUI）未开始。8 个提交待推送（由烈酒本人推送）。
+> 状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成**，M4（Profile + Tauri GUI）未开始。所有提交已推送，工作区干净。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、剩余项与坑清单。
 >
 > 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw` 全部 CLI；测试 111 个，MSVC 与 GNU、stable 与 1.92 四组全绿。
