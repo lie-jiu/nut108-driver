@@ -5,7 +5,7 @@ WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、�
 > 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，M4（Profile + Tauri GUI）未开始。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、剩余项与坑清单。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch` 全部 CLI；测试 120 个，MSVC 与 GNU、stable 与 1.92 四组全绿。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch` 全部 CLI；测试全绿，MSVC 与 GNU、stable 与 1.92 四组全绿。
 
 ## 本地构建
 
@@ -51,7 +51,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 音乐律动（实时推流） | **本仓库 v0.2** |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
 
-基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 写命令会在执行前向 stderr 提示关闭官方网页驱动（WebHID 占用无法自动检测）；GUI 侧提示待 M4。
+基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖；GUI 侧提示待 M4。
 
 ## 相关仓库
 

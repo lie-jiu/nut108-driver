@@ -291,19 +291,24 @@ fn main() -> ExitCode {
     }
 }
 
-/// 真正会写设备的命令先提示关闭官方网页驱动（dry-run 与读命令除外）。
-/// WebHID 句柄不参与本项目的文件租约，代码层无法自动检测占用。
-fn warns_webhid_conflict(command: &Command) -> bool {
+/// 可能写设备的命令返回提示文案（`--dry-run` 与纯读命令返回 `None`）。
+///
+/// WebHID 句柄不参与本项目的文件租约：官方页面开着时 CLI 仍能打开设备，
+/// 两边写入会互相覆盖，且代码层无法检测占用，只能提示人工确认。
+fn webhid_warning(command: &Command) -> Option<&'static str> {
+    const WRITE: &str = "提示：官方网页驱动若同时打开，两边写入会互相覆盖，可能导致键位/宏/灯效错乱；写入前请关闭官方页面（CLI 无法检测 WebHID 占用）。";
+    const RAW: &str = "提示：raw 可发送任意帧并可能写入设备；若官方网页驱动同时打开，两边写入会互相覆盖，请先关闭官方页面（CLI 无法检测 WebHID 占用）。";
+
     match command {
         Command::Keymap {
             action: KeymapAction::Apply { dry_run, .. },
-        } => !dry_run,
+        } => (!*dry_run).then_some(WRITE),
         Command::Macro {
             action: MacroCommand::Apply { dry_run, .. },
-        } => !dry_run,
+        } => (!*dry_run).then_some(WRITE),
         Command::Macro {
             action: MacroCommand::Reset { yes },
-        } => *yes,
+        } => (*yes).then_some(WRITE),
         Command::Light {
             action: LightAction::Set { .. },
         }
@@ -312,14 +317,16 @@ fn warns_webhid_conflict(command: &Command) -> bool {
         }
         | Command::Rgb {
             action: RgbAction::Fill { .. } | RgbAction::Set { .. },
-        } => true,
-        _ => false,
+        } => Some(WRITE),
+        // 无法从载荷判断读写，一律按可能写入处理。
+        Command::Raw { .. } => Some(RAW),
+        _ => None,
     }
 }
 
 fn run(command: Command) -> Result<()> {
-    if warns_webhid_conflict(&command) {
-        eprintln!("提示：官方网页驱动若同时打开，可能读写同一台设备；写入前请先关闭官方页面。");
+    if let Some(warning) = webhid_warning(&command) {
+        eprintln!("{warning}");
     }
     match command {
         Command::Probe { json } => probe(json),
@@ -1067,7 +1074,7 @@ mod tests {
     }
 
     #[test]
-    fn webhid_warning_only_for_real_writes() {
+    fn webhid_warning_only_for_potential_writes() {
         let light_set = Command::Light {
             action: LightAction::Set {
                 effect: None,
@@ -1101,7 +1108,7 @@ mod tests {
                 Command::Raw {
                     payload: "08 00 01".into(),
                 },
-                false,
+                true,
             ),
             (
                 Command::Watch {
@@ -1193,7 +1200,21 @@ mod tests {
         ];
 
         for (command, expected) in cases {
-            assert_eq!(warns_webhid_conflict(&command), expected, "{command:?}");
+            assert_eq!(webhid_warning(&command).is_some(), expected, "{command:?}");
         }
+    }
+
+    #[test]
+    fn warning_text_spells_out_the_overwrite_risk() {
+        let raw = Command::Raw {
+            payload: "08 00 01".into(),
+        };
+        let raw_warning = webhid_warning(&raw).expect("raw 必须提示");
+        assert!(raw_warning.contains("raw"), "{raw_warning}");
+        assert!(raw_warning.contains("互相覆盖"), "{raw_warning}");
+
+        let write_warning = webhid_warning(&keymap_apply(false)).expect("写命令必须提示");
+        assert!(write_warning.contains("互相覆盖"), "{write_warning}");
+        assert!(write_warning.contains("WebHID"), "{write_warning}");
     }
 }

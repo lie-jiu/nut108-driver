@@ -192,7 +192,7 @@ commit `5bd4bbd`，`nut108-cli --release`；证据原件在 `.workbuddy/smoke-20
 ### 8.1 观察与风险
 
 - 官方页面刚连上时第 1 次 probe 的 `device.product_name` 为空，随后 22 次均为 `NUT108`；协议读数、层数、固件分支不受影响，判为枚举元数据瞬时抖动（证据 `official-open-probe-1.json` 与 `stress-*.json`）。
-- 官方 WebHID 句柄**不参与**本项目的文件租约：页面连接时 CLI 仍能打开设备。按 runbook §4 的警告，未做「页面开启时写入」验证；两个主机同时写会互相覆盖，此风险保留。CLI 已在真正写入前向 stderr 提示关闭官方页面（无法自动检测 WebHID 句柄）；GUI 侧提示待 M4。
+- 官方 WebHID 句柄**不参与**本项目的文件租约：页面连接时 CLI 仍能打开设备。按 runbook §4 的警告，未做「页面开启时写入」验证；两个主机同时写会互相覆盖，此风险保留。CLI 已在所有可能写入的路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill，以及任意 `raw` 帧）向 stderr 提示关闭官方页面，`--dry-run` 除外；无法自动检测 WebHID 句柄，GUI 侧提示待 M4。
 - 休眠读写与宏播放已在本文件 §7.2 / §6.3 验证完成，不再列为待办。
 - **进程内自动重连**已补齐（原先的缺口）：CLI 短连接靠重运行即可恢复，GUI 长驻必须在 actor 层做设备监视与重连；实现与真机证据见 §8.2。
 

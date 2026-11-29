@@ -52,7 +52,7 @@ nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
 nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/重连事件
 ```
 
-所有真正写设备的子命令执行前向 stderr 输出一次官方页面占用提示（`--dry-run` 不提示）；CLI 无法检测 WebHID 句柄，仍需人工确认。
+所有可能写设备的子命令（含 `raw`）执行前向 stderr 输出一次官方页面占用提示（`--dry-run` 不提示）；CLI 无法检测 WebHID 句柄，两边同写会互相覆盖，仍需人工确认。
 
 备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）。
 
