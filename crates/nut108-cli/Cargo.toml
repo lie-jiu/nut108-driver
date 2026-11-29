@@ -1,0 +1,19 @@
+[package]
+name = "nut108-cli"
+description = "NUT108 命令行：设备诊断与脚本化基线"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "nut108"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+
+[lints]
+workspace = true

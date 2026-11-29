@@ -1,0 +1,18 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+// Tauri 会把 dist 目录打进安装包；这里只需要一个静态产物。
+export default defineConfig({
+  plugins: [react()],
+  clearScreen: false,
+  server: {
+    port: 1420,
+    strictPort: true,
+    // 直接引用仓库根的 fixtures，避免复制一份布局数据造成漂移
+    fs: { allow: [".."] },
+  },
+  build: {
+    target: "chrome110",
+    sourcemap: false,
+  },
+});

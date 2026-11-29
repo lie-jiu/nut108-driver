@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/nut108-core",
+    "crates/nut108-runtime",
+    "crates/nut108-cli",
+    "crates/nut108-app",
+    "crates/nut108-audio",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/lie-jiu/nut108-driver"
+authors = ["lie-jiu"]
+
+[workspace.dependencies]
+nut108-core = { path = "crates/nut108-core" }
+nut108-runtime = { path = "crates/nut108-runtime" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+# 默认全开；pedantic 需要逐条评审后再开，避免把「风格偏好」当门禁。
+all = { level = "deny", priority = -1 }
+# 下列是手工挑选的高价值项
+undocumented_unsafe_blocks = { level = "deny", priority = 1 }

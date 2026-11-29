@@ -12,7 +12,7 @@
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
-| M0 官方基线与工作区 | ☐ 未开始 | 基线必须落盘；原始 HID trace 与索引映射是门禁 |
+| M0 官方基线与工作区 | 🟡 部分完成 | 基线事实、trace 格式、索引映射、Cargo/pnpm 工作区与 CI 已落盘；hidapi 与 React 19/R3F 9 spike 通过；**Tauri 编译未验证（本机缺 MSVC 链接器）**；官方 WebHID 抓包按计划留给 M1b；VIA 3D 移植验证推迟到 M4 前 |
 | M1a VIA transport（fake） | ☐ 未开始 | 无硬件可完成，纯软件门禁 |
 | M1b 实机 smoke | ☐ 未开始 | 可与 M2/M3 并行，但 M4 前必须通过 |
 | M2 改键与宏 | ☐ 未开始 | |
@@ -760,6 +760,23 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 7. 固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本，与固件 commit 一并写入 `docs/baseline/sources.md`。
 
 > 已于 2026-11-28 完成：`prototypes/python/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。
+
+### 14.2 M0 落地记录（2026-11-29）
+
+| 项 | 产物 | 状态 |
+|---|---|---|
+| 官方基线 | `docs/baseline/official-web-driver.md`、`sources.md` | ✅ 含命令矩阵、16 项灯效表、宏编码骨架、错误文案、页面哈希 |
+| trace 格式 | `docs/baseline/trace-format.md` + `fixtures/traces/*.jsonl` | ✅ 固件派生 14 帧 + VIA 骨架 15 帧，离线校验测试通过 |
+| 索引映射 | `docs/baseline/layout-derivation.md` + `fixtures/layout/nut108-layout.json` | ✅ 147/230/130/109/21/99/17 全部由脚本校验 |
+| Cargo 工作区 | 根 `Cargo.toml` + 5 个 crate | ✅ `fmt` / `clippy -D warnings` / `test` 在 stable 与 1.92 双工具链通过 |
+| hidapi spike | `nut108-runtime::devices::enumerate_nut108` | ✅ GNU 目标编译并枚举通过 |
+| 前端 spike | `web/`（React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7） | ✅ 类型检查与 `vite build` 通过；3D 懒加载、2D 回退、按需渲染已接 |
+| 许可模板 | `THIRD_PARTY_NOTICES.md` | ✅ 数据来源、依赖许可、只参考未复制清单 |
+| Tauri 最小编译 | — | ⛔ 本机无 MSVC 链接器；需本人完成 VS Build Tools 安装（见下） |
+| 官方 WebHID 抓包 | — | ⏭ 按计划在 M1b 采集 |
+
+未决工具链阻塞：`winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` 需要 UAC 授权；
+在此之前 `cargo +stable-x86_64-pc-windows-gnu test` 是本机唯一的端到端编译验证路径，CI 用 `windows-latest` 的 MSVC。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 

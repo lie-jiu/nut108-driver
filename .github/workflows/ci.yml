@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: rust (${{ matrix.toolchain }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # stable 开发用；1.92 是声明的 MSRV，不允许静默漂移
+        toolchain: [stable, "1.92.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具链
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.toolchain }}
+
+      - name: 格式
+        run: cargo fmt --all --check
+
+      - name: 编译（锁文件）
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Clippy
+        if: matrix.toolchain == 'stable'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: 测试
+        run: cargo test --workspace --locked
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 安装依赖（冻结锁文件）
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: 构建
+        run: pnpm build
+
+  fixtures:
+    name: fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 派生脚本可解析
+        run: |
+          python -m py_compile scripts/gen_layout_fixture.py scripts/gen_traces.py
+
+      - name: fixture 必须是合法 JSON
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          for path in pathlib.Path("fixtures").rglob("*.jsonl"):
+              for line in path.read_text(encoding="utf-8").splitlines():
+                  if line.strip():
+                      json.loads(line)
+          for path in pathlib.Path("fixtures").rglob("*.json"):
+              json.loads(path.read_text(encoding="utf-8"))
+          print("fixtures ok")
+          PY

@@ -1,0 +1,17 @@
+[package]
+name = "nut108-app"
+description = "NUT108 桌面应用：Tauri 命令、托盘与单实例（M4 起接入）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+nut108-core = { workspace = true }
+nut108-runtime = { workspace = true }
+serde = { workspace = true }
+
+[lints]
+workspace = true

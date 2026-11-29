@@ -1,0 +1,18 @@
+[package]
+name = "nut108-runtime"
+description = "NUT108 设备 actor、状态机与配置存储（M1a 起落地）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+nut108-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+hidapi = "2.6"
+
+[lints]
+workspace = true

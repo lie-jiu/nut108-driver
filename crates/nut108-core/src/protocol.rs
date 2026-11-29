@@ -1,0 +1,346 @@
+//! 传输层常量与命令号。
+//!
+//! 事实来源：固件 `lie-jiu/nut108-signalrgb@2d28bf8`（`signalrgb.h`、`docs/protocol.md`）
+//! 与官方 Web Driver 前端封装（见 `docs/baseline/official-web-driver.md`）。
+
+use crate::error::{Error, Result};
+
+/// `0x342D`：WEIKAV / LEKU。
+pub const VENDOR_ID: u16 = 0x342D;
+/// `0xE554`：NUT108。
+pub const PRODUCT_ID: u16 = 0xE554;
+/// raw HID usage page `0xFF60`。
+pub const USAGE_PAGE: u16 = 0xFF60;
+/// raw HID usage `0x61`。
+pub const USAGE: u16 = 0x61;
+
+/// 单包负载长度，无 report ID。
+pub const REPORT_SIZE: usize = 32;
+/// 主机写入的整帧长度：`0x00 + 32` 字节负载。
+pub const WRITE_SIZE: usize = 33;
+
+/// 矩阵行数。
+pub const MATRIX_ROWS: u8 = 7;
+/// 矩阵列数。
+pub const MATRIX_COLS: u8 = 21;
+/// RGB record 的矩阵槽位数（`7 × 21`）。
+pub const MATRIX_CELLS: u16 = 147;
+
+/// 逻辑灯总数：109 按键灯 + 21 侧灯锚点。
+pub const LOGICAL_LED_COUNT: u16 = 130;
+/// 按键灯数量。
+pub const KEY_LED_COUNT: u16 = 109;
+/// 侧灯锚点数量。
+pub const ANCHOR_COUNT: u16 = 21;
+
+/// 默认查询超时，单位毫秒；按官方行为校准，M1b 复核。
+pub const DEFAULT_TIMEOUT_MS: u64 = 350;
+
+/// VIA 标准命令（`0x01`–`0x21`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ViaCommand {
+    /// 协议版本，响应 `[1]<<8 | [2]`。
+    GetProtocolVersion = 0x01,
+    /// 读 keyboard value。
+    GetKeyboardValue = 0x02,
+    /// 写 keyboard value。
+    SetKeyboardValue = 0x03,
+    /// 读单键。
+    DynamicKeymapGetKeycode = 0x04,
+    /// 写单键。
+    DynamicKeymapSetKeycode = 0x05,
+    /// custom channel 写。
+    CustomMenuSetValue = 0x07,
+    /// custom channel 读。
+    CustomMenuGetValue = 0x08,
+    /// custom channel 保存。
+    CustomMenuSave = 0x09,
+    /// EEPROM 重置（高风险，默认隐藏）。
+    EepromReset = 0x0A,
+    /// 跳 bootloader（本固件未确认可用）。
+    BootloaderJump = 0x0B,
+    /// 宏数量。
+    MacroGetCount = 0x0C,
+    /// 宏缓冲容量（u16 大端）。
+    MacroGetBufferSize = 0x0D,
+    /// 宏缓冲读取。
+    MacroGetBuffer = 0x0E,
+    /// 宏缓冲写入。
+    MacroSetBuffer = 0x0F,
+    /// 宏缓冲清空。
+    MacroReset = 0x10,
+    /// 层数。
+    GetLayerCount = 0x11,
+    /// keymap buffer 读。
+    DynamicKeymapGetBuffer = 0x12,
+    /// keymap buffer 写。
+    DynamicKeymapSetBuffer = 0x13,
+    /// 编码器读。
+    DynamicKeymapGetEncoder = 0x14,
+    /// 编码器写。
+    DynamicKeymapSetEncoder = 0x15,
+    /// 厂商命令号，与 SignalRGB 的 `GET_QMK_VERSION` 冲突。
+    VendorConfig = 0x21,
+}
+
+impl ViaCommand {
+    /// 命令号。
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// 由命令号反查；未知命令返回 `None`。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            0x01 => Self::GetProtocolVersion,
+            0x02 => Self::GetKeyboardValue,
+            0x03 => Self::SetKeyboardValue,
+            0x04 => Self::DynamicKeymapGetKeycode,
+            0x05 => Self::DynamicKeymapSetKeycode,
+            0x07 => Self::CustomMenuSetValue,
+            0x08 => Self::CustomMenuGetValue,
+            0x09 => Self::CustomMenuSave,
+            0x0A => Self::EepromReset,
+            0x0B => Self::BootloaderJump,
+            0x0C => Self::MacroGetCount,
+            0x0D => Self::MacroGetBufferSize,
+            0x0E => Self::MacroGetBuffer,
+            0x0F => Self::MacroSetBuffer,
+            0x10 => Self::MacroReset,
+            0x11 => Self::GetLayerCount,
+            0x12 => Self::DynamicKeymapGetBuffer,
+            0x13 => Self::DynamicKeymapSetBuffer,
+            0x14 => Self::DynamicKeymapGetEncoder,
+            0x15 => Self::DynamicKeymapSetEncoder,
+            0x21 => Self::VendorConfig,
+            _ => return None,
+        })
+    }
+}
+
+/// SignalRGB 固件的自定义命令（`0x21`–`0x29`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SrgbCommand {
+    /// 返回 `[0x21, 0, 0, 0]`；与 [`ViaCommand::VendorConfig`] 同号。
+    GetQmkVersion = 0x21,
+    /// 返回 `[0x22, 1, 0, 6]`。
+    GetProtocolVersion = 0x22,
+    /// 返回 `[0x23, 0, 0, 0]`。
+    GetUniqueIdentifier = 0x23,
+    /// 推流，成功无响应。
+    StreamRgbData = 0x24,
+    /// 接管灯效。
+    SetModeEnable = 0x25,
+    /// 交还灯效。
+    SetModeDisable = 0x26,
+    /// 返回可寻址灯数（compact 时 21，否则 130）。
+    GetTotalLeds = 0x27,
+    /// 返回 `[0x28, 2]`。
+    GetFirmwareType = 0x28,
+    /// 精简推流开关，本项目扩展。
+    SetCompact = 0x29,
+}
+
+impl SrgbCommand {
+    /// 命令号。
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// 由命令号反查。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            0x21 => Self::GetQmkVersion,
+            0x22 => Self::GetProtocolVersion,
+            0x23 => Self::GetUniqueIdentifier,
+            0x24 => Self::StreamRgbData,
+            0x25 => Self::SetModeEnable,
+            0x26 => Self::SetModeDisable,
+            0x27 => Self::GetTotalLeds,
+            0x28 => Self::GetFirmwareType,
+            0x29 => Self::SetCompact,
+            _ => return None,
+        })
+    }
+}
+
+/// 推流错误码：固件回 `[0x24, code, 0, …]`，该包颜色不生效。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SrgbStreamError {
+    /// 越界：`start_led + led_count > 上限`。
+    LedBounds = 253,
+    /// 单包灯数 ≥ 10。
+    LedCount = 254,
+}
+
+impl SrgbStreamError {
+    /// 由响应字节反查。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            253 => Some(Self::LedBounds),
+            254 => Some(Self::LedCount),
+            _ => None,
+        }
+    }
+}
+
+/// 单包最多推 9 颗灯（`led_count < 10`）。
+pub const MAX_LEDS_PER_PACKET: usize = 9;
+/// 单包颜色负载上限。
+pub const MAX_STREAM_PAYLOAD: usize = MAX_LEDS_PER_PACKET * 3;
+
+/// 把命令 + 负载编码成 33 字节写帧：首字节 `0x00`，其余补零。
+pub fn encode_write(payload: &[u8]) -> Result<[u8; WRITE_SIZE]> {
+    if payload.len() > REPORT_SIZE {
+        return Err(Error::Protocol(format!(
+            "负载 {} 字节，超过 {REPORT_SIZE}",
+            payload.len()
+        )));
+    }
+    if payload.is_empty() {
+        return Err(Error::Protocol("写帧缺少命令号".into()));
+    }
+    let mut frame = [0u8; WRITE_SIZE];
+    frame[1..1 + payload.len()].copy_from_slice(payload);
+    Ok(frame)
+}
+
+/// 校验响应帧：长度 32、`response[0]` 等于请求命令、不是 `0xFE`/`0xFF`。
+pub fn validate_response(cmd: u8, response: &[u8]) -> Result<()> {
+    if response.len() != REPORT_SIZE {
+        return Err(Error::Protocol(format!(
+            "响应 {} 字节，期望 {REPORT_SIZE}",
+            response.len()
+        )));
+    }
+    match response[0] {
+        0xFE => Err(Error::Protocol("固件返回 0xFE（error）".into())),
+        0xFF => Err(Error::Protocol("固件返回 0xFF（unhandled）".into())),
+        got if got != cmd => Err(Error::Protocol(format!(
+            "响应命令号 {got:#04x} 与请求 {cmd:#04x} 不符"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// 推流包的最小校验：`led_count ≤ 9`，且不越界。
+pub fn validate_stream_packet(start: u16, count: u16, limit: u16) -> Result<()> {
+    if count as usize > MAX_LEDS_PER_PACKET {
+        return Err(Error::Protocol(format!(
+            "单包 {count} 灯，超过 {MAX_LEDS_PER_PACKET}"
+        )));
+    }
+    if start.saturating_add(count) > limit {
+        return Err(Error::Protocol(format!(
+            "推流区间 {start}..{} 超出上限 {limit}",
+            start.saturating_add(count)
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_ids_and_sizes() {
+        assert_eq!((VENDOR_ID, PRODUCT_ID), (0x342D, 0xE554));
+        assert_eq!((USAGE_PAGE, USAGE), (0xFF60, 0x61));
+        assert_eq!(WRITE_SIZE, REPORT_SIZE + 1);
+    }
+
+    #[test]
+    fn index_counts_add_up() {
+        assert_eq!(KEY_LED_COUNT + ANCHOR_COUNT, LOGICAL_LED_COUNT);
+        assert_eq!(MATRIX_ROWS as u16 * MATRIX_COLS as u16, MATRIX_CELLS);
+    }
+
+    #[test]
+    fn via_command_round_trips() {
+        for code in [
+            0x01u8, 0x04, 0x05, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
+            0x12, 0x13, 0x21,
+        ] {
+            let cmd = ViaCommand::from_code(code).expect("已知命令");
+            assert_eq!(cmd.code(), code);
+        }
+        assert!(ViaCommand::from_code(0x06).is_none());
+        assert!(ViaCommand::from_code(0x22).is_none());
+    }
+
+    #[test]
+    fn srgb_command_round_trips() {
+        for code in 0x21u8..=0x29 {
+            let cmd = SrgbCommand::from_code(code).expect("已知命令");
+            assert_eq!(cmd.code(), code);
+        }
+    }
+
+    #[test]
+    fn vendor_command_conflicts_with_qmk_version() {
+        assert_eq!(
+            ViaCommand::from_code(0x21).map(ViaCommand::code),
+            SrgbCommand::from_code(0x21).map(SrgbCommand::code)
+        );
+    }
+
+    #[test]
+    fn encode_write_prefixes_zero_and_pads() {
+        let frame = encode_write(&[0x22]).unwrap();
+        assert_eq!(frame.len(), 33);
+        assert_eq!(frame[0], 0x00);
+        assert_eq!(frame[1], 0x22);
+        assert!(frame[2..].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn encode_write_rejects_oversize_and_empty() {
+        assert!(encode_write(&[0; 33]).is_err());
+        assert!(encode_write(&[]).is_err());
+    }
+
+    #[test]
+    fn response_validation_catches_errors() {
+        let mut resp = [0u8; REPORT_SIZE];
+        resp[0] = 0x12;
+        assert!(validate_response(0x12, &resp).is_ok());
+        assert!(validate_response(0x13, &resp).is_err());
+        resp[0] = 0xFE;
+        assert!(validate_response(0xFE, &resp).is_err());
+        resp[0] = 0xFF;
+        assert!(validate_response(0xFF, &resp).is_err());
+        assert!(validate_response(0x12, &resp[..31]).is_err());
+    }
+
+    #[test]
+    fn stream_packet_bounds() {
+        assert!(validate_stream_packet(0, 9, LOGICAL_LED_COUNT).is_ok());
+        assert!(validate_stream_packet(121, 9, LOGICAL_LED_COUNT).is_ok());
+        assert!(validate_stream_packet(0, 10, LOGICAL_LED_COUNT).is_err());
+        assert!(validate_stream_packet(122, 9, LOGICAL_LED_COUNT).is_err());
+        assert!(validate_stream_packet(0, 9, ANCHOR_COUNT).is_ok());
+        assert!(validate_stream_packet(13, 9, ANCHOR_COUNT).is_err());
+    }
+
+    #[test]
+    fn stream_error_codes() {
+        assert_eq!(
+            SrgbStreamError::from_code(253),
+            Some(SrgbStreamError::LedBounds)
+        );
+        assert_eq!(
+            SrgbStreamError::from_code(254),
+            Some(SrgbStreamError::LedCount)
+        );
+        assert_eq!(SrgbStreamError::from_code(255), None);
+    }
+}

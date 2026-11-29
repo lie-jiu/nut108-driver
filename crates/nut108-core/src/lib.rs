@@ -1,0 +1,18 @@
+//! NUT108 的基础模型：协议常量、索引类型、布局映射与错误分类。
+//!
+//! 这个 crate **不做 I/O**：不打开 HID、不读文件、不取系统时间。
+//! 设备访问在 `nut108-runtime`，界面在 `nut108-app`，音频在 `nut108-audio`。
+//!
+//! 索引纪律见 [`indices`]：147 / 130 / 109 / 21 是四套不同的索引，
+//! 不允许互相 `as` 转换。
+
+pub mod error;
+pub mod indices;
+pub mod layout;
+pub mod protocol;
+pub mod types;
+
+pub use error::{Error, Result};
+pub use indices::{AnchorIndex, KeyIndex, LogicalLedIndex, MatrixCellIndex, PhysicalLedIndex};
+pub use layout::{KeyLayout, KeyLayoutItem, Nut108Layout};
+pub use protocol::{MATRIX_COLS, MATRIX_ROWS, PRODUCT_ID, REPORT_SIZE, VENDOR_ID, WRITE_SIZE};

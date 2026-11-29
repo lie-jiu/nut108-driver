@@ -1,0 +1,5 @@
+# clippy 配置（本地与 CI 共用）
+# 具体 lint 级别在 Cargo.toml 的 [workspace.lints.clippy] 里维护，
+# 这里只放不适合写进 manifest 的阈值。
+too-many-arguments-threshold = 8
+type-complexity-threshold = 250

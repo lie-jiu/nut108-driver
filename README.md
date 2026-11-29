@@ -2,7 +2,41 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**计划阶段**。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
+> 状态：**M0 部分完成**。技术栈已定案 Rust；v0.1 先对标[官方 NUT108 Web Driver](https://weikavnut108.hsgaming.cn/)的普通驱动功能，v0.2 再加音乐律动。实施计划见 [docs/plan.md](docs/plan.md)。仓库里的 `prototypes/python/` 只是历史骨架，不是完整参考实现。
+>
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局 fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。设备读写（M1a/M1b）尚未开始。
+
+## 本地构建
+
+```bash
+# Rust（Windows：需要 MSVC 链接器；无 MSVC 时用 GNU 目标，见 docs/plan.md §14.2）
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# 前端
+cd web && pnpm install && pnpm typecheck && pnpm build
+
+# 重新生成布局映射与 trace（输入需从固定 commit 取，见 docs/baseline/sources.md）
+python scripts/gen_layout_fixture.py --via nut108-via-v3.json \
+  --led nut108_keyboard.json --signalrgb signalrgb.c \
+  --out fixtures/layout/nut108-layout.json
+python scripts/gen_traces.py
+```
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、错误分类 |
+| `crates/nut108-runtime` | 设备状态机、revision、hidapi 枚举（M1a 起扩成 actor） |
+| `crates/nut108-cli` | `nut108` 命令行骨架 |
+| `crates/nut108-app` | Tauri 适配层（M4 接入） |
+| `crates/nut108-audio` | v0.2 音频推送预算常量 |
+| `web/` | React 19 + R3F 9 + Mantine 9；3D 懒加载、2D 回退 |
+| `fixtures/` | 布局映射、原始帧（JSONL）、派生样本 |
+| `docs/baseline/` | 官方 Web Driver 事实、来源哈希、trace 格式、索引推导 |
+| `scripts/` | fixture 生成脚本（只读上游定义，仅产出派生数据） |
 
 ## 这是什么，不是什么
 

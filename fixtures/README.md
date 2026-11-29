@@ -1,0 +1,16 @@
+# fixtures
+
+离线可重放数据。**期望值来自固件源码或官方前端**，不由被测代码生成（见 `docs/baseline/trace-format.md`）。
+
+| 目录 | 内容 | 来源 |
+|---|---|---|
+| `layout/` | `nut108-layout.json`：147 矩阵槽位 / 230 物理灯 / 130 逻辑灯 / 109 键 / 21 锚点 的映射与不变量 | `scripts/gen_layout_fixture.py` |
+| `traces/` | `signalrgb-probe.jsonl`（固件派生 14 帧）、`via-baseline.jsonl`（VIA 骨架 15 帧，待实测） | `scripts/gen_traces.py` |
+| `via/` | 键位/宏/灯效的派生样本（M2 起填充） | — |
+| `profiles/` | 官方配置方案 JSON 样本（M2/M4 起填充） | — |
+
+约定：
+
+1. 原始输入（上游 JSON/源码）不入库，只在 `docs/baseline/sources.md` 记录 URL + commit + SHA256。
+2. `fixtures/` 里的文件要么是可逐字节复核的派生数据，要么是明确的“待实测”占位；不允许“跑一遍实现把输出存下来”。
+3. 改 fixture 必须同时改生成脚本与 `nut108-core` 里的不变量测试。

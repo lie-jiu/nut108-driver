@@ -1,0 +1,96 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #0d0f13;
+  color: #e8eaed;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #22262e;
+  background: #14171d;
+}
+
+.app-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.app-footer {
+  padding: 10px 20px;
+  border-top: 1px solid #22262e;
+  background: #14171d;
+}
+
+.kb2d-wrap {
+  height: 100%;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.kb2d {
+  position: relative;
+  flex: none;
+}
+
+.kb2d-key {
+  position: absolute;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 35%);
+}
+
+.kb2d-key:hover {
+  transform: translateY(-1px);
+}
+
+.kb2d-key.is-selected {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kb2d-key {
+    transition: none;
+  }
+}
+
+.kb3d-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #9aa4b2;
+  font-size: 14px;
+}

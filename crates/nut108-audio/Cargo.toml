@@ -1,0 +1,18 @@
+[package]
+name = "nut108-audio"
+description = "NUT108 v0.2 音乐律动：回环采集、FFT、21 段分析"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+nut108-core = { workspace = true }
+
+[lints]
+workspace = true

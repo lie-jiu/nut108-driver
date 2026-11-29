@@ -1,0 +1,286 @@
+//! 跨层数据模型。CLI、Tauri command 和前端都消费这些类型。
+
+use serde::{Deserialize, Serialize};
+
+use crate::indices::{KeyIndex, MatrixCellIndex};
+use crate::protocol::MATRIX_CELLS;
+
+/// HS 颜色。设备里存的是 `[S, H]` 两字节，不含亮度：
+/// V 由全局亮度决定，逐键上色只能控制色相与饱和度。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HsColor {
+    /// 色相 0–255（0°–360° 映射）。
+    pub h: u8,
+    /// 饱和度 0–255。
+    pub s: u8,
+}
+
+impl HsColor {
+    /// 黑色：`[S=0, H=0]`，EEPROM 里的 `0x0000`。
+    pub const BLACK: Self = Self { h: 0, s: 0 };
+    /// 白色：`[S=1, H=1]`，EEPROM 里的 `0x0101`。
+    pub const WHITE: Self = Self { h: 1, s: 1 };
+
+    /// 新建。
+    #[must_use]
+    pub const fn new(h: u8, s: u8) -> Self {
+        Self { h, s }
+    }
+
+    /// 转成 EEPROM 的两字节顺序 `[S, H]`。
+    #[must_use]
+    pub const fn to_eeprom_bytes(self) -> [u8; 2] {
+        [self.s, self.h]
+    }
+
+    /// 从 EEPROM 两字节 `[S, H]` 还原。
+    #[must_use]
+    pub const fn from_eeprom_bytes(bytes: [u8; 2]) -> Self {
+        Self {
+            h: bytes[1],
+            s: bytes[0],
+        }
+    }
+}
+
+/// 一个通道的逐键颜色记录：147 个矩阵槽位。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RgbRecord {
+    /// 通道号 0–3。
+    pub channel: u8,
+    /// 147 个槽位，索引是 [`MatrixCellIndex`]。
+    pub cells: Vec<HsColor>,
+}
+
+impl RgbRecord {
+    /// 新建空记录（全黑）。
+    #[must_use]
+    pub fn new(channel: u8) -> Self {
+        Self {
+            channel,
+            cells: vec![HsColor::BLACK; MATRIX_CELLS as usize],
+        }
+    }
+
+    /// 取某个矩阵槽位的颜色。
+    #[must_use]
+    pub fn get(&self, cell: MatrixCellIndex) -> Option<HsColor> {
+        self.cells.get(cell.get() as usize).copied()
+    }
+
+    /// 长度必须是 147。
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        self.cells.len() == MATRIX_CELLS as usize
+    }
+}
+
+/// 键位表：`layers × rows × cols` 个 16 位键码。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keymap {
+    /// 层数。
+    pub layers: u8,
+    /// 行数。
+    pub rows: u8,
+    /// 列数。
+    pub cols: u8,
+    /// 扁平键码数组，长度应为 `layers * rows * cols`。
+    pub keycodes: Vec<u16>,
+}
+
+impl Keymap {
+    /// 期望的键码数量。
+    #[must_use]
+    pub fn expected_len(&self) -> usize {
+        self.layers as usize * self.rows as usize * self.cols as usize
+    }
+
+    /// 长度是否自洽。
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        self.keycodes.len() == self.expected_len()
+    }
+
+    /// 读某个键；越界返回 `None`。
+    #[must_use]
+    pub fn get(&self, layer: u8, key: KeyIndex) -> Option<u16> {
+        let index = layer as usize * self.rows as usize * self.cols as usize + key.get() as usize;
+        self.keycodes.get(index).copied()
+    }
+}
+
+/// 宏缓冲。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroBuffer {
+    /// 宏条数（`0x0C`）。
+    pub count: u8,
+    /// 缓冲容量（`0x0D`）。
+    pub capacity: u16,
+    /// 原始字节。
+    pub bytes: Vec<u8>,
+}
+
+impl MacroBuffer {
+    /// 字节数是否超过容量。
+    #[must_use]
+    pub fn fits(&self) -> bool {
+        self.bytes.len() <= self.capacity as usize
+    }
+}
+
+/// 标准灯效状态（custom channel 3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LightingState {
+    /// 效果编号（QMK effect id）。
+    pub effect: u8,
+    /// 亮度。
+    pub brightness: u8,
+    /// 速度。
+    pub speed: u8,
+    /// 颜色。
+    pub color: HsColor,
+}
+
+/// 固件分支。`0x21` 的语义取决于它。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FirmwareKind {
+    /// 原厂固件。
+    Stock,
+    /// SignalRGB 固件（`GET_FIRMWARE_TYPE = 2`）。
+    SignalRgb,
+    /// 未识别：禁止任何写入。
+    Unknown,
+}
+
+/// 设备信息。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    /// 系统路径（hidapi）。
+    pub path: String,
+    /// 产品名。
+    pub product_name: String,
+    /// VID。
+    pub vendor_id: u16,
+    /// PID。
+    pub product_id: u16,
+    /// 序列号。
+    pub serial: Option<String>,
+    /// VIA 协议版本。
+    pub via_protocol: u16,
+    /// 固件版本（能读到才有）。
+    pub firmware_version: Option<String>,
+    /// 固件分支。
+    pub firmware_kind: FirmwareKind,
+}
+
+/// 能力集合。UI 的开关全部按这里渲染，不靠猜。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceCapabilities {
+    /// 固件分支。
+    pub firmware_kind: FirmwareKind,
+    /// VIA 协议版本。
+    pub via_protocol: u16,
+    /// 层数。
+    pub layers: u8,
+    /// 宏缓冲容量。
+    pub macro_capacity: u16,
+    /// 可读 RGB 通道（v0.1 固定 0..=3）。
+    pub rgb_channels_read: u8,
+    /// 可写 RGB 通道（v0.1 只有 3）。
+    pub rgb_channels_write: u8,
+    /// 厂商 `0x21` 是否可用；未确认语义时必须为 `false`。
+    pub vendor_0x21: bool,
+}
+
+impl DeviceCapabilities {
+    /// v0.1 的默认能力：四通道只读，只写通道 3，`0x21` 不可写。
+    #[must_use]
+    pub fn v0_1(firmware_kind: FirmwareKind, via_protocol: u16, layers: u8) -> Self {
+        Self {
+            firmware_kind,
+            via_protocol,
+            layers,
+            macro_capacity: 0,
+            rgb_channels_read: 4,
+            rgb_channels_write: 1,
+            vendor_0x21: false,
+        }
+    }
+
+    /// 通道是否可写。
+    #[must_use]
+    pub fn can_write_channel(&self, channel: u8) -> bool {
+        self.rgb_channels_write > 0 && channel >= 3
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs_color_eeprom_order_is_s_then_h() {
+        let color = HsColor::new(0x40, 0x80);
+        assert_eq!(color.to_eeprom_bytes(), [0x80, 0x40]);
+        assert_eq!(HsColor::from_eeprom_bytes([0x80, 0x40]), color);
+        assert_eq!(HsColor::BLACK.to_eeprom_bytes(), [0, 0]);
+        assert_eq!(HsColor::WHITE.to_eeprom_bytes(), [1, 1]);
+    }
+
+    #[test]
+    fn rgb_record_has_147_cells() {
+        let record = RgbRecord::new(3);
+        assert!(record.is_well_formed());
+        assert_eq!(record.cells.len(), 147);
+        assert_eq!(
+            record.get(MatrixCellIndex::new(146).unwrap()),
+            Some(HsColor::BLACK)
+        );
+        assert_eq!(
+            MatrixCellIndex::new(147).unwrap_err().code(),
+            "index-out-of-range"
+        );
+    }
+
+    #[test]
+    fn keymap_indexing_is_layer_major() {
+        let keymap = Keymap {
+            layers: 2,
+            rows: 7,
+            cols: 21,
+            keycodes: (0..294).collect(),
+        };
+        assert!(keymap.is_well_formed());
+        assert_eq!(keymap.get(0, KeyIndex::new(0).unwrap()), Some(0));
+        assert_eq!(keymap.get(0, KeyIndex::new(108).unwrap()), Some(108));
+        assert_eq!(keymap.get(1, KeyIndex::new(0).unwrap()), Some(147));
+        assert_eq!(keymap.get(2, KeyIndex::new(0).unwrap()), None);
+    }
+
+    #[test]
+    fn only_channel_3_is_writable() {
+        let caps = DeviceCapabilities::v0_1(FirmwareKind::Stock, 12, 5);
+        assert!(caps.can_write_channel(3));
+        for channel in 0..3 {
+            assert!(!caps.can_write_channel(channel));
+        }
+        assert_eq!(caps.rgb_channels_read, 4);
+        assert!(!caps.vendor_0x21);
+    }
+
+    #[test]
+    fn macro_buffer_capacity_check() {
+        let buffer = MacroBuffer {
+            count: 16,
+            capacity: 510,
+            bytes: vec![0; 510],
+        };
+        assert!(buffer.fits());
+        let oversize = MacroBuffer {
+            bytes: vec![0; 511],
+            ..buffer
+        };
+        assert!(!oversize.fits());
+    }
+}
