@@ -17,15 +17,15 @@
 
 ## 0.1 技术栈定案（2026-11-29）
 
-定为 **Rust 核心 + Web 前端**：`hidapi` + `flexaudio`（WASAPI 回环，v0.2）+ `realfft`（v0.2）+ `tauri` 2；GUI 使用 React 18 + TypeScript + Mantine + React Three Fiber 8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
+定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）+ `realfft` 3.5（v0.2）+ `tauri` 2.13；GUI 使用 React 19.3 + TypeScript 7 + Mantine 9.8 + React Three Fiber 9.8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
 
-工具链以 **Rust 1.90 / edition 2024** 为最低版本（Tauri 2.12 的 MSRV 已是 1.90），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 18 + R3F 8 + Drei 9 + Three 0.169 这一组兼容版本，升级 R3F 9 / React 19 需单独迁移。
+工具链以 **Rust 1.92 / edition 2024** 为最低版本（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7 这一组兼容版本；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
 
 各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
 
 | 语言 | 回环 | HID | 判语 |
 |---|---|---|---|
-| Rust | `flexaudio`（MIT）/ `maudio` | `hidapi` | **选定**：体积最小、无运行时 |
+| Rust | `wasapi`（MIT，系统回环）+ `rubato`（重采样） | `hidapi` | **选定**：体积最小、无运行时；`flexaudio` 只留 feature spike |
 | C# | `NAudio.WasapiLoopbackCapture` | `HidSharp` | 回环最省事，但单文件 70 MB 或需装 .NET |
 | Go | `gen2brain/malgo` → `malgo.Loopback` | — | 可用，GUI 生态偏弱 |
 | Electron/TS | `setDisplayMediaRequestHandler(audio:'loopback')` | WebHID | 可行但 150 MB |
@@ -90,7 +90,7 @@ crates/
   nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
   nut108-cli/      probe / keymap / macro / light / rgb / sleep / profile（audio 在 v0.2）
   nut108-app/      Tauri 2 commands/events、托盘、单实例
-web/               React 18 + TypeScript + Vite + Mantine + R3F 8 3D 键盘
+web/               React 19 + TypeScript 7 + Vite 8 + Mantine 9 + R3F 9 3D 键盘
 prototypes/python/ 旧原型：历史骨架，不再发版
 ```
 
@@ -102,7 +102,7 @@ prototypes/python/ 旧原型：历史骨架，不再发版
 - Rust 下发 `KeyLayout` / `KeyVisual`，3D 与 2D 共用布局；前端只回传选中键、层和草稿。
 - 改键、宏、灯效、RGB record 都进入 `Servicing` 独占状态，关键写入后读回。
 - v0.1 四通道 RGB 只读，只有通道 3 可写；147 个矩阵槽位、130 颗逻辑灯、109 个键帽使用不同类型隔离。
-- GUI 与 CLI 通过 Windows 命名互斥量竞争设备租约；未持有者返回 `DeviceBusy`，不允许并发收发 HID。
+- GUI 与 CLI 通过 `fs4` 独占文件锁（必要时命名互斥量）竞争设备租约；未持有者返回 `DeviceBusy`，不允许并发收发 HID。
 - v0.2 律动运行时点“改键” → 先自动停律动，完成配置后再由用户恢复。
 - **CLI 与 GUI 共用同一个 runtime**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
@@ -120,7 +120,7 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 
 配置方案是主机侧数据，不冒充固件槽位；原生版存 `%APPDATA%`，支持官方 JSON 导入导出，并绑定 VID/PID、矩阵、层数和固件类型。Profile 应用失败停在首个阶段并保留备份，由用户手动恢复，不自动回滚。所有写操作都走同一 runtime，并在关键操作后读回。
 
-3D 首版使用 `RoundedBox + CanvasTexture Atlas`，懒加载并按需渲染，WebGL 失败时退回 2D；复用 VIA App 的 GPL 代码或资产必须保留版权与许可声明。
+3D 首版优先移植 VIA 的键帽/外壳几何与 UV（只搬渲染层，Redux 接线重写；见 plan.md §5.2），或自写 `RoundedBox + CanvasTexture Atlas`；109 键合并几何/InstancedMesh，懒加载并按需渲染，WebGL 失败时退回 2D；复用 VIA App 的 GPL 代码或资产必须保留版权与许可声明。
 
 ## 6. 里程碑
 
@@ -131,10 +131,10 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 ## 7. 风险
 
 1. **EEPROM 磨损**：`rgb_record` 是持久写，每次上色都在写 flash。v0.1 的 3D 预览只改本地草稿，没有“仅本次推流”的持久通道；“应用并保存”写通道 3 前必须二次确认并显示格数。
-2. **HID 被占用**：VIA 或另一个驱动/CLI 进程占用设备时写入会失败。v0.1 用命名互斥量保证单进程访问，未取得租约直接返回 `DeviceBusy`，提示关闭占用者，不并发重试。
+2. **HID 被占用**：VIA 或另一个驱动/CLI 进程占用设备时写入会失败。v0.1 用 `fs4` 独占文件锁（必要时命名互斥量）保证单进程访问，未取得租约直接返回 `DeviceBusy`，提示关闭占用者，不并发重试。
 3. **电量/无线通道未知**：`md_*` 无线模块的电源管理命令没有文档，需要抓 2.4G 通道的包才能确认。列为可选项，做不了就从 UI 撤掉。
 4. **方向参数**：QMK VIA 通道不暴露 effect flags，要做只能加命令，收益低，先不做。
-5. **工具链与打包**：Rust 最低 1.90（Tauri 2.12 要求），CI 同时验证 1.90 与 stable；前端固定 React 18/R3F 8 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 依赖 C 编译链，CI 用 `windows-latest` 自带 MSVC。回环首选 `flexaudio`，不可用再退 `wasapi`，用 trait 隔离。
+5. **工具链与打包**：Rust 最低 1.92（Tauri 2.13 要求），CI 同时验证 1.92 与 stable；前端固定 React 19/R3F 9 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 默认走 C 编译链，CI 用 `windows-latest` 自带 MSVC；`windows-native` 可去 C 链，但 #189 未修，暂不默认。回环首选 `wasapi`，`flexaudio` 只做 spike，用 trait 隔离。
 6. **键位与灯索引**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 伪键（侧灯条占位），渲染时不能当真键；同时 RGB record 是 147 个矩阵槽位、流式是 130 颗逻辑灯、键帽是 109 个。三套索引必须用类型隔离，映射表随 fixture 测试。
 7. **协议命令号冲突**：`0x21` 在 SignalRGB 固件是 `GET_QMK_VERSION`，在官方 Other 页是厂商设置。v0.1 只做只读识别，按 `firmware_kind` 分流，确认前不提供写入口。
 

@@ -39,9 +39,9 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 
 ## 技术栈（定案）
 
-Rust 1.90（edition 2024，Tauri 2.12 MSRV）· `hidapi` · `flexaudio`（WASAPI 回环，v0.2）· `realfft`（v0.2）· `tauri` 2
+Rust 1.92（edition 2024，Tauri 2.13 MSRV；开发用 stable 1.100+）· `hidapi` 2.6 · `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）· `realfft` 3.5（v0.2）· `tauri` 2.13
 
-GUI：React 18 + TypeScript + Vite + Mantine + React Three Fiber 8 / Drei 9 / Three.js 0.169；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。
+GUI：React 19.3 + TypeScript 7 + Vite 8 + Mantine 9 + React Three Fiber 9 / Drei 10 / Three.js 0.187；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。VIA 只作交互参考：移植时保留几何/材质/UV，Redux 接线重写（详见 plan.md §5.2）。
 
 `Cargo.lock` 与 `pnpm-lock.yaml` 均提交；依赖清单与备选方案见 [docs/plan.md §5](docs/plan.md)。
 

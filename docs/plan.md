@@ -6,7 +6,7 @@
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
-> 2026-11-29 开工前修订：MSRV 按 Tauri 2.12 提升到 Rust 1.90；前端与锁文件固定版本；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 只写 RGB 通道 3；实机验证不得整体推迟到 M5。
+> 2026-11-29 开工前修订：MSRV 按 Tauri 2.13 提升到 Rust 1.92；前端切到 React 19 + R3F 9 兼容组并固定锁文件；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 只写 RGB 通道 3；实机验证不得整体推迟到 M5。
 
 ### 状态看板
 
@@ -28,7 +28,7 @@
 先做一个能替代官方 Web Driver 日常使用的 **NUT108 基础驱动**：连接、改键、宏、灯效、逐键上色、休眠和配置方案都要有；做到功能与交互对标后，再增加音频律动和刷机。
 
 - v0.1：官方基础驱动原生版，四个主模块——改键、灯效、宏、配置/其他；改键与灯效使用 VIA 风格 3D 键盘。
-- GUI：Tauri 2 + React + TypeScript + React Three Fiber；Rust 负责 HID、协议、设备 actor 和配置安全，JavaScript 不直接访问 HID。
+- GUI：Tauri 2.13 + React 19 + TypeScript 7 + React Three Fiber 9；Rust 负责 HID、协议、设备 actor 和配置安全，JavaScript 不直接访问 HID。
 - v0.2：音乐律动，复用已有设备 actor 和灯效状态机。
 - v0.3：DFU 刷写/回滚、开机自启与固件扩展。
 - 在 M1b 实机 smoke 完成前，不承诺具体工期。
@@ -90,7 +90,7 @@
 - 官方软件页：<https://weikav.com/waikv-software/>
 - 官方 Web Driver：<https://weikavnut108.hsgaming.cn/>
 - 3D 交互参考：[the-via/app](https://github.com/the-via/app) @ `75a7275fd4e13b20f6d646583c5b6cbac8a9e92d`，GPL-3.0。
-- VIA 3D 技术基线：React 18.3、Vite、Three.js 0.169、`@react-three/fiber` 8、`@react-three/drei` 9、`@react-spring/three` 9.7；键帽文字/颜色使用 CanvasTexture，外壳与键帽来自 GLB/几何体。
+- VIA 3D 参考基线（只用于移植对照，不是本项目版本）：React 18.3、Vite、Three.js 0.169、`@react-three/fiber` 8、`@react-three/drei` 9、`@react-spring/three` 9.7；键帽文字/颜色使用 CanvasTexture，外壳与键帽来自 GLB/几何体。移植到 React 19 / R3F 9 的改动清单见 §5.2。
 - 分析日期：2026-11-28
 - M0 记录：页面 build ID、四个主模块、控件清单、配置 JSON 结构、宏 JSON 结构、错误文案分类、3D 交互与性能参数。
 - M0 保存固件侧**原始 HID 帧**（完整请求/响应字节），M1b 再补齐官方 WebHID 同包 trace；两者都不能只保存分析脚本的二次输出。
@@ -123,9 +123,9 @@
 | D7 | DFU | v0.3 单独里程碑；调用官方 `wb32-dfu-updater_cli`，不自动下载未知固件 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
-| D10 | 工具链版本 | **Tauri 2.x / MSRV Rust 1.90 / edition 2024**；锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
-| D11 | 前端版本 | **React 18 + R3F 8 + Drei 9 + Three 0.169**，与固定 VIA commit 对齐；提交 `pnpm-lock.yaml`，不跟随无锁定的大版本升级 |
-| D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 Windows 命名互斥量竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
+| D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.92 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
+| D11 | 前端版本 | **React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7**；VIA 只作交互参考，不再跟随其 React 18 基线；提交 `pnpm-lock.yaml` |
+| D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `fs4` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写通道 3**；0/1/2 仅只读备份与 fixture，不提供覆盖入口 |
 | D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
 
@@ -135,21 +135,28 @@
 
 | 用途 | crate | 引入方式 | 说明 |
 |---|---|---|---|
-| HID 收发 | `hidapi` | M0 `cargo add hidapi` | Windows 内置 C 源码；transport 放 runtime |
-| 进程内消息 | `crossbeam-channel` | M0 引入 | RuntimeClient → actor 线程；支持请求应答与多订阅者事件 |
-| 系统音频回环 | `flexaudio` | M6 编译 spike | v0.2 使用；**crate 不可用时直接切备选，不影响 v0.1** |
-| 备选回环 | `wasapi` | M6 二选一 | 与 `flexaudio` 共用 `capture` trait，API 不泄漏到上层 |
-| FFT | `realfft` | M6 引入 | v0.2 使用，不进 v0.1 依赖图 |
-| CLI | `clap` | M0 `cargo add clap` | 设备诊断与脚本化基线 |
+| HID 收发 | `hidapi` 2.6 | M0 `cargo add hidapi` | 默认 C 后端；`windows-native` 可去 C 编译链，但 #189 未修，先保底 C |
+| 进程内消息 | `crossbeam-channel` 0.5 | M0 引入 | RuntimeClient → actor 线程；支持请求应答与多订阅者事件 |
+| 系统音频回环 | `wasapi` 0.28 | M6 引入 | v0.2 使用；loopback 用 polled 模式更稳，API 经 `capture` trait 隔离 |
+| 采样率归一 | `rubato` 5.1 | M6 引入 | WASAPI 混音格式不保证 48 kHz，统一重采样到分析器输入 |
+| 备选回环 | `flexaudio` | M6 feature spike | 只做 per-process 能力验证，不进 v0.2 主路径 |
+| FFT | `realfft` 3.5 | M6 引入 | v0.2 使用，不进 v0.1 依赖图 |
+| CLI | `clap` 4.5 | M0 `cargo add clap` | 设备诊断与脚本化基线 |
 | 配置/状态 | `serde` + `serde_json` | M0 `cargo add` | ProfileStore、备份、schema version |
-| 错误 | `thiserror` | M0 `cargo add` | 协议、设备、配置、音频分类 |
-| 日志 | `tracing` + `tracing-subscriber` | M0 `cargo add` | 默认 info，debug 可诊断 |
-| 窗口 + 托盘 | `tauri` | M0 `cargo add tauri@2` | WebView2；不捆绑 Python/Electron |
-| 单实例 | `tauri-plugin-single-instance` | M4 引入 | 二次启动唤起主窗口 |
+| 配置路径 | `directories` 6.0 | M0 引入 | `%APPDATA%\nut108-driver`；不手拼环境变量 |
+| 原子写/文件锁 | `atomicwrites` 0.4 + `fs4` 1.1 | M0 引入 | Windows 覆盖写用 `AllowOverwrite`；设备租约与 ProfileStore 用文件锁 |
+| 错误 | `thiserror` 2 | M0 `cargo add` | 协议、设备、配置、音频分类 |
+| 日志 | `tracing` + `tracing-subscriber` + `tracing-appender` | M0 引入 | 默认 info，滚动文件日志，诊断包导出 |
+| 窗口 + 托盘 | `tauri` 2.13 | M0 `cargo add tauri@2.13` | WebView2；不捆绑 Python/Electron |
+| 单实例 | `tauri-plugin-single-instance` 2.5 | M4 引入 | 二次启动唤起主窗口 |
+| 更新 | `tauri-plugin-updater` 2.14 | M5 引入 | 签名更新通道；与 Authenticode 分开 |
+| 前后端类型 | `ts-rs` 12.0 | M0 引入 | Rust 类型生成 TS；CI 重新生成并 diff |
+| 测试 | `insta` 1.49 + `proptest` 1.12 | M0 dev-deps | 协议快照与 codec 往返；CI 用 `cargo-nextest` |
+| 许可/审计 | `cargo-deny` | CI | 挡 GPL-2.0-only 等不兼容许可证与 advisory |
 
-**版本策略**：文档不写死次版本号，但每次依赖解析必须满足声明的 MSRV。M0 用 `cargo add` 解析版本后提交 `Cargo.lock`；CI 同时跑 `cargo +1.90 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
+**版本策略**：上表是 2026-11-29 的实际解析目标；M0 用 `cargo add` 后提交 `Cargo.lock`，CI 同时跑 `cargo +1.92 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
 
-MSRV **1.90**、edition 2024（Tauri 2.12 起 MSRV 即为 1.90；`rust-toolchain.toml` 固定工具链）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
+MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+，`rust-toolchain.toml` 固定 stable 并声明组件）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
 
 便携 exe 目标 **≤25 MB（含 React 与 3D 资源）**，是优化目标而非删功能硬门禁；M5 必须记录实际体积、构成和超限原因。不捆绑语言运行时，但依赖系统 WebView2。
 
@@ -157,18 +164,46 @@ MSRV **1.90**、edition 2024（Tauri 2.12 起 MSRV 即为 1.90；`rust-toolchain
 
 | 用途 | 选型 | 说明 |
 |---|---|---|
-| 前端框架 | React 18.3 + TypeScript + Vite | 与 VIA App 固定 commit 的 React 18 基线一致，便于复用交互经验 |
-| DOM 组件 | Mantine（选与 React 18 兼容的 major） | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
-| 3D 渲染 | Three.js 0.169 + `@react-three/fiber` 8.17 | WebGL 场景、键帽、拾取、灯光；R3F 9 面向 React 19，不混用 |
-| 3D 工具 | `@react-three/drei` 9.x | PresentationControls、RoundedBox、Html、加载与相机工具 |
-| 3D 动效 | `@react-spring/three` 9.7 | 悬浮、按压、选中与页面切换；尊重 reduced-motion |
-| 前端状态 | Zustand | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 快照/事件为准 |
-| 前后端桥接 | Tauri commands / events | 使用 serde 类型；JS 不直接调用 hidapi 或读写 HID |
-| 构建工具 | Node.js LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
+| 前端框架 | React 19.3 + TypeScript 7 + Vite 8 | React 19 是当前生态基线；VIA 的 React 18 仅作交互参考 |
+| DOM 组件 | Mantine 9.8（peer React ^19.2） | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
+| 3D 渲染 | Three.js 0.187 + `@react-three/fiber` 9.8 | WebGL 场景、键帽、拾取、灯光；与 React 19 配套 |
+| 3D 工具 | `@react-three/drei` 10.7 | PresentationControls、RoundedBox、Html、Instances、加载与相机工具 |
+| 3D 动效 | `@react-spring/three` 10.1 | 悬浮、按压、选中与页面切换；尊重 reduced-motion |
+| 3D 后处理 | `@react-three/postprocessing` 3.2（可选） | Bloom 做键帽发光；低端 GPU 可关闭 |
+| 前端状态 | Zustand 5.1 | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 快照/事件为准 |
+| 前后端桥接 | Tauri 2.13 commands / `Channel` / events | 使用 serde + ts-rs 类型；JS 不直接调用 hidapi 或读写 HID；30fps 预览走 Channel |
+| 构建工具 | Node.js 24 LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
 
-**兼容组合是门禁**：React 18 + R3F 8 + Drei 9 + Three 0.169 是一组，不得只升级其中一项。M0 记录实际解析版本；升级 R3F 9 / React 19 必须作为独立迁移提交并重跑 3D 验收。
+**兼容组合是门禁**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 是一组，不得只升级其中一项；R3F 9.8 的 peer 是 React ≥19 <19.4，Mantine 9 要求 React ≥19.2，不要单独升到 React 19.4。M0 记录实际解析版本并跑 3D 验收；VIA 的 React 18/R3F 8 代码只能作为移植来源，不得直接接入主树。
 
-3D 首版优先使用 `RoundedBox + CanvasTexture Atlas`，不依赖外部 GLB；若复用 VIA 的 GLB 或组件，按 GPL-3.0 保留声明并记录来源。
+3D 首版优先移植 VIA 的几何/材质/UV 算法（不含 Redux 接线），或自写 `RoundedBox + CanvasTexture Atlas`；109 键用合并几何/InstancedMesh，避免 109 个 draw call。Bloom 走 `@react-three/postprocessing` 3.2（要求 R3F ≥9.7），低端 GPU 可关。复用 VIA 的 GLB 或组件按 GPL-3.0 保留声明并记录来源。
+
+#### VIA 3D 组件移植边界（2026-11-29 评估）
+
+VIA 3D 渲染层共 10 个文件、1,779 行（`src/components/three-fiber/`）；核心几何/材质/动画约 1,300 行：
+
+| 文件 | 行数 | 处理 |
+|---|---:|---|
+| `unit-key/keycap.tsx` | 488 | 移植；`useRef<T>()` 补初值、CanvasTexture 显式 sRGB、去掉无关键 props 透传 |
+| `case.tsx` | 423 | 移植；`useAppSelector` 换成 props/主题参数 |
+| `canvas-router.tsx` | 314 | **不移植**：wouter 路由、FontAwesome、WebHID reload 都是 VIA 应用层 |
+| `keyboard-canvas.tsx` | 133 | 移植；PresentationControls/spring 保留 |
+| `key-group.tsx` | 123 | 移植几何；Redux 选择器重写为 `KeyVisual[]` 入参 |
+| `matrix-lines.tsx` | 82 | 可移植；按需使用 |
+| `loader-cubey.tsx` | 64 | 可选；换成自己的 loading |
+| `update-uv-maps.ts` | 55 | 移植；纹理图集 UV |
+| `export-scene.tsx` | 54 | 不必要；调试用 |
+| `camera.tsx` | 43 | 移植 |
+
+**结论：不用重写渲染层，重写的是接线层。** VIA 3D 代码里没有 `forwardRef` / `defaultProps` / `ReactDOM.render`；R3F 9 / Drei 10 仍提供 `PresentationControls`、`Html`、`useGLTF`、`useProgress`、`OrbitControls`、`SpotLight`、`ThreeEvent`。需要改的只有：
+
+1. React 19 类型：`useRef<THREE.CanvasTexture>()` → `useRef<THREE.CanvasTexture | null>(null)`，并给 `needsUpdate` 加空值保护。
+2. R3F 9 颜色管理：`<canvasTexture attach="map">` 显式加 `colorSpace={THREE.SRGBColorSpace}`，否则键帽文字/颜色会偏。
+3. R3F 9 类型：`Props` → `CanvasProps`；`MeshProps` / `Object3DNode` → `ThreeElements['mesh']` / `ThreeElement`。
+4. React 19 StrictMode 继承：effect 在开发态双跑，纹理重绘、事件监听、GLTF 加载必须幂等并有清理。
+5. 状态接线：`key-group.tsx`、`case.tsx`、`keyboard-canvas.tsx`、`keycap.tsx` 里的 `useAppSelector` / `useAppDispatch` 全部换成 props、Zustand 或 Rust 快照；**不引入 react-redux**。
+
+预计工作量：几何/材质/动画 1,200–1,300 行可复用；接线与类型修复约 500 行；M0 spike 3–5 天可出可交互版本，不是重写。GLB（`keyboard_components.glb`，1.05 MB）可复用，需在 `THIRD_PARTY_NOTICES` 记录 VIA 版权与 GPL-3.0。
 
 ### 5.3 仓库结构
 
@@ -239,7 +274,7 @@ React → Tauri 适配 ┘                         │
 
 状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，指数退避重连；破坏性写不自动重放。actor 线程 panic 视为致命，进程进入 `Disconnected` 并重建 actor，不自动重放未完成写入。
 
-**跨进程设备租约**：v0.1 用 Windows 命名互斥量按设备接口标识独占 HID。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同级的跨进程互斥与原子替换写入。
+**跨进程设备租约**：v0.1 用 `fs4` 独占文件锁（`%LOCALAPPDATA%\nut108-driver\device-<hash>.lock`，写入 PID/设备路径便于诊断）按设备接口标识独占 HID；必要时可换 Windows 命名互斥量。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同一套文件锁与 `atomicwrites` 原子替换写入。
 
 ## 6. v0.1 协议契约
 
@@ -383,7 +418,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **渲染与性能**
 
-- R3F 场景懒加载，先显示 DOM 骨架；首版使用 `RoundedBox + CanvasTexture Atlas`，不依赖外部 GLB。
+- R3F 场景懒加载，先显示 DOM 骨架；首版移植 VIA 的键帽/外壳几何与 UV（见 §5.2），或自写 `RoundedBox + CanvasTexture Atlas`；109 键合并几何/InstancedMesh，避免 109 个 draw call。
 - 键帽几何按尺寸分桶复用；文字与颜色绘制到图集，避免 109 个键帽各建一张 512×512 纹理。
 - DPR 上限 1.5，阴影贴图 1024；空闲时 `frameloop="demand"`，交互动画使用 100–150ms spring；`prefers-reduced-motion` 时缩短或关闭 spring。
 - 性能口径：1080p、100% 缩放、参考机配置写入测试报告；FPS 取交互期间 p95；CPU/内存统计 WebView2 **整棵进程树**，空闲指连接后静置 60 秒。目标为交互 p95 ≥60fps、空闲 CPU <1%、总内存 <150MB；不达标先降 DPR/阴影，不删功能。
@@ -480,16 +515,16 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - Cargo 工作区（根 `Cargo.toml` 手写 `[workspace]`）、toolchain/格式/lint、Windows CI。
 - Rust/前端锁文件、统一版本组合与最小构建。
 - `hidapi` / Tauri 最小编译 spike。
-- React/Vite/Tauri shell 与 R3F 单键盘 spike；可与 M1a 并行，不作为 M1a 门禁。
+- React 19/Vite 8/Tauri 2.13 shell 与 R3F 9 单键盘 spike（含 VIA 3D 移植验证）；可与 M1a 并行，不作为 M1a 门禁。
 - GPL-3.0、VIA 复用来源与第三方许可记录模板。
 - 修正 Python 原型说明，明确不能生成 audio golden。
 
 **验收**
 
-- 干净环境按文档构建，CI 在 Rust 1.90 与 stable 上全绿，前端 `--frozen-lockfile` 通过。
+- 干净环境按文档构建，CI 在 Rust 1.92 与 stable 上全绿，前端 `--frozen-lockfile` 通过。
 - 固件侧 trace 能从仓库离线重放；fixture 期望值来自原始字节或固件源码，不由运行时编码器生成。
 - 布局映射数量、双向唯一性、侧灯锚点过滤与孤儿灯测试通过。
-- R3F spike 验证懒加载、按需渲染与 2D 回退；未完成不阻塞 M1a，但 M4 前必须完成。
+- R3F spike 验证懒加载、按需渲染、2D 回退，以及 React 19/R3F 9 的 sRGB、StrictMode、`useRef` 兼容性；未完成不阻塞 M1a，但 M4 前必须完成。
 - 官方功能矩阵每项标为“官方已有/计划实现/不移植”，不留下模糊项。
 
 ### M1a · VIA transport 与设备模型（fake）
@@ -671,8 +706,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 12. CI 与发布
 
-- PR：Windows Rust 1.90 与 stable 双工具链 `fmt` / `clippy -D warnings` / `test` / release build；前端 `lint` / `typecheck` / `test` / `vite build`。
-- 依赖锁校验：`cargo check --locked`、`pnpm install --frozen-lockfile`；依赖升级不得绕过锁文件。
+- PR：Windows Rust 1.92 与 stable 双工具链 `fmt` / `clippy -D warnings` / `cargo nextest` / release build；前端 `lint` / `typecheck` / `test` / `vite build`；`cargo deny check`、`ts-rs` 生成 diff 与 `insta` 快照校验。
+- 依赖锁校验：`cargo check --locked`、`pnpm install --frozen-lockfile`；依赖升级不得绕过锁文件；`cargo deny` 挡 GPL-2.0-only 与 advisory。
 - tag：构建便携 exe + MSI，生成 SHA256，上传 Release，并附对应 commit 的源码归档。
 - v0.1 Release 必须包含：官方功能对标结果、支持固件、WebView2 要求、已知问题。
 - 随包附 GPL-3.0 文本与第三方许可清单；复用 VIA 代码/资产时保留其版权和许可声明，并提供对应源码获取方式。
@@ -686,7 +721,9 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | 宏编码只靠猜测 | 写坏宏缓冲 | 原始 trace + 固件推导向量双来源对拍，读回验证 |
 | 实现与 fixture 同源，错得一致 | 测试全绿但实机失败 | 至少一组官方抓包或独立固件向量；M4 真机回归 |
 | 效果列表/键码表版本漂移 | UI 与固件不一致 | 固定 JSON commit，版本写入 Profile |
-| Rust/前端依赖无锁漂移 | 构建或 3D 组合突然不可用 | MSRV 1.90 双工具链、Cargo.lock、pnpm-lock、兼容组合门禁 |
+| Rust/前端依赖无锁漂移 | 构建或 3D 组合突然不可用 | MSRV 1.92 双工具链、Cargo.lock、pnpm-lock、兼容组合门禁 |
+| R3F 9 行为变化 | 键帽颜色偏、effect 双跑 | 显式 sRGB、幂等 effect、M0 与 VIA 截图对拍 |
+| VIA 移植带入 Redux | 架构污染、状态双源 | 只搬渲染层，接线层重写；禁止 react-redux |
 | 147/130/109 索引混用 | 写错灯或 3D 错位 | 强类型索引 + 映射 fixture + 双向唯一性测试 |
 | `0x21` 固件语义冲突 | 未知写入或错误设置 | 按 `firmware_kind` 分流，v0.1 只读，未知不显示 |
 | RGB record 写 EEPROM | 磨损 | v0.1 只写通道 3，本地草稿，应用才写，确认+读回 |
@@ -694,7 +731,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | EEPROM 重置 | 配置丢失 | 默认隐藏，强制备份与二次确认，列出未建模字段 |
 | VIA 或另一进程抢 HID | 写失败/错包 | 单进程设备租约 + `DeviceBusy`；错误分类并提示关闭占用者 |
 | WebHID 与 hidapi 行为差异 | 官方能连、原生不能连 | M1b 对同包逐字节对拍 |
-| 3D 纹理/ draw call 过多 | 内存高、交互掉帧 | 纹理图集、几何分桶复用、按需渲染、DPR/阴影降级 |
+| 3D 纹理/ draw call 过多 | 内存高、交互掉帧 | 纹理图集、合并几何/InstancedMesh、按需渲染、DPR/阴影降级 |
 | 3D 拾取不准 | 改错键 | 射线拾取 + 2D 精确模式 + 选中状态一致测试 |
 | GPL 复用遗漏声明 | 分发不合规 | `THIRD_PARTY_NOTICES`、随包许可证、与该 tag 对应的完整源码归档与构建说明 |
 | 音频范围膨胀 | 基础驱动延期 | v0.2 单独门禁，不进入 v0.1 验收 |
@@ -715,8 +752,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 按顺序做完再回来更新 §0 状态看板：
 
 1. 建 `docs/baseline/`：保存官方页面 build ID、页面哈希、四模块控件清单、自行整理的配置/宏 schema、错误文案。**基线必须离线可读**，但不提交官方打包产物。记录来源和抓取日期。
-2. 手写根 `Cargo.toml` 的 `[workspace]`，再分别 `cargo new --lib crates/nut108-core` 等；`cargo add` 后提交 `Cargo.lock`，先用 Rust 1.90 与 stable 跑通 `fmt` / `clippy -D warnings` / `test` 空测试。`cargo new --workspace` 不是合法参数。
-3. `pnpm create vite web --template react-ts` 后立刻按 §5.2 固定 React 18.3 / R3F 8 / Drei 9 / Three 0.169；若模板默认 React 19，先降级再加 R3F 8，避免装出混合组合。提交 `pnpm-lock.yaml`、`.nvmrc` 与 `packageManager`；再接 Mantine 与最小 3D 键盘。3D spike 可与 M1a 并行。
+2. 手写根 `Cargo.toml` 的 `[workspace]`，再分别 `cargo new --lib crates/nut108-core` 等；`cargo add` 后提交 `Cargo.lock`，先用 Rust 1.92 与 stable 跑通 `fmt` / `clippy -D warnings` / `test` 空测试。`cargo new --workspace` 不是合法参数。
+3. `pnpm create vite web --template react-ts` 后按 §5.2 固定 React 19.3 / R3F 9.8 / Drei 10.7 / Three 0.187 / Mantine 9.8 / Vite 8 / TS 7；模板默认 React 19 不要再降级。提交 `pnpm-lock.yaml`、`.nvmrc` 与 `packageManager`；再接 Mantine 与最小 3D 键盘。3D spike 可与 M1a 并行。
 4. 建 `fixtures/traces/`：先保存固件固定 commit 推导的完整 33 字节写帧、32 字节读帧、来源、固件类型/版本和协议版本；官方 WebHID 抓包在 M1b 同格式补齐。再由 trace 生成 `fixtures/via/` 派生样本，**不能只保存自己脚本的输出**。
 5. 建 `fixtures/layout/`：固定 147 矩阵槽位、130 逻辑灯、109 键帽、21 锚点的映射与数量/唯一性测试，特别验证 99 个镜像侧灯、孤儿灯和未映射槽位，具体数量以映射表为准、不先假定。
 6. 建 `THIRD_PARTY_NOTICES`，先记录 VIA App GPL-3.0 复用边界；不复用来源不明的品牌素材，也不把官方 Web Driver 资源当 GPL 资产。

@@ -96,7 +96,7 @@ App
 │   ├── KeymapPage
 │   │   ├── LayerTabs
 │   │   ├── KeyboardStage            懒加载边界
-│   │   │   ├── Keyboard3D           R3F，demand 渲染
+│   │   │   ├── Keyboard3D           R3F 9，demand 渲染
 │   │   │   └── Keyboard2D           WebGL 失败/低性能回退
 │   │   └── KeycodePicker            分类 + 搜索，独立于 3D
 │   ├── LightingPage          控件 + KeyboardStage（HS 模式）
@@ -143,6 +143,8 @@ App
 |---|---|
 | 加载 | 路由进入改键/灯效页时才 `lazy()` 加载 KeyboardStage，先显示 DOM 骨架 |
 | 渲染 | `frameloop="demand"`，DPR ≤1.5，阴影 1024，交互 100–150ms spring；reduced-motion 时关闭 spring |
+| 性能 | 109 键合并几何/InstancedMesh 或按尺寸分桶，避免 109 个 draw call；Bloom 可选 |
+| 移植 | VIA 只复用几何/材质/UV 与交互算法，Redux/路由接线重写，不引入 react-redux |
 | 拾取 | 射线拾取选键；精确赋值走键码搜索框，避免 3D 命中困难 |
 | 回退 | WebGL 不可用 / 上下文丢失 / 低性能 → Keyboard2D，功能不丢失 |
 | 数据 | 只消费 Rust 下发的 `KeyLayout` / `KeyVisual`；21 个侧灯伪键不渲染 |
