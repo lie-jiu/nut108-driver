@@ -117,7 +117,7 @@
 | D1 | 首发方向 | **已确认：先做官方基础驱动，音频律动后置** |
 | D2 | 连接方式 | **已确认：v0.1 仅 USB 有线**；2.4G/蓝牙后续实测 |
 | D3 | 最低系统 | 工程默认：v0.1 Windows 11 x64；Windows 10 22H2 复测后再加入 |
-| D4 | 配置位置 | 工程默认：`%APPDATA%\nut108-driver`；显式 `--portable` 时放程序目录 |
+| D4 | 配置位置 | 工程默认：`%LOCALAPPDATA%\nut108`（与 `connect::data_dir()` 一致，设备租约也在此目录）；显式 `--portable` 时放程序目录 |
 | D5 | EEPROM 重置 | 工程默认：默认隐藏；进入前强制备份、输入确认、写后全量校验 |
 | D6 | 音频回退 | v0.2 再定：无 compact 时每次询问，非交互默认中止 |
 | D7 | DFU | v0.3 单独里程碑；调用官方 `wb32-dfu-updater_cli`，不自动下载未知固件 |
@@ -145,8 +145,8 @@
 | FFT | `realfft` 3.5 | M6 引入 | v0.2 使用，不进 v0.1 依赖图 |
 | CLI | `clap` 4.5 | M0 `cargo add clap` | 设备诊断与脚本化基线 |
 | 配置/状态 | `serde` + `serde_json` | M0 `cargo add` | ProfileStore、备份、schema version |
-| 配置路径 | `directories` 6.0 | M0 引入 | `%APPDATA%\nut108-driver`；不手拼环境变量 |
-| 原子写/文件锁 | `atomicwrites` 0.4（M4）+ `std::fs` 文件锁 | M1a 已用 std | Windows 覆盖写用 `AllowOverwrite`；设备租约与 ProfileStore 用文件锁 |
+| 配置路径 | `directories` 6.0 | M0 引入 | `%LOCALAPPDATA%\nut108`（与 `connect::data_dir()` 一致）；不手拼环境变量 |
+| 原子写/文件锁 | `atomicwrites` 0.4（M4）+ `std::fs` 文件锁 | M1a 已用 std | Windows 覆盖写用 `AllowOverwrite`；设备租约与 ProfileStore 各用独立文件锁，不兼用 |
 | 错误 | `thiserror` 2 | M0 `cargo add` | 协议、设备、配置、音频分类 |
 | 日志 | `tracing` + `tracing-subscriber` + `tracing-appender` | M0 引入 | 默认 info，滚动文件日志，诊断包导出 |
 | 窗口 + 托盘 | `tauri` 2.13 | M0 `cargo add tauri@2.13` | WebView2；不捆绑 Python/Electron |
@@ -219,7 +219,7 @@ nut108-driver/
     nut108-core/        VIA/SRGB 协议、键码表、宏 codec、灯表、错误、transport trait
     nut108-audio/       v0.2：capture、FFT、21 段分析、配色
     nut108-runtime/     hidapi 适配、设备 actor、ProfileStore、共享状态
-    nut108-cli/         probe / keymap / macro / light / rgb / sleep / profile
+    nut108-cli/         probe / keymap / macro / light / rgb / sleep / raw / watch / profile（M4）
     nut108-app/         Tauri commands/events、托盘、单实例
   web/                 React + TypeScript + Vite
     src/features/       keymap / lighting / macro / profiles
@@ -276,7 +276,7 @@ React → Tauri 适配 ┘                         │
 
 状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，按固定节奏轮询重连（默认 1 s，`ReconnectPolicy` 可调；枚举开销可忽略，不用指数退避以免插回后等待过久）；破坏性写不自动重放。`Ready` 时发只读心跳（默认 2 s）发现「拔线但主机未报错」，只有 `Transport` 错误判掉线。actor 线程 panic 视为致命，进程进入 `Disconnected` 并重建 actor，不自动重放未完成写入。
 
-**跨进程设备租约**：v0.1 用 `std::fs` 独占文件锁（`%LOCALAPPDATA%\nut108\device-<hash>.lock`）按 `VID:PID` 独占 HID：路径随拔插/换口变化，不能用来做锁标识；必要时可换 Windows 命名互斥量。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同一套文件锁与 `atomicwrites` 原子替换写入。
+**跨进程设备租约**：v0.1 用 `std::fs` 独占文件锁（`%LOCALAPPDATA%\nut108\device-<hash>.lock`）按 `VID:PID` 独占 HID：路径随拔插/换口变化，不能用来做锁标识；必要时可换 Windows 命名互斥量。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用**另一把独立**文件锁（`LeaseKind::Profile`）与 `atomicwrites` 原子替换写入，两把锁不可合并：单进程持有设备锁时 CLI 仍可能读写 Profile。
 
 ## 6. v0.1 协议契约
 
@@ -342,7 +342,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 4 个通道，每通道 7×21 = 147 个矩阵位置。
 - 每位置 2 字节，EEPROM 顺序 `[S, H]`；`0x0000` 黑，`0x0101` 白。
 - 偏移：`(channel * 147 + row * 21 + col) * 2`。
-- 批量包最多 26 字节，即 13 个连续位置。
+- 批量包最多 26 字节，即 13 个连续位置；**真机限定：value 4 批量读只对记录 0 生效**，记录 1/2/3 必须逐格读 `0x08 00 03`（见 `baseline/m1b-results.md` §7）。
 - 保存：`[0x07, 0x00, 0x02, 0x00]`。
 - v0.1 读取 4 个通道；**只提供通道 3 的写入与保存**。0/1/2 仅用于只读备份、偏移校验和 fixture，不向 UI 暴露覆盖入口。
 - 写后读取 HS 并 diff；V 由全局亮度决定，UI 必须说明这一限制。
@@ -357,7 +357,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 官方默认 3 套，自定义最多 10 套；原生版保留相同数量语义。
 - Profile 是主机侧数据结构，不是固件槽位。
-- 导入/导出 JSON 必须带 `format`、`version`、设备作用域（VID/PID、矩阵、层数、固件类型）和时间；不做跨型号静默套用。
+- 自有格式导入/导出 JSON 必须带 `format`、`version`、设备作用域（VID/PID、矩阵、层数、固件类型）和时间；不做跨型号静默套用。
+- 官方 `keycode-profile.json` 是扁平 `{key}` 数组，无上述字段：走**专用降级识别**，只还原键位，`format/version` 用默认值、设备作用域绑定当前设备、时间用导入时间，并在 UI 标注“官方导入·仅键位”；不得按自有格式直接拒绝，也不得当作完整 Profile 应用。
 - 应用 Profile 的顺序：停流 → 校验 → 进入 `Servicing` → 备份当前 → 写键位 → 写宏 → 写灯效/RGB → 写休眠 → 全量读回。
 - 任一失败不更新“当前方案”指针，停在该阶段，保留备份与首个失败位置；**不自动回滚**，由用户执行“恢复备份”，恢复本身也走完整写事务并读回。
 
@@ -472,14 +473,14 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - `state.json` 保存窗口状态、当前 Profile、设备偏好、`autostart` 与 `startup_mode`（`normal`/`rhythm`），带 schema version。
 - Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持**独立的**跨进程文件锁（与设备租约锁分开、不兼用），避免 GUI/CLI 互相覆盖。
 - 不存密钥；损坏 JSON 不覆盖原文件，保留 `.broken` 供诊断。
-- 导入文件先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。
+- 自有格式导入先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。官方扁平数组按 §6.6 的专用降级路径识别为“仅键位”，补齐字段后按不完整 Profile 入库，不覆盖原有宏/灯效/休眠。
 - `--portable` 写入程序目录前必须验证目录可写；安装在 `Program Files` 等只读位置时明确报错，不静默回退。
 
 ### 9.2 备份
 
 - 键位备份包含 5×7×21 全部槽位、协议/固件版本、固件类型、设备作用域和 SHA256。
 - 恢复写全部槽位，包括 0；旧脚本跳过 0 的问题必须修正。
-- 宏、灯效、4 通道 RGB record、休眠和已确认的厂商设置都应纳入整机备份。
+- 宏、灯效、4 通道 RGB record、休眠和已确认的厂商设置都应纳入整机备份；RGB 记录 0 可批量读，1/2/3 必须逐格读（§6.5），不得因走批量路径而产出不完整备份。
 - EEPROM 重置前必须列出“已备份 / 未建模 / 不可恢复”三类字段；未覆盖的字段不得宣称可完整恢复。
 - 刷机前备份为 v0.3 强制步骤。
 
@@ -611,7 +612,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **验收**
 
-- 官方四模块在真机上逐项通过。
+- 官方四模块在真机上逐项通过；「其他」页的厂商 `0x21` 写开关例外——按 `firmware_kind` 只读识别，不提供写控件。
 - M1b 全项完成（含 actor 内自动重连）后，真机回归 M2 整层改键与 M3 通道 3 RGB 写入/读回。
 - 3D 键盘可准确选中全部真实键位；层切换、键码预览、HS 上色与 2D 状态一致。
 - WebGL 失败或低性能时自动退回 2D，功能不丢失。
@@ -717,7 +718,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 12. CI 与发布
 
-- PR：Windows Rust 1.92 与 stable 双工具链 `fmt` / `clippy -D warnings` / `cargo nextest` / release build；前端 `lint` / `typecheck` / `test` / `vite build`；`cargo deny check`、`ts-rs` 生成 diff 与 `insta` 快照校验。
+- PR 当前门禁（已落地）：Windows Rust 1.92 与 stable 双工具链 `fmt` / `cargo check --workspace --all-targets --locked` / `cargo test --locked` / `cargo check -p nut108-app --features tauri --locked`；stable 上 `clippy -D warnings --workspace --all-targets`；前端 `typecheck` / `vite build` / `pnpm install --frozen-lockfile`；fixture JSON 与 py_compile 校验。
+- PR 目标门禁（**M4 开工前补齐**）：clippy 双工具链并覆盖 `--all-features`、前端 `lint` / `test`（至少索引映射与 2D/3D 状态一致）、`cargo nextest`、release build、`cargo deny check`、`ts-rs` 生成 diff 与 `insta` 快照校验。
 - 依赖锁校验：`cargo check --locked`、`pnpm install --frozen-lockfile`；依赖升级不得绕过锁文件；`cargo deny` 挡 GPL-2.0-only 与 advisory。
 - tag：构建便携 exe + MSI，生成 SHA256，上传 Release，并附对应 commit 的源码归档。
 - v0.1 Release 必须包含：官方功能对标结果、支持固件、WebView2 要求、已知问题。

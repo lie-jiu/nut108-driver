@@ -43,8 +43,7 @@ jobs:
       - name: 测试
         run: cargo test --workspace --locked
 
-      - name: Tauri 编译 spike
-        if: matrix.toolchain == 'stable'
+      - name: Tauri 编译（双工具链，挡 MSRV 漂移）
         run: cargo check -p nut108-app --features tauri --locked
 
   web:

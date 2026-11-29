@@ -1,8 +1,9 @@
 //! Tauri 适配层（M4）。
 //!
 //! 这里只放「命令 → runtime 请求」的映射与事件转发，不放设备逻辑。
-//! M0 阶段不引入 `tauri` 依赖：本机没有 MSVC 链接器，Tauri 无法编译验证，
-//! 先让 workspace 能 `fmt / clippy / test` 全绿；M4 前置工具链就绪后再加依赖。
+//! Tauri 依赖以可选 feature 引入：不启用时 workspace 只需 Rust 工具链即可
+//! `fmt / clippy / test`；启用 `--features tauri` 时 CI 在 stable 与 MSRV 1.92
+//! 双工具链上编译验证。M4 在此层补 command/event 映射与生命周期。
 
 use nut108_runtime::Snapshot;
 

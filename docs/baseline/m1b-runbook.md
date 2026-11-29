@@ -2,7 +2,7 @@
 
 > 目标：用真机证明「probe 正确、写入可恢复、官方 WebHID 与 hidapi 同包一致」。
 > 硬件要求：NUT108 **USB 有线模式**（不要用 2.4G/蓝牙，raw HID 不走无线）。
-> 本文件在 M1b 完成后追加「实测结果」一节；未填写的字段视为未验收。
+> 实测结论统一记录在 [m1b-results.md](m1b-results.md)，本手册的空白字段由该文件回填；下表「期望」是执行前预设，与实测不符时以 m1b-results.md 为准。
 
 ## 0. 准备
 
@@ -30,7 +30,7 @@ cargo run -p nut108-cli --release -- probe --json > m1b-probe.json
 | VID:PID | | `342D:E554` |
 | VIA 协议 | | ≥ 8 才能走批量 keymap |
 | 层数 | | 5 |
-| 宏条数 / 容量 | | 16 / 510（待确认） |
+| 宏条数 / 容量 | | 16 / 1380（`m1b-results.md` 已实测，不再是 510） |
 | 固件分支 | | 原厂 = `Stock`；SignalRGB = `SignalRgb` |
 | interface / usage | | 1 / 0x61 |
 
@@ -85,7 +85,7 @@ cargo run -p nut108-cli --release -- probe --json
 | 拔线后立即 `probe` | 报「未找到设备」，不崩溃 |
 | 插回后 `probe` | 正常返回，层数/固件分支与之前一致 |
 | 两个 CLI 同时跑 `probe` | 后启动者报 `device-busy`（文件租约生效） |
-| 官方 Web Driver 页面开着时跑 CLI | CLI 报 `device-busy` 或写后读回不一致 → 记入风险 |
+| 官方 Web Driver 页面开着时跑 CLI | 实测：只读不受干扰，**不报 `device-busy`**（WebHID 不参与文件租约）；写冲突风险保留，见 `m1b-results.md` §8.1 |
 
 > 官方页面与 CLI 共用同一个 raw HID 接口，Windows 允许多个句柄同时打开，
 > 但写会互相覆盖。因此**不要**在官方页面打开时做写入验证。
