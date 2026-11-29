@@ -1,0 +1,131 @@
+//! 脚本化 fake 传输：让 M1a 在没有硬件的情况下跑完全部协议分支。
+//!
+//! 每个 `write` 消费脚本里的一步，`read` 把这一步的结果交出去。
+//! 脚本用尽后读操作返回超时 —— 多读一帧就是 bug，测试会立刻暴露。
+
+use std::collections::VecDeque;
+
+use nut108_core::error::{Error, Result};
+use nut108_core::protocol::{REPORT_SIZE, WRITE_SIZE};
+use nut108_core::transport::{HidTransport, TransportInfo};
+
+/// 一次读的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// 正常 32 字节响应。
+    Response(Vec<u8>),
+    /// 短帧/长帧，用来测长度校验。
+    Malformed(Vec<u8>),
+    /// 超时。
+    Timeout,
+    /// 传输层错误（模拟拔线）。
+    TransportError(String),
+}
+
+impl Step {
+    /// 构造一个 32 字节响应：`response[0] = cmd`，其余按 `fields` 填。
+    #[must_use]
+    pub fn response(cmd: u8, fields: &[(usize, u8)]) -> Self {
+        let mut bytes = vec![0u8; REPORT_SIZE];
+        bytes[0] = cmd;
+        for (index, value) in fields {
+            if let Some(slot) = bytes.get_mut(*index) {
+                *slot = *value;
+            }
+        }
+        Self::Response(bytes)
+    }
+}
+
+/// 按脚本应答的假设备。
+#[derive(Debug)]
+pub struct ScriptedTransport {
+    info: TransportInfo,
+    script: VecDeque<Step>,
+    written: Vec<[u8; WRITE_SIZE]>,
+    pending: Option<Step>,
+}
+
+impl ScriptedTransport {
+    /// 新建。
+    #[must_use]
+    pub fn new(script: impl IntoIterator<Item = Step>) -> Self {
+        Self {
+            info: TransportInfo::new("fake://nut108", "NUT108 (fake)", 0x342D, 0xE554, 1),
+            script: script.into_iter().collect(),
+            written: Vec::new(),
+            pending: None,
+        }
+    }
+
+    /// 已收到的写帧。
+    #[must_use]
+    pub fn written(&self) -> &[[u8; WRITE_SIZE]] {
+        &self.written
+    }
+
+    /// 还剩多少步没消费。
+    #[must_use]
+    pub fn remaining_steps(&self) -> usize {
+        self.script.len()
+    }
+}
+
+impl HidTransport for ScriptedTransport {
+    fn info(&self) -> &TransportInfo {
+        &self.info
+    }
+
+    fn write(&mut self, frame: &[u8; WRITE_SIZE]) -> Result<()> {
+        self.written.push(*frame);
+        if let Some(step) = self.script.pop_front() {
+            if matches!(step, Step::TransportError(_)) {
+                return Err(Error::Transport(match &step {
+                    Step::TransportError(message) => message.clone(),
+                    _ => unreachable!(),
+                }));
+            }
+            self.pending = Some(step);
+        } else {
+            self.pending = None;
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, timeout_ms: u64) -> Result<Vec<u8>> {
+        match self.pending.take() {
+            Some(Step::Response(bytes)) | Some(Step::Malformed(bytes)) => Ok(bytes),
+            Some(Step::Timeout) | None => Err(Error::Timeout(timeout_ms)),
+            Some(Step::TransportError(message)) => Err(Error::Transport(message)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_builder_fills_command_and_fields() {
+        let Step::Response(bytes) = Step::response(0x22, &[(1, 1), (3, 6)]) else {
+            panic!("必须是 Response");
+        };
+        assert_eq!(bytes.len(), 32);
+        assert_eq!(&bytes[..4], &[0x22, 1, 0, 6]);
+    }
+
+    #[test]
+    fn script_exhaustion_reads_as_timeout() {
+        let mut transport = ScriptedTransport::new([]);
+        let frame = [0u8; WRITE_SIZE];
+        transport.write(&frame).unwrap();
+        assert!(matches!(transport.read(10), Err(Error::Timeout(10))));
+    }
+
+    #[test]
+    fn transport_error_is_reported_on_write() {
+        let mut transport = ScriptedTransport::new([Step::TransportError("unplugged".into())]);
+        let frame = [0u8; WRITE_SIZE];
+        assert!(matches!(transport.write(&frame), Err(Error::Transport(_))));
+    }
+}

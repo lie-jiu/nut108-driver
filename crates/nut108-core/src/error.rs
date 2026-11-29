@@ -34,6 +34,10 @@ pub enum Error {
     /// 序列化/反序列化错误。
     #[error("序列化错误: {0}")]
     Serde(#[from] serde_json::Error),
+
+    /// 文件系统错误（租约文件、配置落盘）。
+    #[error("文件错误: {0}")]
+    Io(String),
 }
 
 /// 便捷别名。
@@ -58,6 +62,7 @@ impl Error {
             Self::Layout(_) => "layout",
             Self::Profile(_) => "profile",
             Self::Serde(_) => "serde",
+            Self::Io(_) => "io",
         }
     }
 }

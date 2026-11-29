@@ -26,6 +26,15 @@ impl BootstrapPayload {
     }
 }
 
+/// Tauri 最小编译 spike：只构造 builder，不启动事件循环。
+///
+/// 打开 `--features tauri` 时才会拉入 tauri 2.13；这样没有 MSVC/WebView2 的环境
+/// 仍能构建其他 crate，而 CI 上可以单独验证 Tauri 能否编译。
+#[cfg(feature = "tauri")]
+pub fn default_builder() -> tauri::Builder<tauri::Wry> {
+    tauri::Builder::default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

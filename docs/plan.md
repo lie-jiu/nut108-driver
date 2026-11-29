@@ -12,9 +12,9 @@
 
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
-| M0 官方基线与工作区 | 🟡 部分完成 | 基线事实、trace 格式、索引映射、Cargo/pnpm 工作区与 CI 已落盘；hidapi 与 React 19/R3F 9 spike 通过；**Tauri 编译未验证（本机缺 MSVC 链接器）**；官方 WebHID 抓包按计划留给 M1b；VIA 3D 移植验证推迟到 M4 前 |
-| M1a VIA transport（fake） | ☐ 未开始 | 无硬件可完成，纯软件门禁 |
-| M1b 实机 smoke | ☐ 未开始 | 可与 M2/M3 并行，但 M4 前必须通过 |
+| M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
+| M1a VIA transport（fake） | ☑ 完成 | 63 个测试；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
+| M1b 实机 smoke | ☐ 未开始 | 可与 M2/M3 并行，但 M4 前必须通过；需插线真机 |
 | M2 改键与宏 | ☐ 未开始 | |
 | M3 灯效/RGB/休眠 | ☐ 未开始 | v0.1 四通道只读，只写通道 3 |
 | M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
@@ -772,11 +772,24 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | hidapi spike | `nut108-runtime::devices::enumerate_nut108` | ✅ GNU 目标编译并枚举通过 |
 | 前端 spike | `web/`（React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7） | ✅ 类型检查与 `vite build` 通过；3D 懒加载、2D 回退、按需渲染已接 |
 | 许可模板 | `THIRD_PARTY_NOTICES.md` | ✅ 数据来源、依赖许可、只参考未复制清单 |
-| Tauri 最小编译 | — | ⛔ 本机无 MSVC 链接器；需本人完成 VS Build Tools 安装（见下） |
+| Tauri 最小编译 | `nut108-app` 的 `tauri` feature | ✅ VS Build Tools 2022 17.14.45（MSVC 14.44 + SDK 10.0.26100）装好后 `cargo check -p nut108-app --features tauri` 通过 |
 | 官方 WebHID 抓包 | — | ⏭ 按计划在 M1b 采集 |
 
-未决工具链阻塞：`winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` 需要 UAC 授权；
-在此之前 `cargo +stable-x86_64-pc-windows-gnu test` 是本机唯一的端到端编译验证路径，CI 用 `windows-latest` 的 MSVC。
+工具链现状（2026-11-29）：VS Build Tools 2022 17.14.45 已装（MSVC 14.44.35207 + Windows SDK 10.0.26100），
+MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable / 1.92 两套）保留为交叉验证，需把 WinLibs 的 `mingw64/bin` 加进 PATH。
+
+### 14.3 M1a 落地记录（2026-11-29）
+
+| 交付 | 位置 | 验收点 |
+|---|---|---|
+| `HidTransport` 抽象（33 写 / 32 读，短帧可见） | `nut108-core::transport` | 短帧、错命令、超时、unhandled 均有测试 |
+| 握手与能力探测（协议、层数、宏条数/容量、固件分支） | `nut108-runtime::session` | `0x28` 回 `[2]` 判 SignalRGB；`0xFE`/`0xFF`/超时一律降级 Stock，不让握手失败 |
+| 脚本文传输 | `nut108-runtime::fake` | 脚本用尽即超时；多余读帧立刻暴露 |
+| actor（单线程、串行、快照 + revision 事件） | `nut108-runtime::actor` | 写事务唯一出口 `end_transaction`，成功/读回不符/断连都离开 `Servicing` |
+| 跨进程租约（设备 / ProfileStore 分开加锁） | `nut108-runtime::lease` | 第二个句柄拿锁返回 `DeviceBusy`；用 std 文件锁（Rust 1.89+），不引第三方 crate |
+| 集成测试 | `crates/nut108-runtime/tests/m1a.rs` | 8 个用例覆盖 ready/写回/读回不符/断连/未握手/握手失败/revision 单调/租约竞争 |
+
+测试总数从 42 增至 **63**；GNU 与 MSVC、stable 与 1.92 四组组合均通过。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 

@@ -43,6 +43,10 @@ jobs:
       - name: 测试
         run: cargo test --workspace --locked
 
+      - name: Tauri 编译 spike
+        if: matrix.toolchain == 'stable'
+        run: cargo check -p nut108-app --features tauri --locked
+
   web:
     name: web
     runs-on: ubuntu-latest

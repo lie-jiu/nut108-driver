@@ -13,5 +13,12 @@ nut108-core = { workspace = true }
 nut108-runtime = { workspace = true }
 serde = { workspace = true }
 
+# Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate
+tauri = { version = "2.13", optional = true }
+
+[features]
+default = []
+tauri = ["dep:tauri"]
+
 [lints]
 workspace = true

@@ -25,7 +25,10 @@
 | `thiserror` | MIT OR Apache-2.0 | 错误类型 |
 | `clap` | MIT OR Apache-2.0 | CLI 参数 |
 
-后续里程碑预计引入（届时逐一登记）：`hidapi`（MIT）、`fs4`（MIT OR Apache-2.0）、
+已使用：`hidapi` 2.6（MIT）、`tauri` 2.13（MIT OR Apache-2.0，仅 `tauri` feature）。
+跨进程文件租约使用 Rust 1.89+ 标准库 `File::try_lock`，未引入第三方锁库。
+
+后续里程碑预计引入（届时逐一登记）：
 `atomicwrites`（MIT）、`directories`（MIT OR Apache-2.0）、`tracing`（MIT）、
 `ts-rs`（MIT）、`insta` / `proptest`（Apache-2.0 / MIT）、`wasapi`（MIT）、
 `rubato`（MIT）、`realfft`（MIT OR Apache-2.0）。

@@ -3,7 +3,11 @@
 //! M0 只落状态机与 revision 语义；HID actor、命令队列、进程租约在 M1a 实现。
 //! 这里先固定「谁说真话」：前端只存草稿，设备真相永远来自 actor 快照 + revision。
 
+pub mod actor;
 pub mod devices;
+pub mod fake;
+pub mod lease;
+pub mod session;
 
 use nut108_core::types::DeviceInfo;
 

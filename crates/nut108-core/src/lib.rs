@@ -10,9 +10,11 @@ pub mod error;
 pub mod indices;
 pub mod layout;
 pub mod protocol;
+pub mod transport;
 pub mod types;
 
 pub use error::{Error, Result};
 pub use indices::{AnchorIndex, KeyIndex, LogicalLedIndex, MatrixCellIndex, PhysicalLedIndex};
 pub use layout::{KeyLayout, KeyLayoutItem, Nut108Layout};
 pub use protocol::{MATRIX_COLS, MATRIX_ROWS, PRODUCT_ID, REPORT_SIZE, VENDOR_ID, WRITE_SIZE};
+pub use transport::{HidTransport, TransportInfo};
