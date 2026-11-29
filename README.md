@@ -11,7 +11,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 功能 | 版本 / 实现 |
 |---|---|
 | 连接、5 层改键、宏、灯效模式·亮度·速度·颜色 | **本仓库 v0.1**，与 VIA 协议兼容 |
-| 4 通道持久逐键上色（厂商 `rgb_record`） | **本仓库 v0.1** |
+| 逐键上色（厂商 `rgb_record`）：可读 4 通道，v0.1 只写通道 3 | **本仓库 v0.1** |
 | 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
 | 音乐律动（实时推流） | **本仓库 v0.2** |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
@@ -32,16 +32,18 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 文件 | 内容 |
 |---|---|
 | [docs/design.md](docs/design.md) | 设计方案：现成方案调研、能力矩阵、协议边界、架构 |
-| [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8 里程碑与验收标准、风险 |
+| [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8（M1 拆 a/b）里程碑与验收标准、风险 |
+| [docs/business-logic.md](docs/business-logic.md) | 写事务、actor、索引映射、Profile 应用与错误语义 |
+| [docs/ui-skeleton.md](docs/ui-skeleton.md) | 页面骨架、组件边界、前后端交互契约 |
 | [prototypes/python/](prototypes/python/) | Python 历史骨架；协议常量可参考，完整算法以计划中固定的外部 commit 为准 |
 
 ## 技术栈（定案）
 
-Rust 2024 · MSRV 1.85 · `hidapi` · `flexaudio`（WASAPI 回环）· `realfft` · `tauri` 2
+Rust 1.90（edition 2024，Tauri 2.12 MSRV）· `hidapi` · `flexaudio`（WASAPI 回环，v0.2）· `realfft`（v0.2）· `tauri` 2
 
-GUI：React + TypeScript + Vite + Mantine + React Three Fiber / Drei / Three.js；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。
+GUI：React 18 + TypeScript + Vite + Mantine + React Three Fiber 8 / Drei 9 / Three.js 0.169；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。
 
-依赖清单与备选方案见 [docs/plan.md §5](docs/plan.md)。
+`Cargo.lock` 与 `pnpm-lock.yaml` 均提交；依赖清单与备选方案见 [docs/plan.md §5](docs/plan.md)。
 
 ## License
 

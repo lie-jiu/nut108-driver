@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>改键页线框草稿 · NUT108</title>
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f7f7f5; --line: #dfddd6;
+    --text: #2c2c2a; --muted: #6b6a64;
+    --info-bg: #e6f1fb; --info-line: #85b7eb; --info-text: #185fa5;
+    --ok-bg: #e1f5ee; --ok-text: #0f6e56;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px; background: #faf9f7; color: var(--text);
+         font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
+  .frame { max-width: 860px; margin: 0 auto; border: 1px solid var(--line);
+           border-radius: 12px; overflow: hidden; background: var(--bg); }
+  .titlebar { display: flex; align-items: center; justify-content: space-between;
+              padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .brand { font-size: 14px; font-weight: 500; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+          padding: 3px 9px; border-radius: 99px; background: var(--ok-bg); color: var(--ok-text); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .body { display: grid; grid-template-columns: 148px minmax(0, 1fr); min-height: 330px; }
+  .rail { border-right: 1px solid var(--line); padding: 12px 8px; }
+  .nav { padding: 7px 10px; border-radius: 8px; color: var(--muted); }
+  .nav.on { background: var(--surface); color: var(--text); font-weight: 500; }
+  .device { margin-top: 18px; padding: 10px; border-radius: 8px; background: var(--surface); }
+  .device p { margin: 0; line-height: 1.7; }
+  .label { font-size: 12px; color: var(--muted); margin-bottom: 6px !important; }
+  .work { padding: 14px 16px; min-width: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .gap6 { display: flex; gap: 6px; } .gap8 { display: flex; gap: 8px; }
+  button, select, input { font: inherit; color: var(--text); background: transparent;
+                          border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  button { cursor: default; }
+  select:focus, input:focus { outline: 2px solid var(--info-line); outline-offset: 1px; }
+  .canvas { background: var(--surface); border-radius: 8px; padding: 18px 14px;
+            display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .kb { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px;
+        width: 100%; max-width: 470px; }
+  .kb i { height: 22px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+  .kb i.sel { background: var(--info-bg); border-color: var(--info-line); }
+  .caption { font-size: 12px; color: var(--muted); }
+  .picker { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .status { padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .note { max-width: 860px; margin: 16px auto 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="titlebar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="brand">NUT108</span>
+      <span class="chip"><span class="dot"></span>已连接 · E554</span>
+    </div>
+    <div class="gap8"><button>断连</button><button>设置</button></div>
+  </div>
+  <div class="body">
+    <div class="rail">
+      <div class="nav on">改键</div>
+      <div class="nav">灯效</div>
+      <div class="nav">宏</div>
+      <div class="nav">配置 / 其他</div>
+      <div class="device">
+        <p class="label">设备信息</p>
+        <p>VIA 协议 12<br>固件 1.0.0<br>342D : E554</p>
+      </div>
+    </div>
+    <div class="work">
+      <div class="row">
+        <div class="gap6"><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button></div>
+        <div class="gap8"><button>导出</button><button>重置层</button></div>
+      </div>
+      <div class="canvas">
+        <div class="kb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="sel"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <span class="caption">3D 键盘画布 · 懒加载 · 射线拾取</span>
+      </div>
+      <div class="picker">
+        <span class="caption">选中 K(5,12)</span>
+        <select><option>KC_A</option></select>
+        <input placeholder="搜索键码…" style="max-width:150px;">
+      </div>
+      <div class="gap6" style="margin-top:8px;">
+        <button>字母</button><button>数字</button><button>层</button><button>宏</button><button>自定义</button>
+      </div>
+    </div>
+  </div>
+  <div class="status">就绪 · 协议 12 · 固件 1.0.0</div>
+</div>
+<p class="note">草稿状态：等 M0 官方基线快照与 R3F spike 验证后定稿。键盘格子为 3D 画布占位示意，不代表真实 109 键排布。详见 <a href="../ui-skeleton.md">ui-skeleton.md</a>。</p>
+</body>
+</html>

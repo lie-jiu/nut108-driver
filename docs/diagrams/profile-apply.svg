@@ -1,0 +1,39 @@
+<svg viewBox="0 0 680 290" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Segoe UI, Microsoft YaHei, sans-serif">
+<title>Profile 应用事务</title>
+<desc>校验并进入 Servicing、备份、分阶段写入、全量 diff 后提交指针；任一阶段失败则保留现场、标脏并等待用户手动恢复</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<g>
+  <rect x="40" y="60" width="135" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="107" y="78" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">校验 + 独占</text>
+  <text x="107" y="98" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">停流(v0.2) + Servicing</text>
+</g>
+<path d="M175 88 L191 88" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="195" y="60" width="135" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="262" y="78" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">独占后备份</text>
+  <text x="262" y="98" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">留底才允许写入</text>
+</g>
+<path d="M330 88 L346 88" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="350" y="60" width="135" height="56" rx="8" fill="#ffffff" stroke="#BA7517" stroke-width="0.5"/>
+  <text x="417" y="78" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">分阶段写</text>
+  <text x="417" y="98" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">键位 / 宏 / 灯效 / 休眠</text>
+</g>
+<path d="M485 88 L501 88" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="505" y="60" width="135" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="572" y="78" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">提交指针</text>
+  <text x="572" y="98" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">全量 diff 通过后</text>
+</g>
+<path d="M417 116 L340 206" fill="none" stroke="#BA7517" stroke-width="0.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<path d="M572 116 L440 206" fill="none" stroke="#BA7517" stroke-width="0.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<g>
+  <rect x="230" y="210" width="220" height="56" rx="8" fill="#ffffff" stroke="#BA7517" stroke-width="0.5"/>
+  <text x="340" y="228" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">失败：保留现场</text>
+  <text x="340" y="248" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">停在首个失败阶段、标脏、手动恢复</text>
+</g>
+</svg>

@@ -1,0 +1,38 @@
+<svg viewBox="0 0 680 500" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Segoe UI, Microsoft YaHei, sans-serif">
+<title>统一写事务模板</title>
+<desc>从前置校验、进入 Servicing 并备份、分包写、读回校验，到提交设备真相或保留现场的五个步骤</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<g>
+  <rect x="190" y="40" width="300" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="340" y="58" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">1 · 前置校验</text>
+  <text x="340" y="78" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">容量 / 层数 / 通道 / 身份，不碰设备</text>
+</g>
+<path d="M340 96 L340 132" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="190" y="136" width="300" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="340" y="154" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">2 · 进入 Servicing + 备份</text>
+  <text x="340" y="174" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">独占后备份，没有备份就不动设备</text>
+</g>
+<path d="M340 192 L340 228" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="190" y="232" width="300" height="56" rx="8" fill="#ffffff" stroke="#BA7517" stroke-width="0.5"/>
+  <text x="340" y="250" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">3 · 分包写入</text>
+  <text x="340" y="270" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">失败可能已部分写入，禁止盲目重试</text>
+</g>
+<path d="M340 288 L340 324" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="190" y="328" width="300" height="56" rx="8" fill="#ffffff" stroke="#378ADD" stroke-width="0.5"/>
+  <text x="340" y="346" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">4 · 读回 diff</text>
+  <text x="340" y="366" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">验证设备现在等于期望，而非写命令返回</text>
+</g>
+<path d="M340 384 L340 420" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#arrow)"/>
+<g>
+  <rect x="190" y="424" width="300" height="56" rx="8" fill="#ffffff" stroke="#BA7517" stroke-width="0.5"/>
+  <text x="340" y="442" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">5 · 提交 / 保留现场</text>
+  <text x="340" y="462" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#5F5E5A">先更新设备真相，再落盘；失败留备份并标脏</text>
+</g>
+</svg>

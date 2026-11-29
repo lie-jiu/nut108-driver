@@ -15,9 +15,11 @@
 | 和 VIA 什么关系 | **基础配置自己做，但保持 VIA 协议兼容**；VIA 定义提供布局/键码，并保留为高级配置与排障工具 |
 | 工作量重心 | v0.1 在 **官方功能对标 + 写后读回 + Profile 状态管理**；音频与刷机后置 |
 
-## 0.1 技术栈定案（2026-11-28）
+## 0.1 技术栈定案（2026-11-29）
 
-定为 **Rust 核心 + Web 前端**：`hidapi` + `flexaudio`（WASAPI 回环）+ `realfft` + `tauri` 2；GUI 使用 React + TypeScript + Mantine + React Three Fiber，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
+定为 **Rust 核心 + Web 前端**：`hidapi` + `flexaudio`（WASAPI 回环，v0.2）+ `realfft`（v0.2）+ `tauri` 2；GUI 使用 React 18 + TypeScript + Mantine + React Three Fiber 8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
+
+工具链以 **Rust 1.90 / edition 2024** 为最低版本（Tauri 2.12 的 MSRV 已是 1.90），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 18 + R3F 8 + Drei 9 + Three 0.169 这一组兼容版本，升级 R3F 9 / React 19 需单独迁移。
 
 各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
 
@@ -51,7 +53,7 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 
 | 需求 | 通道 | 状态 |
 |---|---|---|
-| 读/写全部层的键位 | VIA `id_dynamic_keymap_get_keycode = 0x04` / `set = 0x05` | 已验证（`nut108_via_dump.py` 导出、`restore-keymap` 写回 550 键，全量 diff = 0） |
+| 读/写全部层的键位 | VIA `id_dynamic_keymap_get_keycode = 0x04` / `set = 0x05` | 已验证非零键位可导出/回写；新实现必须覆盖 5×147 全部槽位（含零键码）并 diff=0 |
 | 灯效模式 / 亮度 / 速度 / 颜色 | VIA custom channel `0x07`，`channel = 3`（rgb_matrix），`value_id` 1/2/3/4 | 固件里现成（`quantum/via.c: via_qmk_rgb_matrix_command`） |
 | 逐键上色（持久） | 厂商 `rgb_record` 模块 + VIA custom channel（`id_rgbrec_channel / data / buffer`） | 固件里现成，`nut108_rgb.py` 已在用 |
 | 休眠时间 | VIA custom channel `id_sleep_timeout = 0x01` | 固件里现成 |
@@ -83,21 +85,26 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 
 ```
 crates/
-  nut108-core/     HID 设备 + VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x29）+ 灯表常量
+  nut108-core/     VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x29）+ 索引映射与灯表常量
+  nut108-runtime/  hidapi 适配、专用 actor 线程、设备租约、ProfileStore、快照/事件
   nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
   nut108-cli/      probe / keymap / macro / light / rgb / sleep / profile（audio 在 v0.2）
   nut108-app/      Tauri 2 commands/events、托盘、单实例
-web/               React + TypeScript + Vite + Mantine + R3F 3D 键盘
+web/               React 18 + TypeScript + Vite + Mantine + R3F 8 3D 键盘
 prototypes/python/ 旧原型：历史骨架，不再发版
 ```
 
 关键约束：
 
-- **所有 raw HID 请求串行化**，由单一设备 actor 持有句柄；React/3D 与 CLI 只发命令，JS 不直接访问 HID。
+- **所有 raw HID 请求串行化**，由单一设备 actor 持有句柄；`hidapi` 是阻塞 API，actor 跑在专用 OS 线程，不用 async 假装可取消。
+- CLI 与 GUI 都通过 `nut108-runtime` 的 RuntimeClient 发请求；**CLI 不经过 Tauri**，JS 不直接访问 HID。
+- 写事务（备份→写入→读回→提交）是 actor 的单条命令；`Servicing` 期间不处理普通命令，所有出口都保证离开该状态。
 - Rust 下发 `KeyLayout` / `KeyVisual`，3D 与 2D 共用布局；前端只回传选中键、层和草稿。
 - 改键、宏、灯效、RGB record 都进入 `Servicing` 独占状态，关键写入后读回。
-- v0.2 律动运行时点"改键" → 先自动停律动，完成配置后再由用户恢复。
-- **CLI 与 GUI 共用同一个 core**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
+- v0.1 四通道 RGB 只读，只有通道 3 可写；147 个矩阵槽位、130 颗逻辑灯、109 个键帽使用不同类型隔离。
+- GUI 与 CLI 通过 Windows 命名互斥量竞争设备租约；未持有者返回 `DeviceBusy`，不允许并发收发 HID。
+- v0.2 律动运行时点“改键” → 先自动停律动，完成配置后再由用户恢复。
+- **CLI 与 GUI 共用同一个 runtime**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
 ## 5. 页面
 
@@ -108,27 +115,28 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 | 改键 | VIA 风格 3D 键盘、层切换、键码分类、拖放/点选赋值、自定义键码、2D 精确模式 | v0.1 |
 | 灯效 | 官方效果列表、亮度/速度/颜色、3D 逐键 HS 预览与编辑、保存 | v0.1 |
 | 宏 | 宏动作、延迟、录制、导入/导出、写入 | v0.1 |
-| 配置/其他 | 配置方案、设备版本、休眠、EEPROM 重置、厂商 `0x21` 设置 | v0.1 |
+| 配置/其他 | 配置方案、设备版本、休眠、EEPROM 重置、厂商 `0x21` 只读识别 | v0.1 |
 | 律动 | 回环设备、gain/desat/fps、21 段电平、包/s 统计 | v0.2 |
 
-配置方案是主机侧数据，不冒充固件槽位；原生版存 `%APPDATA%`，支持官方 JSON 导入导出。所有写操作都走同一 runtime，并在关键操作后读回。
+配置方案是主机侧数据，不冒充固件槽位；原生版存 `%APPDATA%`，支持官方 JSON 导入导出，并绑定 VID/PID、矩阵、层数和固件类型。Profile 应用失败停在首个阶段并保留备份，由用户手动恢复，不自动回滚。所有写操作都走同一 runtime，并在关键操作后读回。
 
 3D 首版使用 `RoundedBox + CanvasTexture Atlas`，懒加载并按需渲染，WebGL 失败时退回 2D；复用 VIA App 的 GPL 代码或资产必须保留版权与许可声明。
 
 ## 6. 里程碑
 
-已重排为 Rust 阶段的 **M0–M8**，含官方功能对标、协议、写后读回、Profile 与发布验收 —— 见 [plan.md §10](plan.md)。
+已重排为 Rust 阶段的 **M0–M8**（M1 拆为 fake 与实机两段），含官方功能对标、协议、写后读回、Profile 与发布验收 —— 见 [plan.md §10](plan.md)。
 
 一句话顺序：**官方基线快照 → VIA 协议 → 改键/宏 → 灯效/RGB/休眠 → 四模块 GUI → v0.1 发布 → 音频律动 → 刷机与固件扩展**。
 
 ## 7. 风险
 
-1. **EEPROM 磨损**：`rgb_record` 是持久写，每次上色都在写 flash。UI 上必须把"仅本次（RAM）"作为默认，"写入键盘"要二次确认。
-2. **VIA 抢设备**：VIA 网页/客户端占着 raw HID 时我们会写失败 → 启动时探测并提示关掉 VIA。
+1. **EEPROM 磨损**：`rgb_record` 是持久写，每次上色都在写 flash。v0.1 的 3D 预览只改本地草稿，没有“仅本次推流”的持久通道；“应用并保存”写通道 3 前必须二次确认并显示格数。
+2. **HID 被占用**：VIA 或另一个驱动/CLI 进程占用设备时写入会失败。v0.1 用命名互斥量保证单进程访问，未取得租约直接返回 `DeviceBusy`，提示关闭占用者，不并发重试。
 3. **电量/无线通道未知**：`md_*` 无线模块的电源管理命令没有文档，需要抓 2.4G 通道的包才能确认。列为可选项，做不了就从 UI 撤掉。
 4. **方向参数**：QMK VIA 通道不暴露 effect flags，要做只能加命令，收益低，先不做。
-5. **打包**：Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时要在启动器里引导安装；`hidapi` 依赖 C 编译链，CI 用 `windows-latest` 自带的 MSVC。回环首选 `flexaudio`，太新的话退 `wasapi` 手写，用 trait 隔离。
-6. **键位图数据**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 的伪键（其实是侧灯条占位），渲染时要单独处理，别当成真键。
+5. **工具链与打包**：Rust 最低 1.90（Tauri 2.12 要求），CI 同时验证 1.90 与 stable；前端固定 React 18/R3F 8 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 依赖 C 编译链，CI 用 `windows-latest` 自带 MSVC。回环首选 `flexaudio`，不可用再退 `wasapi`，用 trait 隔离。
+6. **键位与灯索引**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 伪键（侧灯条占位），渲染时不能当真键；同时 RGB record 是 147 个矩阵槽位、流式是 130 颗逻辑灯、键帽是 109 个。三套索引必须用类型隔离，映射表随 fixture 测试。
+7. **协议命令号冲突**：`0x21` 在 SignalRGB 固件是 `GET_QMK_VERSION`，在官方 Other 页是厂商设置。v0.1 只做只读识别，按 `firmware_kind` 分流，确认前不提供写入口。
 
 ## 8. 不做的事
 

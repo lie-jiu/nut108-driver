@@ -1,10 +1,27 @@
 # 实施计划（Rust）
 
-> 更新：2026-11-28。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
+> 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
 > 当前状态：**计划阶段，M0 尚未开始**。仓库内只有文档和 Python 骨架，没有 Cargo 工作区、Rust 源码、测试或 CI。
 >
-> 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md) 中的早期方案。若冲突，以本文件为准并同步修订 design.md。
+> 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
+>
+> 2026-11-29 开工前修订：MSRV 按 Tauri 2.12 提升到 Rust 1.90；前端与锁文件固定版本；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 只写 RGB 通道 3；实机验证不得整体推迟到 M5。
+
+### 状态看板
+
+| 里程碑 | 状态 | 备注 |
+|---|---|---|
+| M0 官方基线与工作区 | ☐ 未开始 | 基线必须落盘；原始 HID trace 与索引映射是门禁 |
+| M1a VIA transport（fake） | ☐ 未开始 | 无硬件可完成，纯软件门禁 |
+| M1b 实机 smoke | ☐ 未开始 | 可与 M2/M3 并行，但 M4 前必须通过 |
+| M2 改键与宏 | ☐ 未开始 | |
+| M3 灯效/RGB/休眠 | ☐ 未开始 | v0.1 四通道只读，只写通道 3 |
+| M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
+| M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
+| M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
+
+状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
 ## 0. 一句话结论
 
@@ -14,7 +31,7 @@
 - GUI：Tauri 2 + React + TypeScript + React Three Fiber；Rust 负责 HID、协议、设备 actor 和配置安全，JavaScript 不直接访问 HID。
 - v0.2：音乐律动，复用已有设备 actor 和灯效状态机。
 - v0.3：DFU 刷写/回滚、开机自启与固件扩展。
-- 在 M1 实机 spike 完成前，不承诺具体工期。
+- 在 M1b 实机 smoke 完成前，不承诺具体工期。
 
 ## 1. 产品目标与版本范围
 
@@ -32,13 +49,15 @@
 - v0.1 不做 DFU 刷写/回滚。
 - 本仓库采用 GPL-3.0，可在遵守 GPL 的前提下参考或复用 [VIA App](https://github.com/the-via/app) 的代码与资产；第三方品牌、图片和字体仍需单独核对授权。
 - 不在 v0.1 承诺 2.4G、蓝牙、macOS 或 Linux。
+- v0.1 允许读取 4 个 RGB 通道，但只允许写入通道 3；0/1/2 仅用于只读备份和偏移 fixture，不提供覆盖入口。
+- 不承诺厂商 `0x21` 的读写语义。该命令号与 SignalRGB 固件的 `GET_QMK_VERSION` 冲突，确认前只允许只读探测，不进入可写 UI。
 - 不把“进程返回成功”当作设备写入成功；关键操作必须读回。
 
 ### 1.3 版本范围
 
 | 版本 | 内容 |
 |---|---|
-| **v0.1 基础驱动** | Windows 11 x64、USB 有线；连接与设备信息；5 层改键；宏编辑；灯效模式/亮度/速度/颜色；4 通道逐键静态上色；休眠；配置方案导入导出；VIA 风格 3D 键盘；托盘与单实例 |
+| **v0.1 基础驱动** | Windows 11 x64、USB 有线；连接与设备信息；5 层改键；宏编辑；灯效模式/亮度/速度/颜色；4 通道读取、通道 3 逐键静态上色；休眠；配置方案导入导出；VIA 风格 3D 键盘；托盘与单实例 |
 | **v0.2 音乐律动** | 系统输出回环、2048 点 FFT、21 段分析、compact 推流、律动页 |
 | **v0.3 维护功能** | WB32 DFU 刷写/回滚、开机自启、固件读色/连接方式/电量扩展 |
 
@@ -51,16 +70,18 @@
 | 连接 | WebHID 选择/连接设备，显示产品名，监听拔插 | hidapi 枚举、连接、断开重连、设备信息；错误提示明确 |
 | 改键 | 层切换、键码分类、拖放/指定键码、自定义键码、配置方案 | 5 层 7×21 键位读取/写入；3D 键盘选中/赋值；写后读回；支持 QMK 常用键码与宏/层键 |
 | 宏 | 宏列表、按键动作、延迟、导入/导出、写入宏缓冲 | 宏 count/buffer 查询；动作编辑；官方字节格式对拍；写后读回 |
-| 灯效 | 官方效果列表、亮度、速度、颜色、逐键颜色、保存 | 效果/亮度/速度/颜色读写；3D 键盘逐键 HS 预览与编辑；4 通道保存与读回 |
+| 灯效 | 官方效果列表、亮度、速度、颜色、逐键颜色、保存 | 效果/亮度/速度/颜色读写；3D 键盘逐键 HS 预览与编辑；4 通道读取、通道 3 保存与读回 |
 | 休眠 | 读取/设置休眠时间 | 读写 custom channel 0 / value 1，并显示当前值 |
-| 配置方案 | 3 个默认方案，自定义方案最多 10 个，重命名/复制/删除/导入/导出/应用 | 原生 ProfileStore；JSON 兼容官方导出格式；应用前校验并写后读回 |
-| 其他 | 版本信息、EEPROM 重置、厂商 `0x21` 开关 | 显示真实版本；重置需备份+确认；`0x21` 行为实测后命名 |
+| 配置方案 | 3 个默认方案，自定义方案最多 10 个，重命名/复制/删除/导入/导出/应用 | 原生 ProfileStore；JSON 兼容官方导出格式；应用前校验并写后读回；失败不自动回滚 |
+| 其他 | 版本信息、EEPROM 重置、厂商 `0x21` 开关 | 显示真实版本；重置需备份+确认；`0x21` 仅记录只读探测，确认固件分支与参数语义后才决定是否提供 |
 
 重要事实：
 
 - 官方“配置方案”保存在浏览器 `localStorage`，不是固件里的 10 套配置；原生版改存 `%APPDATA%`。
 - 官方网页暴露了 `jumpToBootloader()` 方法，但没有证据表明网页有完整刷机流程；DFU 不列入 v0.1。
 - 官方灯效列表来自按 VID/PID 加载的 JSON；v0.1 必须固定数据版本，不能把当前看到的 20 个效果名硬编码后就永久不再维护。
+- 官方 Web Driver 的前端代码、图片、字体和效果资源不因本仓库采用 GPL-3.0 而自动获得再分发权。`docs/baseline/` 只保存可验证事实、协议记录、自行整理的 schema 与页面哈希，不提交官方打包产物。
+- `0x21` 在 SignalRGB 固定基线中是 `GET_QMK_VERSION`，与官方 Other 页中的厂商设置存在命令号冲突。`DeviceCapabilities` 必须区分原厂固件与 SignalRGB 固件；未知语义时禁止发送写包。
 
 ## 3. 固定参考基线
 
@@ -69,10 +90,11 @@
 - 官方软件页：<https://weikav.com/waikv-software/>
 - 官方 Web Driver：<https://weikavnut108.hsgaming.cn/>
 - 3D 交互参考：[the-via/app](https://github.com/the-via/app) @ `75a7275fd4e13b20f6d646583c5b6cbac8a9e92d`，GPL-3.0。
-- VIA 3D 技术基线：React 18、Vite、Three.js、`@react-three/fiber`、`@react-three/drei`、`@react-spring/three`；键帽文字/颜色使用 CanvasTexture，外壳与键帽来自 GLB/几何体。
+- VIA 3D 技术基线：React 18.3、Vite、Three.js 0.169、`@react-three/fiber` 8、`@react-three/drei` 9、`@react-spring/three` 9.7；键帽文字/颜色使用 CanvasTexture，外壳与键帽来自 GLB/几何体。
 - 分析日期：2026-11-28
 - M0 记录：页面 build ID、四个主模块、控件清单、配置 JSON 结构、宏 JSON 结构、错误文案分类、3D 交互与性能参数。
-- 记录行为与协议；本仓库为 GPL-3.0，可复用 GPL 兼容的 VIA 代码/资产，但必须保留版权与许可声明，第三方品牌素材另行核对。
+- M0 保存固件侧**原始 HID 帧**（完整请求/响应字节），M1b 再补齐官方 WebHID 同包 trace；两者都不能只保存分析脚本的二次输出。
+- 记录行为与协议；本仓库为 GPL-3.0，可复用 GPL 兼容的 VIA 代码/资产，但必须保留版权与许可声明，第三方品牌素材另行核对。官方 Web Driver 产物不默认属于可复用资产。
 
 ### 3.2 固件与主机脚本
 
@@ -84,7 +106,9 @@
 - 键位导出：[tools/nut108_via_dump.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_via_dump.py)
 - 刷机参考：[tools/nut108_flash.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_flash.py)
 
-M4 前再固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本。当前 `prototypes/python/` 只是历史骨架，不是完整协议真相来源。
+`nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当前 `prototypes/python/` 只是历史骨架，不是完整协议真相来源。
+
+固定固件 commit 的协议文档确认：**130 颗逻辑灯 = 109 颗按键灯 + 21 颗侧灯锚点**；而 RGB record 使用 147 个矩阵槽位。两者不是同一套索引，必须分别建模。
 
 ## 4. 决策与工程默认
 
@@ -99,38 +123,50 @@ M4 前再固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本。�
 | D7 | DFU | v0.3 单独里程碑；调用官方 `wb32-dfu-updater_cli`，不自动下载未知固件 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
+| D10 | 工具链版本 | **Tauri 2.x / MSRV Rust 1.90 / edition 2024**；锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
+| D11 | 前端版本 | **React 18 + R3F 8 + Drei 9 + Three 0.169**，与固定 VIA commit 对齐；提交 `pnpm-lock.yaml`，不跟随无锁定的大版本升级 |
+| D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 Windows 命名互斥量竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
+| D13 | RGB 写范围 | **v0.1 四通道可读、只写通道 3**；0/1/2 仅只读备份与 fixture，不提供覆盖入口 |
+| D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
 
 ## 5. 架构与仓库结构
 
 ### 5.1 依赖
 
-| 用途 | crate | 计划版本 | 说明 |
+| 用途 | crate | 引入方式 | 说明 |
 |---|---|---|---|
-| HID 收发 | `hidapi` | 0.6 | Windows 内置 C 源码；transport 放 runtime |
-| 系统音频回环 | `flexaudio` | 0.2 | v0.2 使用；M0 只做编译 spike |
-| 备选回环 | `wasapi` | 0.19 | 同一 capture trait 隔离 |
-| FFT | `realfft` | 3.5 | v0.2 使用 |
-| CLI | `clap` | 4 | 设备诊断与脚本化基线 |
-| 配置/状态 | `serde` + `serde_json` | 1 | ProfileStore、备份、schema version |
-| 错误 | `thiserror` | 2 | 协议、设备、配置、音频分类 |
-| 日志 | `tracing` + `tracing-subscriber` | 0.1 / 0.3 | 默认 info，debug 可诊断 |
-| 窗口 + 托盘 | `tauri` | 2 | WebView2；不捆绑 Python/Electron |
-| 单实例 | `tauri-plugin-single-instance` | 2 | 二次启动唤起主窗口 |
+| HID 收发 | `hidapi` | M0 `cargo add hidapi` | Windows 内置 C 源码；transport 放 runtime |
+| 进程内消息 | `crossbeam-channel` | M0 引入 | RuntimeClient → actor 线程；支持请求应答与多订阅者事件 |
+| 系统音频回环 | `flexaudio` | M6 编译 spike | v0.2 使用；**crate 不可用时直接切备选，不影响 v0.1** |
+| 备选回环 | `wasapi` | M6 二选一 | 与 `flexaudio` 共用 `capture` trait，API 不泄漏到上层 |
+| FFT | `realfft` | M6 引入 | v0.2 使用，不进 v0.1 依赖图 |
+| CLI | `clap` | M0 `cargo add clap` | 设备诊断与脚本化基线 |
+| 配置/状态 | `serde` + `serde_json` | M0 `cargo add` | ProfileStore、备份、schema version |
+| 错误 | `thiserror` | M0 `cargo add` | 协议、设备、配置、音频分类 |
+| 日志 | `tracing` + `tracing-subscriber` | M0 `cargo add` | 默认 info，debug 可诊断 |
+| 窗口 + 托盘 | `tauri` | M0 `cargo add tauri@2` | WebView2；不捆绑 Python/Electron |
+| 单实例 | `tauri-plugin-single-instance` | M4 引入 | 二次启动唤起主窗口 |
 
-MSRV 1.85、edition 2024。便携 exe 目标 **≤25 MB（含 React 与 3D 资源）**，M5 实测记录；不捆绑语言运行时，但依赖系统 WebView2。
+**版本策略**：文档不写死次版本号，但每次依赖解析必须满足声明的 MSRV。M0 用 `cargo add` 解析版本后提交 `Cargo.lock`；CI 同时跑 `cargo +1.90 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
+
+MSRV **1.90**、edition 2024（Tauri 2.12 起 MSRV 即为 1.90；`rust-toolchain.toml` 固定工具链）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
+
+便携 exe 目标 **≤25 MB（含 React 与 3D 资源）**，是优化目标而非删功能硬门禁；M5 必须记录实际体积、构成和超限原因。不捆绑语言运行时，但依赖系统 WebView2。
 
 ### 5.2 前端与 3D 技术栈
 
 | 用途 | 选型 | 说明 |
 |---|---|---|
-| 前端框架 | React 18 + TypeScript + Vite | 与 VIA App 技术基线一致，便于复用交互经验 |
-| DOM 组件 | Mantine | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
-| 3D 渲染 | Three.js + `@react-three/fiber` | WebGL 场景、键帽、拾取、灯光 |
-| 3D 工具 | `@react-three/drei` | PresentationControls、RoundedBox、Html、加载与相机工具 |
-| 3D 动效 | `@react-spring/three` | 悬浮、按压、选中与页面切换 |
-| 前端状态 | Zustand | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 事件为准 |
+| 前端框架 | React 18.3 + TypeScript + Vite | 与 VIA App 固定 commit 的 React 18 基线一致，便于复用交互经验 |
+| DOM 组件 | Mantine（选与 React 18 兼容的 major） | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
+| 3D 渲染 | Three.js 0.169 + `@react-three/fiber` 8.17 | WebGL 场景、键帽、拾取、灯光；R3F 9 面向 React 19，不混用 |
+| 3D 工具 | `@react-three/drei` 9.x | PresentationControls、RoundedBox、Html、加载与相机工具 |
+| 3D 动效 | `@react-spring/three` 9.7 | 悬浮、按压、选中与页面切换；尊重 reduced-motion |
+| 前端状态 | Zustand | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 快照/事件为准 |
 | 前后端桥接 | Tauri commands / events | 使用 serde 类型；JS 不直接调用 hidapi 或读写 HID |
-| 构建工具 | Node.js + pnpm | 仅开发/构建需要，不随安装包分发 |
+| 构建工具 | Node.js LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
+
+**兼容组合是门禁**：React 18 + R3F 8 + Drei 9 + Three 0.169 是一组，不得只升级其中一项。M0 记录实际解析版本；升级 R3F 9 / React 19 必须作为独立迁移提交并重跑 3D 验收。
 
 3D 首版优先使用 `RoundedBox + CanvasTexture Atlas`，不依赖外部 GLB；若复用 VIA 的 GLB 或组件，按 GPL-3.0 保留声明并记录来源。
 
@@ -153,12 +189,15 @@ nut108-driver/
     src/components/     keyboard3d / controls / dialogs
     src/lib/            tauri bindings、UI store、layout types
   fixtures/
-    via/                键位、宏、灯效、RGB record 逐字节样本
+    traces/             原始 HID 请求/响应完整帧（JSONL，带来源与固件版本）
+    via/                键位、宏、灯效、RGB record 逐字节派生样本
+    layout/             147 矩阵槽位 → 130 逻辑灯 → 109 键的映射与不变量
     profiles/           官方配置方案 JSON 样本
     audio/              v0.2 固定 PCM 与期望输出
   prototypes/python/   历史骨架；不再扩展
   THIRD_PARTY_NOTICES  VIA/前端/3D 依赖与资产来源
   docs/
+    baseline/           官方功能事实、页面哈希、来源与不提交官方产物的说明
 ```
 
 ### 5.4 核心类型
@@ -167,25 +206,40 @@ nut108-driver/
 - `MacroBuffer { count, capacity, bytes }`
 - `LightingState { effect, brightness, speed, color }`
 - `RgbRecord { channel, cells: [HsColor; 147] }`，HS 而非 RGB
-- `Profile { id, name, keymap, macros, lighting, rgb_record, sleep_timeout }`
+- `Profile { id, name, device_scope, keymap, macros, lighting, rgb_record, sleep_timeout }`
 - `KeyLayout { keys: Vec<KeyLayoutItem>, width, height }`，供 3D 与 2D 共用
 - `KeyVisual { keycode, label, hs_color, selected }`，3D 只消费展示数据
-- `DeviceInfo { path, product_name, vid, pid, protocol, firmware_version }`
+- `DeviceInfo { path, product_name, vid, pid, serial: Option<String>, protocol, firmware_version, firmware_kind }`
+- `DeviceCapabilities { firmware_kind, protocol, layers, macro_capacity, rgb_channels_read, rgb_channels_write, vendor_0x21 }`
+
+**索引必须用不同类型隔离**：
+
+- `MatrixCellIndex`：0..147，RGB record EEPROM 槽位；
+- `LogicalLedIndex`：0..130，流式逻辑灯（109 键 + 21 锚点）；
+- `KeyIndex`：0..109，可渲染键帽；
+- `AnchorIndex`：0..21，侧灯锚点。
+
+`KeyLayoutItem` 显式携带 `key_index`、`matrix_cell`、`logical_led`，禁止把 147 直接当 130 或 109 用。映射表放 `fixtures/layout/` 并有数量与双向唯一性测试。
 
 ### 5.5 线程所有权与状态
 
 ```text
-CLI / React → Tauri command → 设备 actor → hidapi → 键盘
-设备 actor  → Tauri event   → React store → DOM / R3F 3D
+CLI ───────────────┐
+                   ├→ RuntimeClient → 设备 actor（专用 OS 线程）→ hidapi → 键盘
+React → Tauri 适配 ┘                         │
+                                             └→ 快照/事件（revision）→ Tauri → React
 ```
 
-- 只有一个 actor 能读写 HID；React 与 3D 场景不直接访问 `hidapi`。
-- Rust 下发 `KeyLayout` / `KeyVisual` / `DeviceInfo`；前端只回传选中键、层、草稿和用户命令。
-- 控制命令串行；停止、断连、模式切换优先。
-- `Servicing` 状态用于改键、宏、RGB record、EEPROM 重置等独占操作。
+- 只有一个 actor 持有 HID 句柄；CLI 与 GUI 共用同一 `nut108-runtime`，CLI 不经过 Tauri。
+- `hidapi` 是阻塞 API：actor 跑在专用 OS 线程，不用 async 任务假装可取消。Tauri command 只把请求投递到 actor 并等待应答。
+- Rust 下发 `KeyLayout` / `KeyVisual` / `DeviceInfo` / `DeviceCapabilities`；前端只回传选中键、层、草稿和用户命令。
+- 队列有 `High` / `Normal` 两级。`High` 只能插到**尚未开始的**普通请求之前，不能抢占正在进行的 HID 收发；停止/断连通过取消标志让当前写事务在安全边界结束，绝不允许第二个 HID 调用并发进入。
+- 一次写事务（备份、分包、读回、提交）作为**单条 actor 命令**执行，`Servicing` 期间不处理其他普通命令。
 - v0.2 音频帧使用容量 1 的 latest-wins 通道，不加入 v0.1 关键路径。
 
-状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，指数退避重连；破坏性写不自动重放。
+状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，指数退避重连；破坏性写不自动重放。actor 线程 panic 视为致命，进程进入 `Disconnected` 并重建 actor，不自动重放未完成写入。
+
+**跨进程设备租约**：v0.1 用 Windows 命名互斥量按设备接口标识独占 HID。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同级的跨进程互斥与原子替换写入。
 
 ## 6. v0.1 协议契约
 
@@ -218,11 +272,11 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | `0x10` | macro reset | 宏写入前清空 |
 | `0x11` | layer count | 读取实际层数 |
 | `0x12` / `0x13` | keymap buffer 读写 | protocol ≥8 的快速整层读写 |
-| `0x21` | 厂商 conflict get/set | 官方 Other 设置，实测后命名 |
+| `0x21` | 命令号冲突：SignalRGB `GET_QMK_VERSION` / 官方厂商设置 | v0.1 只做只读识别；按 `firmware_kind` 分流，未知语义不进入 UI |
 
 ### 6.3 改键
 
-- 矩阵 7×21，实际层数通过 `0x11` 读取，最大按 5 层设计。
+- 矩阵 7×21，实际层数通过 `0x11` 读取，最大按 5 层设计；实读 >5 时进入只读保护并提示，不静默截断。
 - protocol ≥8：`0x12/0x13` 缓冲区每包最多 28 字节，即 14 个 keycode。
 - 偏移：`layer * rows * cols * 2 + key_index * 2`，keycode 大端。
 - protocol 7：退回 `0x04/0x05` 单键读写。
@@ -253,8 +307,9 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 偏移：`(channel * 147 + row * 21 + col) * 2`。
 - 批量包最多 26 字节，即 13 个连续位置。
 - 保存：`[0x07, 0x00, 0x02, 0x00]`。
-- 默认只操作通道 3，避免覆盖原厂 0/1/2 图案；切换通道需明确提示。
+- v0.1 读取 4 个通道；**只提供通道 3 的写入与保存**。0/1/2 仅用于只读备份、偏移校验和 fixture，不向 UI 暴露覆盖入口。
 - 写后读取 HS 并 diff；V 由全局亮度决定，UI 必须说明这一限制。
+- 147 个矩阵槽位不等于 130 颗逻辑灯，也不等于 109 个键帽；写入和预览必须使用 §5.4 的显式映射。
 
 **休眠**
 
@@ -265,9 +320,9 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 官方默认 3 套，自定义最多 10 套；原生版保留相同数量语义。
 - Profile 是主机侧数据结构，不是固件槽位。
-- 导入/导出 JSON 必须带 `format`、`version`、设备身份和时间。
-- 应用 Profile 的顺序：停流 → 校验 → 备份当前 → 写键位 → 写宏 → 写灯效/RGB → 写休眠 → 全量读回。
-- 任一失败不更新“当前方案”指针，保留备份与首个失败位置。
+- 导入/导出 JSON 必须带 `format`、`version`、设备作用域（VID/PID、矩阵、层数、固件类型）和时间；不做跨型号静默套用。
+- 应用 Profile 的顺序：停流 → 校验 → 进入 `Servicing` → 备份当前 → 写键位 → 写宏 → 写灯效/RGB → 写休眠 → 全量读回。
+- 任一失败不更新“当前方案”指针，停在该阶段，保留备份与首个失败位置；**不自动回滚**，由用户执行“恢复备份”，恢复本身也走完整写事务并读回。
 
 ## 7. 各模块实施细节
 
@@ -295,7 +350,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 使用真实键盘布局渲染 3D 键帽与 7×21 2D 编辑格子，两者共享同一 HS 草稿。
 - 支持单键、框选、行/列、渐变、取色、清空；3D 负责预览，精确批量编辑保留 2D 模式。
-- 编辑是本地草稿；“应用并保存”才写 EEPROM。
+- 编辑是本地草稿；“应用并保存”才写 EEPROM。v0.1 没有“仅本次推流预览”的通道，不向用户暗示该能力。
+- 通道 3 是唯一可写通道。UI 可查看与备份 0/1/2，但不显示编辑或保存按钮。
 - 写前显示通道、写入位置数和磨损提示；写后读回。
 
 ### 7.5 配置方案
@@ -303,12 +359,13 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 列表、重命名、复制、删除、导入、导出、应用。
 - 默认方案不可删除，数量上限 10。
 - 应用前展示差异摘要；当前方案与设备实际状态不一致时显示“未应用/有修改”。
+- 应用失败时停在首个失败阶段并保留备份；提供手动“恢复备份”，不自动回滚。
 
 ### 7.6 其他
 
-- 设备页显示产品名、VID/PID、VIA 协议、固件版本、连接状态。
-- EEPROM 重置默认隐藏，入口需备份、二次确认和恢复指引。
-- 厂商 `0x21` 开关先做协议 spike，确认含义后再决定是否进入 UI。
+- 设备页显示产品名、VID/PID、VIA 协议、固件版本、固件类型、能力集合与连接状态。
+- EEPROM 重置默认隐藏，入口需备份、二次确认和恢复指引；无法备份的字段必须明确列为“重置后不可恢复”。
+- 厂商 `0x21` 只做只读识别。由于它同时是 SignalRGB 的 `GET_QMK_VERSION`，必须按固件类型与响应分流，确认前不显示任何写开关。
 
 ### 7.7 3D 键盘与 GUI
 
@@ -328,8 +385,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - R3F 场景懒加载，先显示 DOM 骨架；首版使用 `RoundedBox + CanvasTexture Atlas`，不依赖外部 GLB。
 - 键帽几何按尺寸分桶复用；文字与颜色绘制到图集，避免 109 个键帽各建一张 512×512 纹理。
-- DPR 上限 1.5，阴影贴图 1024；空闲时 `frameloop="demand"`，交互动画使用 100–150ms spring。
-- M4 记录首帧时间、交互帧率、内存与空闲 CPU；目标为交互 60fps、空闲 CPU <1%、内存 <150MB，不达标先降 DPR/阴影，不删功能。
+- DPR 上限 1.5，阴影贴图 1024；空闲时 `frameloop="demand"`，交互动画使用 100–150ms spring；`prefers-reduced-motion` 时缩短或关闭 spring。
+- 性能口径：1080p、100% 缩放、参考机配置写入测试报告；FPS 取交互期间 p95；CPU/内存统计 WebView2 **整棵进程树**，空闲指连接后静置 60 秒。目标为交互 p95 ≥60fps、空闲 CPU <1%、总内存 <150MB；不达标先降 DPR/阴影，不删功能。
 
 **交互与可访问性**
 
@@ -374,15 +431,17 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 路径：`%APPDATA%\nut108-driver\`；`--portable` 时使用程序目录。
 
 - `state.json` 保存窗口状态、当前 Profile、设备偏好，带 schema version。
-- Profile 与备份使用独立文件，原子写入。
+- Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持跨进程互斥量，避免 GUI/CLI 互相覆盖。
 - 不存密钥；损坏 JSON 不覆盖原文件，保留 `.broken` 供诊断。
-- 导入文件先校验格式、版本、矩阵、层数和设备身份。
+- 导入文件先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。
+- `--portable` 写入程序目录前必须验证目录可写；安装在 `Program Files` 等只读位置时明确报错，不静默回退。
 
 ### 9.2 备份
 
-- 键位备份包含 5×7×21 全部槽位、协议/固件版本、可用唯一 ID 和 SHA256。
+- 键位备份包含 5×7×21 全部槽位、协议/固件版本、固件类型、设备作用域和 SHA256。
 - 恢复写全部槽位，包括 0；旧脚本跳过 0 的问题必须修正。
-- 宏、灯效、RGB record 也应纳入整机 Profile 备份。
+- 宏、灯效、4 通道 RGB record、休眠和已确认的厂商设置都应纳入整机备份。
+- EEPROM 重置前必须列出“已备份 / 未建模 / 不可恢复”三类字段；未覆盖的字段不得宣称可完整恢复。
 - 刷机前备份为 v0.3 强制步骤。
 
 ### 9.3 破坏性操作
@@ -393,37 +452,78 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 10. 里程碑与验收
 
+### 10.0 里程碑门禁总表
+
+每个里程碑必须满足退出门禁才能进入下一阶段；门禁未过时不许用“先做后面的”绕过。表里明确允许并行的 M1b 与 M2/M3 除外。
+
+| 里程碑 | 退出门禁（缺一不可） | 实机依赖 | 不达标时 |
+|---|---|---|---|
+| M0 | 官方基线事实 + 固件侧原始帧/trace 格式 + 索引映射 + 工作区 CI + 锁文件 + 许可模板 | 否 | 补齐基线，不进 M1a |
+| M1a | fake transport 全过 + actor 单命令事务 + 进程租约测试通过 | 否 | 修 runtime，不进 M1b |
+| M1b | probe 正确 + 可恢复写入/读回 + 拔插恢复 + 至少一组官方 WebHID 同包抓包 | 是 | 可继续写 M2/M3 代码，但 M4 不得完成 |
+| M2 | 整层写入读回 diff=0（含零键码）+ 宏逐字节一致 | 否（fixture） | 修 codec，不进 M3 |
+| M3 | 通道 3 全 147 格读回一致 + 0/1/2 写入被硬拒绝 | 否（fixture） | 修分包，不进 M4 |
+| M4 | 官方四模块真机逐项通过 + M1b + 真机 M2/M3 核心回归 + 3D/2D 一致 | 是 | 不宣称完成；降级 2D 只解决渲染问题 |
+| M5 | 干净 Windows 11 双击可用 + 完整实机矩阵 + 许可/对应源码齐全 + 体积已记录 | 是 | 不发布 |
+| M6 / M7 | 音频 fixture 通过 + compact 30fps 连续 30 分钟稳定 | 是（音频设备） | 不进 v0.2 验收 |
+| M8 | 备份→DFU→刷写→重枚举→恢复→diff 全通过 | 是 | 不进 v0.3 验收 |
+
+**实机解耦有边界**：M2/M3 可以先用 fixture 并行开发，不被 M1b 阻塞；但 M4 的“官方功能对标完成”必须有真机证据，不能拿假设备验收。这样既不浪费等待硬件的时间，也不会把协议误解拖到 M5 才发现。
+
 ### M0 · 官方基线快照与工作区
 
 **交付**
 
-- 官方四模块功能清单、交互记录、配置/宏 JSON 样本、VIA 3D 技术记录。
-- Cargo 工作区、toolchain/格式/lint、Windows CI。
-- `hidapi` / Tauri / `flexaudio` 最小编译 spike。
-- React/Vite/Tauri shell 与 R3F 单键盘 spike，验证 WebGL、懒加载和按需渲染。
+- 官方四模块功能清单、交互记录、配置/宏 JSON schema、错误文案与页面哈希；不提交官方打包产物。
+- trace 格式与固件侧原始帧：完整 33 字节写帧、32 字节读帧、来源、固件版本、协议版本。官方 WebHID 抓包在 M1b 补齐。
+- 147 矩阵槽位 → 130 逻辑灯 → 109 键帽的映射 fixture 与不变量测试。
+- Cargo 工作区（根 `Cargo.toml` 手写 `[workspace]`）、toolchain/格式/lint、Windows CI。
+- Rust/前端锁文件、统一版本组合与最小构建。
+- `hidapi` / Tauri 最小编译 spike。
+- React/Vite/Tauri shell 与 R3F 单键盘 spike；可与 M1a 并行，不作为 M1a 门禁。
 - GPL-3.0、VIA 复用来源与第三方许可记录模板。
-- 修正 Python 原型导入或明确标注不可运行。
+- 修正 Python 原型说明，明确不能生成 audio golden。
 
 **验收**
 
-- 干净环境按文档构建，Rust 与前端 CI 全绿。
-- 无硬件时协议测试使用 fake transport；3D spike 使用固定布局数据。
-- R3F 场景可懒加载、按需渲染，WebGL 失败能退回 2D 骨架。
-- 官方功能矩阵每项标为“已实现/计划实现/不移植”，不留下模糊项。
+- 干净环境按文档构建，CI 在 Rust 1.90 与 stable 上全绿，前端 `--frozen-lockfile` 通过。
+- 固件侧 trace 能从仓库离线重放；fixture 期望值来自原始字节或固件源码，不由运行时编码器生成。
+- 布局映射数量、双向唯一性、侧灯锚点过滤与孤儿灯测试通过。
+- R3F spike 验证懒加载、按需渲染与 2D 回退；未完成不阻塞 M1a，但 M4 前必须完成。
+- 官方功能矩阵每项标为“官方已有/计划实现/不移植”，不留下模糊项。
 
-### M1 · VIA transport 与设备模型
+### M1a · VIA transport 与设备模型（fake）
 
 **交付**
 
-- VIA 握手、设备信息、命令队列、错误分类。
+- VIA 握手、设备信息、`DeviceCapabilities`、actor 线程、命令队列、错误分类。
 - `HidTransport` fake 与脚本化响应测试。
-- USB 有线实机 spike，确认 protocol 12、5 层、宏容量、RGB record 通道。
+- RuntimeClient（请求应答 + revision 事件）、跨进程设备租约与 ProfileStore 互斥骨架。
+- 写事务作为单条 actor 命令执行，所有出口保证离开 `Servicing`。
 
 **验收**
 
 - 32 字节收发、错命令、短帧、超时、unhandled/error 测试通过。
-- 实机 `probe` 返回正确 VID/PID、协议、层数、宏数量。
-- 拔插回 `Disconnected`，不崩溃。
+- 写事务中途失败、读回失败、落盘失败、断连都能回到确定状态，不残留 `Servicing`。
+- 两个进程竞争设备租约时只有一个成功，另一个返回 `DeviceBusy`。
+- 事件 revision 单调递增，前端重连可通过快照恢复。
+
+### M1b · 实机 smoke
+
+**交付**
+
+- USB 有线实机探测：VID/PID、protocol、层数、宏容量、RGB 通道、固件类型。
+- 一个可恢复项目的写入/读回/恢复（优先选择键位或休眠，并先备份）。
+- 官方 WebDriver 的完整请求/响应抓包，至少覆盖 probe、一次读取、一次写入。
+- 拔插与占用场景记录。
+
+**验收**
+
+- `probe` 返回与固定协议/固件一致。
+- 写入、读回、恢复 diff=0；失败能显示具体阶段。
+- 官方抓包与 hidapi 同包逐字节一致，差异有解释。
+- 拔插回 `Disconnected` 并自动重连，不崩溃、不重放破坏性写。
+- 结果按驱动 commit、固件 commit、连接方式记录。
 
 ### M2 · 改键与宏
 
@@ -432,21 +532,22 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - keymap buffer codec、慢速回退、键码解析器。
 - `KeyLayout` / `KeyVisual` DTO 与固定布局 fixture，供 3D 和 2D 共用。
 - macro count/size/read/write/reset codec。
-- CLI `keymap` / `macro` 子命令。
-- 官方样本 golden vectors。
+- CLI `keymap` / `macro` 子命令；CLI 与 GUI 共用 runtime 客户端。
+- 官方样本 golden vectors，区分原始 trace 与派生期望值。
 
 **验收**
 
 - 整层读取→修改→写回→diff = 0，包含零键码。
 - 宏写入后读回字节完全一致。
 - 键码别名、层键、宏键、自定义键码对拍通过。
+- 固件推导向量通过，且期望值不是用自身编码器生成；官方 WebHID 同包对拍在 M4 前补齐。
 
 ### M3 · 灯效、RGB record 与休眠
 
 **交付**
 
 - 标准灯效读写与保存。
-- 4 通道 HS 逐键模型、13 格连续分包、读回。
+- 4 通道 HS 读取模型；通道 3 写入、13 格连续分包、读回。
 - 休眠读写。
 - CLI `light` / `rgb` / `sleep`。
 
@@ -454,7 +555,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 效果、亮度、速度、颜色写后读回一致。
 - 通道 3 全 147 格写入/读回一致，边界与连续块测试通过。
-- 不写通道 0/1/2；磨损提示与保存确认生效。
+- 通道 0/1/2 读取与偏移 fixture 正确；任何写入 API 对 0/1/2 硬拒绝，错误不落到固件。
+- 磨损提示与保存确认生效。
 
 ### M4 · ProfileStore 与 Tauri 四模块
 
@@ -462,19 +564,21 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 改键、灯效、宏、配置/其他四个主页面。
 - VIA 风格 3D 键盘：层切换、悬停/选中、键码预览、HS 上色、spring 动效、2D 回退。
-- Profile 重命名/复制/删除/导入/导出/应用。
-- 设备信息、托盘、单实例、状态记忆。
+- Profile 重命名/复制/删除/导入/导出/应用/手动恢复备份。
+- 设备信息、托盘、单实例、状态记忆、跨进程占用提示。
 - 空状态、错误态、断连、确认框、危险操作文案。
+- 启动时先取 runtime 快照再订阅 revision 事件；Tauri 仅加载本地打包资源，配置 CSP 与最小命令权限。
 
 **验收**
 
-- 官方四模块功能清单逐项通过。
+- 官方四模块在真机上逐项通过。
+- M1b 已完成，真机回归 M2 整层改键与 M3 通道 3 RGB 写入/读回。
 - 3D 键盘可准确选中全部真实键位；层切换、键码预览、HS 上色与 2D 状态一致。
 - WebGL 失败或低性能时自动退回 2D，功能不丢失。
-- Profile 应用后全量读回；失败保留备份。
-- GUI 所有动作走 runtime，不绕过 actor；JS 不直接访问 HID。
-- 1080p 与 125% 缩放可用，键盘焦点与标签完整。
-- 记录 3D 首帧、交互帧率、内存与空闲 CPU；达到 7.7 的性能目标或记录降级方案。
+- Profile 应用后全量读回；失败停在该阶段并保留备份，手动恢复后可验证 diff=0。
+- GUI 所有动作走 runtime，不绕过 actor；JS 不直接访问 HID；CLI 与 GUI 不会同时持有设备。
+- 1080p 与 125% 缩放可用，键盘焦点、标签、reduced-motion 路径完整。
+- 记录 3D 首帧、交互 p95 帧率、整棵 WebView2 进程树内存与空闲 CPU；达到 7.7 口径或记录降级方案。
 
 ### M5 · v0.1 打包发布
 
@@ -482,15 +586,16 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 便携 exe、MSI、SHA256、发布说明。
 - WebView2 检测与安装提示。
-- GPL-3.0 文本、第三方许可清单、VIA 复用声明与对应源码获取方式。
+- GPL-3.0 文本、第三方许可清单、VIA 复用声明，以及与该 tag 对应的完整源码归档、锁文件和构建说明。
 
 **验收**
 
 - 干净 Windows 11 双击可用，无需开发工具链。
 - DOM 外壳可交互目标 <1.5s；3D 场景懒加载，不阻塞连接与配置。
 - 安装/升级/便携/卸载验证。
-- 记录 exe/MSI 体积，目标 exe ≤25MB；超限先分析资源与依赖，不删 GPL/许可文件。
-- 发布包不含源码、密钥、调试日志或未声明固件。
+- 记录 exe/MSI 体积、构成和测量环境，目标 exe ≤25MB；软目标未达时说明原因，不删 GPL/许可文件。
+- 便携二进制目录不捆绑源码；Release 页面必须提供对应 commit 的完整源码与构建说明。
+- 发布包不含密钥、调试日志或未声明固件。
 
 ### M6 · v0.2 音频引擎与推流
 
@@ -535,12 +640,16 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 ### 11.1 自动化
 
 - **VIA codec**：单键/缓冲 keymap、宏、custom channel、RGB record、休眠、错误码。
+- **trace 重放**：原始 HID 帧逐字节重放，验证请求长度、响应长度、字节序和错误分类。
 - **fake transport**：超时、短帧、错命令、过期响应、断连、占用。
+- **actor/事务**：中断、读回失败、落盘失败、断连、取消标志、`Servicing` 必退出、无并发 HID。
+- **进程租约**：两个进程竞争同一设备只允许一个成功；ProfileStore 并发写不丢数据。
 - **keycode parser**：官方别名、QMK 键、层键、宏键、自定义键。
-- **ProfileStore**：默认值、schema 迁移、损坏 JSON、数量上限、导入校验。
-- **前端逻辑**：Tauri command/event mock、Profile 应用顺序、差异摘要、危险操作状态。
-- **3D 布局**：真实键位数量、坐标/尺寸/旋转、伪键过滤、选中索引与 2D 一致。
-- **3D 回退**：WebGL 上下文丢失、资源加载失败、低性能自动切 2D。
+- **ProfileStore**：默认值、schema 迁移、损坏 JSON、数量上限、导入校验、原子替换。
+- **前端逻辑**：Tauri command/event mock、快照 + revision、Profile 应用顺序、差异摘要、危险操作状态。
+- **索引映射**：147/130/109/21 的数量、双向唯一性、伪键过滤、选中索引与 2D 一致。
+- **3D 布局**：真实键位数量、坐标/尺寸/旋转、选中索引与 2D 一致。
+- **3D 回退**：WebGL 上下文丢失、资源加载失败、低性能自动切 2D、reduced-motion。
 
 ### 11.2 实机矩阵
 
@@ -552,18 +661,19 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | 改键 | 5 层全量、零键码、自定义键、宏键 |
 | 宏 | 空、最大容量、超容量、延迟、导入导出 |
 | 灯效 | 每个官方效果、亮度/速度/颜色、保存后重启 |
-| RGB | 4 通道边界、通道 3 全量、连续 13 格分包、读回 |
+| RGB | 4 通道只读；通道 3 全量、连续 13 格分包、读回；0/1/2 写请求在 runtime 被拒 |
 | 休眠 | 读值、设置、保存、重启 |
-| 3D GUI | 全部键位拾取、层切换、HS 预览、2D 回退、首帧/帧率/内存/空闲 CPU |
-| 竞争 | VIA 打开时写入、关闭 VIA 后重试 |
+| 3D GUI | 全部键位拾取、层切换、HS 预览、2D 回退、首帧/p95 帧率/进程树内存/空闲 CPU |
+| 竞争 | VIA 打开时写入；GUI 与 CLI 同时启动；关闭占用者后重试 |
 | 稳定性 | 反复拔插 20 次；连续配置操作 30 分钟 |
 
 硬件不进 CI；实机结果记录驱动 commit、固件 commit、连接方式与差异。
 
 ## 12. CI 与发布
 
-- PR：Windows Rust `fmt` / `clippy -D warnings` / `test` / release build；前端 `lint` / `typecheck` / `test` / `vite build`。
-- tag：构建便携 exe + MSI，生成 SHA256，上传 Release。
+- PR：Windows Rust 1.90 与 stable 双工具链 `fmt` / `clippy -D warnings` / `test` / release build；前端 `lint` / `typecheck` / `test` / `vite build`。
+- 依赖锁校验：`cargo check --locked`、`pnpm install --frozen-lockfile`；依赖升级不得绕过锁文件。
+- tag：构建便携 exe + MSI，生成 SHA256，上传 Release，并附对应 commit 的源码归档。
 - v0.1 Release 必须包含：官方功能对标结果、支持固件、WebView2 要求、已知问题。
 - 随包附 GPL-3.0 文本与第三方许可清单；复用 VIA 代码/资产时保留其版权和许可声明，并提供对应源码获取方式。
 - 代码签名不是首版阻塞项；未签名时说明 SmartScreen 提示。
@@ -573,16 +683,20 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | 风险 | 影响 | 对策 |
 |---|---|---|
 | 官方前端行为未完整记录 | 移植遗漏 | M0 建功能矩阵，逐项验收 |
-| 宏编码只靠猜测 | 写坏宏缓冲 | 固定样本逐字节对拍，读回验证 |
+| 宏编码只靠猜测 | 写坏宏缓冲 | 原始 trace + 固件推导向量双来源对拍，读回验证 |
+| 实现与 fixture 同源，错得一致 | 测试全绿但实机失败 | 至少一组官方抓包或独立固件向量；M4 真机回归 |
 | 效果列表/键码表版本漂移 | UI 与固件不一致 | 固定 JSON commit，版本写入 Profile |
-| RGB record 写 EEPROM | 磨损 | 本地草稿，应用才写，确认+读回 |
-| Profile 应用中途失败 | 设备状态半新半旧 | 先备份，分阶段读回，保留当前 Profile 指针 |
-| EEPROM 重置 | 配置丢失 | 默认隐藏，强制备份与二次确认 |
-| VIA 抢 HID | 写失败/错包 | 不承诺独占；错误分类并提示关闭 VIA |
-| WebHID 与 hidapi 行为差异 | 官方能连、原生不能连 | M1 对同包逐字节对拍 |
+| Rust/前端依赖无锁漂移 | 构建或 3D 组合突然不可用 | MSRV 1.90 双工具链、Cargo.lock、pnpm-lock、兼容组合门禁 |
+| 147/130/109 索引混用 | 写错灯或 3D 错位 | 强类型索引 + 映射 fixture + 双向唯一性测试 |
+| `0x21` 固件语义冲突 | 未知写入或错误设置 | 按 `firmware_kind` 分流，v0.1 只读，未知不显示 |
+| RGB record 写 EEPROM | 磨损 | v0.1 只写通道 3，本地草稿，应用才写，确认+读回 |
+| Profile 应用中途失败 | 设备状态半新半旧 | 先备份，分阶段读回，保留当前 Profile 指针；手动恢复，不自动回滚 |
+| EEPROM 重置 | 配置丢失 | 默认隐藏，强制备份与二次确认，列出未建模字段 |
+| VIA 或另一进程抢 HID | 写失败/错包 | 单进程设备租约 + `DeviceBusy`；错误分类并提示关闭占用者 |
+| WebHID 与 hidapi 行为差异 | 官方能连、原生不能连 | M1b 对同包逐字节对拍 |
 | 3D 纹理/ draw call 过多 | 内存高、交互掉帧 | 纹理图集、几何分桶复用、按需渲染、DPR/阴影降级 |
 | 3D 拾取不准 | 改错键 | 射线拾取 + 2D 精确模式 + 选中状态一致测试 |
-| GPL 复用遗漏声明 | 分发不合规 | `THIRD_PARTY_NOTICES`、随包许可证、对应源码获取方式 |
+| GPL 复用遗漏声明 | 分发不合规 | `THIRD_PARTY_NOTICES`、随包许可证、与该 tag 对应的完整源码归档与构建说明 |
 | 音频范围膨胀 | 基础驱动延期 | v0.2 单独门禁，不进入 v0.1 验收 |
 | DFU 失败 | 键盘暂不可用 | v0.3 独立里程碑、独立实机验收 |
 
@@ -590,19 +704,36 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **立即执行顺序**
 
-1. 完成 M0 官方基线快照与工作区。
-2. M1 先打通 VIA transport 和设备信息。
-3. M2 改键/宏 → M3 灯效/RGB/休眠 → M4 Profile 与四模块 GUI。
-4. v0.1 发布后，再开始音频 fixture 与回环 spike。
+1. 完成 M0 官方基线快照、原始 trace、索引映射与工作区。
+2. M1a 打通 fake transport、actor 与进程租约；M1b 尽快做实机 smoke。
+3. M2 改键/宏 → M3 灯效/RGB/休眠 → M4 Profile 与四模块 GUI（M4 前 M1b 必须完成）。
+4. v0.1 发布后，再开始音频 fixture 与 M6 回环 spike。
 5. DFU 必须等键位/宏/Profile 备份稳定后再做。
+
+### 14.1 下一步清单（M0 第 1 天）
+
+按顺序做完再回来更新 §0 状态看板：
+
+1. 建 `docs/baseline/`：保存官方页面 build ID、页面哈希、四模块控件清单、自行整理的配置/宏 schema、错误文案。**基线必须离线可读**，但不提交官方打包产物。记录来源和抓取日期。
+2. 手写根 `Cargo.toml` 的 `[workspace]`，再分别 `cargo new --lib crates/nut108-core` 等；`cargo add` 后提交 `Cargo.lock`，先用 Rust 1.90 与 stable 跑通 `fmt` / `clippy -D warnings` / `test` 空测试。`cargo new --workspace` 不是合法参数。
+3. `pnpm create vite web --template react-ts` 后立刻按 §5.2 固定 React 18.3 / R3F 8 / Drei 9 / Three 0.169；若模板默认 React 19，先降级再加 R3F 8，避免装出混合组合。提交 `pnpm-lock.yaml`、`.nvmrc` 与 `packageManager`；再接 Mantine 与最小 3D 键盘。3D spike 可与 M1a 并行。
+4. 建 `fixtures/traces/`：先保存固件固定 commit 推导的完整 33 字节写帧、32 字节读帧、来源、固件类型/版本和协议版本；官方 WebHID 抓包在 M1b 同格式补齐。再由 trace 生成 `fixtures/via/` 派生样本，**不能只保存自己脚本的输出**。
+5. 建 `fixtures/layout/`：固定 147 矩阵槽位、130 逻辑灯、109 键帽、21 锚点的映射与数量/唯一性测试，特别验证 99 个镜像侧灯、孤儿灯和未映射槽位，具体数量以映射表为准、不先假定。
+6. 建 `THIRD_PARTY_NOTICES`，先记录 VIA App GPL-3.0 复用边界；不复用来源不明的品牌素材，也不把官方 Web Driver 资源当 GPL 资产。
+7. 固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本，与固件 commit 一并写入 `docs/baseline/sources.md`。
+
+> 已于 2026-11-28 完成：`prototypes/python/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。
+
+每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 
 **v0.1 完成定义**
 
-- 官方改键、灯效、宏、配置/其他四模块逐项通过。
+- 官方改键、灯效、宏、配置/其他四模块在真机逐项通过。
 - 3D 键盘覆盖全部真实键位，层切换、选中、键码与 HS 预览和 2D 状态一致；WebGL 失败可回退。
 - 5 层键位与宏写后读回一致。
-- 4 通道 RGB record 模型与通道 3 全量写回通过。
-- Profile 导入/导出/应用与失败回滚通过。
+- 4 通道 RGB 读取正确，通道 3 全量写回通过，0/1/2 写入被拒绝。
+- Profile 导入/导出/应用通过；失败保留现场与备份，手动恢复后可验证 diff=0。
+- GUI 与 CLI 不会同时持有设备；进程租约与 `DeviceBusy` 行为已验证。
 - 干净 Windows 11 可安装并双击运行。
-- GPL-3.0、第三方许可与 VIA 复用声明齐全，提供对应源码获取方式。
+- GPL-3.0、第三方许可与 VIA 复用声明齐全，Release 提供对应 commit 的完整源码与构建说明。
 - 所有破坏性操作有备份、确认和读回；未确认协议不显示为可用。
