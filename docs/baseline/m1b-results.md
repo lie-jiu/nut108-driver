@@ -63,19 +63,49 @@ nut108 keymap diff keymap-before.json
 
 结论：`0x13` 分块写（28 字节 × 11 包）+ 读回 dif=0，写路径成立，且键位无变化。
 
-## 5. 尚未完成
+## 5. 官方 WebHID 同包对拍
+
+用 `tools/webhid-cdp-capture.mjs` 在真实 Chrome 里通过 CDP 调 WebHID 抓包
+（`requestDevice` 一次授权后，后续 `getDevices()` 直接复用）。产物：
+
+- 官方侧：`fixtures/traces/webhid-m1b.jsonl`（17 tx + 17 rx）
+- hidapi 侧：`fixtures/traces/hidapi-m1b.jsonl`（`NUT108_TRACE` 旁路记录）
+
+比对方式：把「tx + 紧随的 rx」配成一个事务，按命令号（`0x12` 再带偏移）对齐；
+两侧握手次数不同不影响判定。
+
+```bash
+python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
+  fixtures/traces/hidapi-m1b.jsonl --ignore-cmd 0x21
+# 结论：16 个事务逐字节一致
+```
+
+覆盖的事务：`0x01`、`0x11`、`0x0C`、`0x0D`、`0x28`，以及第 0 层的 11 个
+`0x12`（offset 0/28/…/280）。tx 33 字节与 rx 32 字节**全部相同**，
+包括各命令的响应字节（协议 12、5 层、16 条宏、1380 字节、固件类型 2）。
+
+### 5.1 `0x21` 的实证
+
+官方抓包里 `0x21` 的事务是 `tx: 00 21 00…` → `rx: 21 00 00 00…`。
+也就是说**在这台已刷 SignalRGB 固件的键盘上，官方“厂商开关”读到的其实是
+`GET_QMK_VERSION`**（返回全零），而不是厂商配置。这印证了 v0.1 的决策：
+`0x21` 只做只读识别，不提供写开关——写下去会打到另一个语义上。
+
+## 6. 尚未完成
 
 | 项 | 状态 |
 |---|---|
-| 官方 WebHID 同包抓包 | ⏳ 待用 `tools/webhid-capture.html` 采集，落 `fixtures/traces/webhid-m1b.jsonl` |
 | 拔插恢复 | ⏳ 待测 |
 | 双进程租约（真机） | ⏳ 待测（单元测试已覆盖） |
 | 官方页面同时打开的占用冲突 | ⏳ 待测 |
 | 休眠读写 | ⏳ 未测（避免改动设备状态，M3 前做） |
 
-## 6. 附注
+## 7. 附注
 
 - 宏容量 1380 字节说明当前固件的 `DYNAMIC_KEYMAP_MACRO_BUFFER_SIZE` 大于 QMK 默认 510；
   M2 写宏时必须先读 `0x0D` 取实际容量，不能硬编码。
 - `probe` 的 `RGB 通道 读 4 / 写 1` 是驱动自己的能力声明，不是设备读数；
   设备侧通道仍在 M3 用 `0x08 [0,3,0,row,col]` 验证。
+- 抓包时踩到一个坑：同一 VID:PID 下有键盘（usage `0x06`）、raw HID（`0xFF60`）等多个接口，
+  WebHID 按 VID/PID 过滤会先拿到键盘接口，`sendReport` 直接抛
+  `NotAllowedError`。必须按 `collections[].usagePage === 0xFF60` 选设备。

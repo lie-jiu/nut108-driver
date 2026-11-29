@@ -1,0 +1,152 @@
+{"type":"meta","schema_version":1,"source":"hidapi-capture","device":{"vendor_id":13357,"product_id":58708,"usage_page":65376,"usage":97,"interface":1,"report_size":32,"no_report_id":true},"notes":"NUT108_TRACE 旁路记录，tx 为 33 字节整帧"}
+{"type":"frame","dir":"tx","cmd":1,"hex":"00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":1,"hex":"01 00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":17,"hex":"00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":17,"hex":"11 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":12,"hex":"00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":12,"hex":"0c 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":13,"hex":"00 0d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":13,"hex":"0d 05 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":40,"hex":"00 28 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":40,"hex":"28 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":1,"hex":"00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":1,"hex":"01 00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":17,"hex":"00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":17,"hex":"11 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":12,"hex":"00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":12,"hex":"0c 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":13,"hex":"00 0d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":13,"hex":"0d 05 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":40,"hex":"00 28 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":40,"hex":"28 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"meta","schema_version":1,"source":"hidapi-capture","device":{"vendor_id":13357,"product_id":58708,"usage_page":65376,"usage":97,"interface":1,"report_size":32,"no_report_id":true},"notes":"NUT108_TRACE 旁路记录，tx 为 33 字节整帧"}
+{"type":"frame","dir":"tx","cmd":1,"hex":"00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":1,"hex":"01 00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":17,"hex":"00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":17,"hex":"11 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":12,"hex":"00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":12,"hex":"0c 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":13,"hex":"00 0d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":13,"hex":"0d 05 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":40,"hex":"00 28 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":40,"hex":"28 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":1,"hex":"00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":1,"hex":"01 00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":17,"hex":"00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":17,"hex":"11 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":12,"hex":"00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":12,"hex":"0c 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":13,"hex":"00 0d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":13,"hex":"0d 05 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":40,"hex":"00 28 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":40,"hex":"28 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 00 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 00 1c 00 29 00 3a 00 3b 00 3c 00 3d 00 3e 00 3f 00 40 00 41 00 42 00 43 00 44 00 45 7e 0f","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 1c 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 1c 1c 00 46 00 47 00 48 00 a9 00 aa 00 00 00 00 00 35 00 1e 00 1f 00 20 00 21 00 22 00 23","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 38 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 38 1c 00 24 00 25 00 26 00 27 00 2d 00 2e 00 2a 00 49 00 4a 00 4b 00 53 00 54 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 54 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 54 1c 00 2b 00 14 00 1a 00 08 00 15 00 17 00 1c 00 18 00 0c 00 12 00 13 00 2f 00 30 00 31","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 70 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 70 1c 00 4c 00 4d 00 4e 00 5f 00 60 00 00 00 00 00 39 00 04 00 16 00 07 00 09 00 0a 00 0b","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 8c 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 8c 1c 00 0d 00 0e 00 0f 00 33 00 34 00 31 00 28 00 a8 00 b2 00 61 00 5c 00 5d 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 a8 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 a8 1c 00 e1 00 1d 00 1b 00 06 00 19 00 05 00 11 00 10 00 36 00 37 00 38 00 e5 00 57 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 c4 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 c4 1c 00 55 00 52 00 5e 00 59 00 5a 00 00 00 00 00 e0 00 e3 00 e2 00 00 00 00 00 2c 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 e0 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 e0 1c 00 5b 00 58 00 e6 52 21 00 65 00 56 00 e4 00 50 00 51 00 4f 00 62 00 63 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 00 fc 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 00 fc 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 18 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 18 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 26 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 26 1c 7c 03 00 b3 00 b5 00 b1 00 01 00 af 00 ad 00 ac 00 ae 00 ab 00 01 00 01 00 01 7e 0f","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 42 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 42 1c 00 01 00 01 00 01 00 01 00 01 00 00 00 00 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 5e 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 5e 1c 00 01 00 01 00 01 00 01 00 01 00 01 7e 0a 7e 0e 00 01 7e 0b 7e 12 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 7a 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 7a 1c 00 01 7e 00 7e 01 7e 02 7e 03 7e 04 00 01 00 01 00 01 00 01 00 01 7e 10 7e 11 78 21","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 96 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 96 1c 7e 0d 00 01 7e 0c 00 01 00 01 00 00 00 00 00 01 00 01 00 01 7e 07 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 b2 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 b2 1c 00 01 00 01 00 01 00 01 00 01 78 21 78 23 00 01 00 01 00 01 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 ce 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 ce 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 7e 09 00 01 00 01 00 01 52 24 00 01 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 01 ea 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 01 ea 1c 00 01 78 27 00 01 00 01 00 01 00 00 00 00 7e 06 70 0b 7e 13 00 00 00 00 7e 05 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 06 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 06 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 78 2a 78 28 78 29 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 22 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 22 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 3e 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 3e 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 4c 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 4c 1c 00 29 00 3a 00 3b 00 3c 00 3d 00 3e 00 3f 00 40 00 41 00 42 00 43 00 44 00 45 7e 0f","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 68 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 68 1c 00 46 00 47 00 48 00 a9 00 aa 00 00 00 00 00 35 00 1e 00 1f 00 20 00 21 00 22 00 23","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 84 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 84 1c 00 24 00 25 00 26 00 27 00 2d 00 2e 00 2a 00 49 00 4a 00 4b 00 53 00 54 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 a0 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 a0 1c 00 2b 00 14 00 1a 00 08 00 15 00 17 00 1c 00 18 00 0c 00 12 00 13 00 2f 00 30 00 31","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 bc 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 bc 1c 00 4c 00 4d 00 4e 00 5f 00 60 00 00 00 00 00 39 00 04 00 16 00 07 00 09 00 0a 00 0b","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 d8 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 d8 1c 00 0d 00 0e 00 0f 00 33 00 34 00 31 00 28 00 a8 00 b2 00 61 00 5c 00 5d 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 02 f4 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 02 f4 1c 00 e1 00 1d 00 1b 00 06 00 19 00 05 00 11 00 10 00 36 00 37 00 38 00 e5 00 57 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 10 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 10 1c 00 55 00 52 00 5e 00 59 00 5a 00 00 00 00 00 e0 00 e2 00 e3 00 00 00 00 00 2c 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 2c 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 2c 1c 00 5b 00 58 00 e7 52 23 00 65 00 56 00 e4 00 50 00 51 00 4f 00 62 00 63 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 48 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 48 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 64 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 64 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 72 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 72 1c 7c 03 00 be 00 bd 00 01 00 01 00 01 00 01 00 ac 00 ae 00 ab 00 a8 00 aa 00 a9 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 8e 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 8e 1c 00 01 00 01 00 01 00 01 00 01 00 00 00 00 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 aa 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 aa 1c 00 01 00 01 00 01 00 01 00 01 00 01 7e 0a 7e 0e 00 01 7e 0b 7e 12 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 c6 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 c6 1c 00 01 7e 00 7e 01 7e 02 7e 03 7e 04 00 01 00 01 00 01 00 01 00 01 7e 10 7e 11 78 21","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 e2 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 e2 1c 7e 0d 00 01 7e 0c 00 01 00 01 00 00 00 00 00 01 00 01 00 01 7e 07 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 03 fe 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 03 fe 1c 00 01 00 01 00 01 00 01 00 01 78 21 78 23 00 01 00 01 00 01 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 1a 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 1a 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 7e 09 00 01 00 01 00 01 52 24 00 01 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 36 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 36 1c 00 01 78 27 00 01 00 01 00 01 00 00 00 00 7e 06 00 01 7e 13 00 00 00 00 7e 05 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 52 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 52 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 78 2a 78 28 78 29 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 6e 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 6e 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 8a 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 8a 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 98 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 98 1c 7c 00 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 b4 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 b4 1c 00 01 00 01 00 01 00 01 00 01 00 00 00 00 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 d0 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 d0 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 04 ec 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 04 ec 1c 00 01 00 01 7e 14 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 08 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 08 1c 00 01 00 01 00 01 00 01 00 01 00 00 00 00 00 01 00 01 00 01 00 01 00 01 00 01 00 01","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 24 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 24 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 40 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 40 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 5c 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 5c 1c 00 01 00 01 00 01 00 01 00 01 00 00 00 00 00 01 00 01 00 01 00 00 00 00 00 01 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 78 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 78 1c 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 01 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 94 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 94 1c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}
+{"type":"frame","dir":"tx","cmd":18,"hex":"00 12 05 b0 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi write","source":"hidapi-capture"}
+{"type":"frame","dir":"rx","cmd":18,"hex":"12 05 b0 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00","note":"hidapi read","source":"hidapi-capture"}

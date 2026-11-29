@@ -87,7 +87,8 @@ jobs:
 
       - name: 派生脚本可解析
         run: |
-          python -m py_compile scripts/gen_layout_fixture.py scripts/gen_traces.py
+          python -m py_compile scripts/gen_layout_fixture.py scripts/gen_traces.py \
+            scripts/gen_keycode_table.py scripts/compare_traces.py
 
       - name: fixture 必须是合法 JSON
         run: |

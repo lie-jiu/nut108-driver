@@ -10,6 +10,7 @@ pub mod fake;
 pub mod hid;
 pub mod lease;
 pub mod session;
+pub mod trace;
 
 use nut108_core::types::DeviceInfo;
 

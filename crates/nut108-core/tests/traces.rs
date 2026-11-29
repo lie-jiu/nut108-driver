@@ -10,6 +10,8 @@ use nut108_core::protocol::{
 
 const SRGB_PROBE: &str = include_str!("../../../fixtures/traces/signalrgb-probe.jsonl");
 const VIA_BASELINE: &str = include_str!("../../../fixtures/traces/via-baseline.jsonl");
+const WEBHID_M1B: &str = include_str!("../../../fixtures/traces/webhid-m1b.jsonl");
+const HIDAPI_M1B: &str = include_str!("../../../fixtures/traces/hidapi-m1b.jsonl");
 
 fn parse_hex(text: &str) -> Vec<u8> {
     text.split_whitespace()
@@ -127,5 +129,58 @@ fn command_numbers_cover_the_srgb_handshake() {
         .collect();
     for expected in [0x21u8, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29] {
         assert!(cmds.contains(&expected), "缺少命令 {expected:#04x}");
+    }
+}
+
+/// 真机抓包（官方 WebHID / hidapi）的结构校验：tx 33 字节、rx 32 字节、命令号自洽。
+fn check_capture(text: &'static str, expected_source: &str) -> usize {
+    let (meta, frames) = frames(text);
+    assert_eq!(meta["source"], expected_source);
+    for frame in &frames {
+        let bytes = parse_hex(frame["hex"].as_str().expect("hex"));
+        let cmd = frame["cmd"].as_u64().expect("cmd") as u8;
+        match frame["dir"].as_str() {
+            Some("tx") => {
+                assert_eq!(bytes.len(), WRITE_SIZE, "tx 长度");
+                assert_eq!(bytes[0], 0x00, "tx 首字节应为 report id 0");
+                assert_eq!(bytes[1], cmd, "tx 命令号在第二字节");
+            }
+            Some("rx") => {
+                assert_eq!(bytes.len(), REPORT_SIZE, "rx 长度");
+                assert_eq!(bytes[0], cmd, "rx 首字节应为命令号");
+            }
+            other => panic!("未知方向 {other:?}"),
+        }
+    }
+    frames.len()
+}
+
+#[test]
+fn webhid_capture_is_structurally_valid() {
+    assert_eq!(check_capture(WEBHID_M1B, "official-webhid-capture"), 34);
+}
+
+#[test]
+fn hidapi_capture_is_structurally_valid() {
+    assert_eq!(check_capture(HIDAPI_M1B, "hidapi-capture"), 150);
+}
+
+#[test]
+fn captures_cover_the_same_probe_commands() {
+    let (_, official) = frames(WEBHID_M1B);
+    let (_, native) = frames(HIDAPI_M1B);
+    for cmd in [0x01u8, 0x11, 0x0C, 0x0D, 0x28] {
+        assert!(
+            official
+                .iter()
+                .any(|f| f["cmd"].as_u64() == Some(u64::from(cmd))),
+            "官方抓包缺命令 {cmd:#04x}"
+        );
+        assert!(
+            native
+                .iter()
+                .any(|f| f["cmd"].as_u64() == Some(u64::from(cmd))),
+            "hidapi 抓包缺命令 {cmd:#04x}"
+        );
     }
 }

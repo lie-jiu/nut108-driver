@@ -9,8 +9,8 @@ M0 用固件与官方前端推导的帧填满格式；M1b 用同一格式补齐�
 fixtures/traces/
   signalrgb-probe.jsonl      # 固件侧推导：0x21–0x29 握手与推流
   via-baseline.jsonl         # VIA 命令骨架；期望值待 M1b 实测填充
-  webhid-m1b.jsonl           # M1b：官方 WebDriver 真机抓包
-  hidapi-m1b.jsonl           # M1b：本项目 hidapi 抓包，用于与上者逐字节对拍
+  webhid-m1b.jsonl           # M1b：官方 WebHID 真机抓包（已采，17 tx + 17 rx）
+  hidapi-m1b.jsonl           # M1b：本项目 hidapi 抓包（NUT108_TRACE 产出），用于对拍
 ```
 
 一行一个 JSON 对象，UTF-8，LF 结尾。文件第一行是 `meta`，其余是 `frame`。
@@ -76,6 +76,16 @@ fixtures/traces/
 2. 一次事务的多帧按 `seq` 递增，跨文件不复用 seq。
 3. 校验失败（短帧、错命令、`0xFE`/`0xFF`）也照原样记录，并在 `note` 里标 `error-case`。
 4. 派生文件**不得**由被测代码生成；生成脚本只能读固件源码或官方前端，且必须提交到 `scripts/`。
+
+## 3.1 对拍
+
+```bash
+python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
+  fixtures/traces/hidapi-m1b.jsonl --ignore-cmd 0x21
+```
+
+按「tx + rx」事务对齐（`0x12`/`0x13` 再按偏移），只比对同一事务的字节；
+结果与解读见 `m1b-results.md` §5。
 
 ## 4. 重放
 

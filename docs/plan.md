@@ -14,7 +14,7 @@
 |---|---|---|
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
 | M1a VIA transport（fake） | ☑ 完成 | 63 个测试；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
-| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；待官方 WebHID 抓包、拔插与双进程实测 |
+| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；仅剩拔插、双进程租约与休眠 |
 | M2 改键与宏 | 🟡 进行中 | keymap codec + 键码解析（含 QK_LIGHTING/QUANTUM 扩展表）+ CLI dump/apply/diff 完成；宏 codec 未开始 |
 | M3 灯效/RGB/休眠 | ☐ 未开始 | v0.1 四通道只读，只写通道 3 |
 | M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
@@ -802,7 +802,10 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 | 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`scripts/gen_keycode_table.py` |
 | 备份格式 | `nut108.keymap/1`：`{schema, device, layers: [[键码名 ×147] ×N]}` | `nut108-cli` |
 
-未完成项见 `docs/baseline/m1b-results.md` §5（官方 WebHID 抓包、拔插、双进程租约、休眠）。
+官方 WebHID 对拍已完成：`fixtures/traces/webhid-m1b.jsonl` 与 `hidapi-m1b.jsonl` 的 16 个事务
+（0x01/0x11/0x0C/0x0D/0x28 + 第 0 层 11 个 0x12）逐字节一致；`0x21` 在 SignalRGB 固件上返回
+`[0x21,0,0,0]`（即 GET_QMK_VERSION），实证了厂商开关与 SignalRGB 命令撞号。
+剩余项见 `docs/baseline/m1b-results.md` §6（拔插、双进程租约、休眠）。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 

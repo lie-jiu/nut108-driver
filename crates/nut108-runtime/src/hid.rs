@@ -56,6 +56,7 @@ impl HidTransport for HidApiTransport {
     }
 
     fn write(&mut self, frame: &[u8; WRITE_SIZE]) -> Result<()> {
+        crate::trace::record("tx", frame, "hidapi write");
         // 传整帧（含首字节 0x00 作 report id），见文件头注释
         let written = self
             .device
@@ -83,6 +84,7 @@ impl HidTransport for HidApiTransport {
         } else {
             &self.read_buffer[..read.min(REPORT_SIZE)]
         };
+        crate::trace::record("rx", payload, "hidapi read");
         Ok(payload.to_vec())
     }
 }
