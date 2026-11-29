@@ -2,7 +2,7 @@
 
 > 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**M0 / M1a / M2 / M3 / M1b 全部完成**，M4 未开始；120 个测试通过，代码已提交并推送（HEAD `1c0756a`），工作区干净。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M2 / M3 / M1b 全部完成**，M4 未开始；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >

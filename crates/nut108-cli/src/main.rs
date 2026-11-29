@@ -291,7 +291,36 @@ fn main() -> ExitCode {
     }
 }
 
+/// 真正会写设备的命令先提示关闭官方网页驱动（dry-run 与读命令除外）。
+/// WebHID 句柄不参与本项目的文件租约，代码层无法自动检测占用。
+fn warns_webhid_conflict(command: &Command) -> bool {
+    match command {
+        Command::Keymap {
+            action: KeymapAction::Apply { dry_run, .. },
+        } => !dry_run,
+        Command::Macro {
+            action: MacroCommand::Apply { dry_run, .. },
+        } => !dry_run,
+        Command::Macro {
+            action: MacroCommand::Reset { yes },
+        } => *yes,
+        Command::Light {
+            action: LightAction::Set { .. },
+        }
+        | Command::Sleep {
+            action: SleepAction::Set { .. },
+        }
+        | Command::Rgb {
+            action: RgbAction::Fill { .. } | RgbAction::Set { .. },
+        } => true,
+        _ => false,
+    }
+}
+
 fn run(command: Command) -> Result<()> {
+    if warns_webhid_conflict(&command) {
+        eprintln!("提示：官方网页驱动若同时打开，可能读写同一台设备；写入前请先关闭官方页面。");
+    }
     match command {
         Command::Probe { json } => probe(json),
         Command::Keymap { action } => keymap(action),
@@ -1008,6 +1037,163 @@ fn rgb(action: RgbAction) -> Result<()> {
                 readback.s
             );
             Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keymap_apply(dry_run: bool) -> Command {
+        Command::Keymap {
+            action: KeymapAction::Apply {
+                path: PathBuf::from("keymap.json"),
+                layer: None,
+                dry_run,
+                force: false,
+            },
+        }
+    }
+
+    fn macro_apply(dry_run: bool) -> Command {
+        Command::Macro {
+            action: MacroCommand::Apply {
+                path: PathBuf::from("macros.json"),
+                dry_run,
+                force: false,
+            },
+        }
+    }
+
+    #[test]
+    fn webhid_warning_only_for_real_writes() {
+        let light_set = Command::Light {
+            action: LightAction::Set {
+                effect: None,
+                brightness: None,
+                speed: None,
+                hue: None,
+                sat: None,
+                save: false,
+            },
+        };
+        let sleep_set = Command::Sleep {
+            action: SleepAction::Set {
+                minutes: 7,
+                save: false,
+            },
+        };
+        let rgb_set = Command::Rgb {
+            action: RgbAction::Set {
+                record: 3,
+                row: 0,
+                col: 0,
+                hue: 0,
+                sat: 0,
+                save: false,
+            },
+        };
+
+        let cases = [
+            (Command::Probe { json: false }, false),
+            (
+                Command::Raw {
+                    payload: "08 00 01".into(),
+                },
+                false,
+            ),
+            (
+                Command::Watch {
+                    interval_ms: 500,
+                    heartbeat_ms: 2000,
+                },
+                false,
+            ),
+            (
+                Command::Profile {
+                    action: ProfileAction::List,
+                },
+                false,
+            ),
+            (
+                Command::Keymap {
+                    action: KeymapAction::Dump { out: None },
+                },
+                false,
+            ),
+            (
+                Command::Keymap {
+                    action: KeymapAction::Diff {
+                        path: PathBuf::from("keymap.json"),
+                    },
+                },
+                false,
+            ),
+            (keymap_apply(true), false),
+            (keymap_apply(false), true),
+            (
+                Command::Macro {
+                    action: MacroCommand::Dump {
+                        out: None,
+                        raw: false,
+                    },
+                },
+                false,
+            ),
+            (macro_apply(true), false),
+            (macro_apply(false), true),
+            (
+                Command::Macro {
+                    action: MacroCommand::Reset { yes: false },
+                },
+                false,
+            ),
+            (
+                Command::Macro {
+                    action: MacroCommand::Reset { yes: true },
+                },
+                true,
+            ),
+            (
+                Command::Light {
+                    action: LightAction::Status,
+                },
+                false,
+            ),
+            (light_set, true),
+            (
+                Command::Sleep {
+                    action: SleepAction::Get,
+                },
+                false,
+            ),
+            (sleep_set, true),
+            (
+                Command::Rgb {
+                    action: RgbAction::Dump {
+                        record: 0,
+                        out: None,
+                        non_black: false,
+                    },
+                },
+                false,
+            ),
+            (rgb_set, true),
+            (
+                Command::Rgb {
+                    action: RgbAction::Fill {
+                        hue: 0,
+                        sat: 0,
+                        save: true,
+                    },
+                },
+                true,
+            ),
+        ];
+
+        for (command, expected) in cases {
+            assert_eq!(warns_webhid_conflict(&command), expected, "{command:?}");
         }
     }
 }

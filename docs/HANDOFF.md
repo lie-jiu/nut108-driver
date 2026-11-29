@@ -5,8 +5,8 @@
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 全部完成**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-`main` 与 `origin/main` 已同步于 HEAD `1c0756a`（2026-11-29 19:23 推送）；本次改动（runtime 自动重连 + CLI `watch` + 文档）已提交上线，工作区干净。
-**120 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
+runtime 自动重连 + CLI `watch` 已提交；提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
+测试全绿，MSVC 与 GNU、stable 与 1.92 四组组合、clippy 均通过。
 
 ## 2. 提交链（最新在前）
 
@@ -32,7 +32,7 @@
 | `0x21` | SignalRGB 固件上返回 `[21,00,00,00]`（GET_QMK_VERSION）；官方"厂商开关"撞号，v0.1 只读 |
 | 键位 | 5 层 × 147 读通；`--force` 重写第 0 层读回 diff=0 |
 | 抓包 | 官方 WebHID 与 hidapi 的 16 个事务逐字节一致 |
-| 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；页面开启时写入冲突风险保留；**actor 内自动重连未实现**，见 `baseline/m1b-results.md` §8 |
+| 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；页面开启时写入冲突风险保留；**actor 内自动重连已实现并真机通过**（rev=2→3→4），见 `baseline/m1b-results.md` §8.2 |
 | 宏 | 控制码必须带 `0x01` 前缀（`01 01` tap / `01 04` delay）；播放验证通过，中文 IME 会吞 Enter |
 | 灯效 | 通道 3：效果 45 / 亮度 127 / 速度 175 / H4 S0；固件量化，读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
@@ -52,6 +52,8 @@ nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
 nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/重连事件
 ```
 
+所有真正写设备的子命令执行前向 stderr 输出一次官方页面占用提示（`--dry-run` 不提示）；CLI 无法检测 WebHID 句柄，仍需人工确认。
+
 备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）。
 
 ## 5. 门禁命令
@@ -70,7 +72,7 @@ cd web && pnpm typecheck && pnpm build
 ## 6. 剩余项与下一步
 
 **M1b 已全部完成**（2026-11-29 19:17 真机拔插通过：`Disconnected rev=2` → `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件），见 `baseline/m1b-results.md` §8.2。自动重连由 `ReconnectPolicy` + `TransportProvider` + 只读心跳实现，6 个 fake 用例兜底。
-保留风险：官方页面开着时**未做写入验证**，CLI 文件租约不覆盖 WebHID 句柄，GUI 需在写入前提示关闭官方页面。
+保留风险：官方页面开着时**未做写入验证**，CLI 文件租约不覆盖 WebHID 句柄。CLI 已在真正写入前输出提示；GUI 仍需在写入前提示关闭官方页面（M4）。
 
 **下一步**：① 真机 M2/M3 核心回归（整层改键 + 通道 3 RGB 写入/读回）；② ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）与 CLI `profile` 子命令、`--portable`；③ 然后 Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D，把 `web/` 的 3D spike 接上 actor。
 
