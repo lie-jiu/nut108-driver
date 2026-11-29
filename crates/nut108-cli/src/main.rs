@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
+use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
 use nut108_runtime::connect::connect;
 
 const SCHEMA: &str = "nut108.keymap/1";
+const MACRO_SCHEMA: &str = "nut108.macros/1";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -49,10 +51,10 @@ enum Command {
         #[command(subcommand)]
         action: KeymapAction,
     },
-    /// 宏（M2 后续）
+    /// 宏缓冲读取、写入与清空
     Macro {
         #[command(subcommand)]
-        action: MacroAction,
+        action: MacroCommand,
     },
     /// 灯效与逐键 RGB（M3）
     Light,
@@ -95,13 +97,32 @@ enum KeymapAction {
 }
 
 #[derive(Debug, Subcommand)]
-enum MacroAction {
-    /// 导出宏缓冲（M2）
-    Dump,
-    /// 写入宏缓冲（M2）
+enum MacroCommand {
+    /// 读宏缓冲并打印/保存
+    Dump {
+        /// 输出文件；省略则打印
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// 同时打印原始十六进制
+        #[arg(long)]
+        raw: bool,
+    },
+    /// 把备份写回键盘
     Apply {
         /// 宏 JSON
-        path: String,
+        path: PathBuf,
+        /// 只显示差异
+        #[arg(long)]
+        dry_run: bool,
+        /// 内容一致也写一遍（验证写路径）
+        #[arg(long)]
+        force: bool,
+    },
+    /// 清空全部宏（不可撤销）
+    Reset {
+        /// 确认执行
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -156,9 +177,10 @@ fn run(command: Command) -> Result<()> {
     match command {
         Command::Probe { json } => probe(json),
         Command::Keymap { action } => keymap(action),
-        Command::Macro { .. } | Command::Light | Command::Sleep | Command::Profile { .. } => Err(
-            Error::Protocol("该子命令尚未实现（M2/M3/M4 里程碑）".into()),
-        ),
+        Command::Macro { action } => macros(action),
+        Command::Light | Command::Sleep | Command::Profile { .. } => {
+            Err(Error::Protocol("该子命令尚未实现（M3/M4 里程碑）".into()))
+        }
     }
 }
 
@@ -394,5 +416,228 @@ fn diff(path: &Path) -> Result<()> {
         Ok(())
     } else {
         Err(Error::Profile(format!("{mismatched} 层与备份不一致")))
+    }
+}
+
+/// 宏备份文件。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MacroFile {
+    schema: String,
+    device: MacroDevice,
+    macros: Vec<MacroEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MacroDevice {
+    vendor_id: u16,
+    product_id: u16,
+    macro_count: u8,
+    macro_capacity: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MacroEntry {
+    name: String,
+    actions: Vec<MacroEntryAction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum MacroEntryAction {
+    Tap { keycode: String },
+    Down { keycode: String },
+    Up { keycode: String },
+    Delay { ms: u16 },
+}
+
+impl MacroEntryAction {
+    fn to_action(&self) -> Result<MacroAction> {
+        Ok(match self {
+            Self::Tap { keycode } => MacroAction::Tap(Keycode::parse(keycode)?),
+            Self::Down { keycode } => MacroAction::Down(Keycode::parse(keycode)?),
+            Self::Up { keycode } => MacroAction::Up(Keycode::parse(keycode)?),
+            Self::Delay { ms } => MacroAction::Delay(*ms),
+        })
+    }
+
+    fn from_action(action: MacroAction) -> Self {
+        match action {
+            MacroAction::Tap(key) => Self::Tap {
+                keycode: key.name(),
+            },
+            MacroAction::Down(key) => Self::Down {
+                keycode: key.name(),
+            },
+            MacroAction::Up(key) => Self::Up {
+                keycode: key.name(),
+            },
+            MacroAction::Delay(ms) => Self::Delay { ms },
+        }
+    }
+}
+
+fn macros(command: MacroCommand) -> Result<()> {
+    match command {
+        MacroCommand::Dump { out, raw } => dump_macros(out, raw),
+        MacroCommand::Apply {
+            path,
+            dry_run,
+            force,
+        } => apply_macros(&path, dry_run, force),
+        MacroCommand::Reset { yes } => reset_macros(yes),
+    }
+}
+
+fn dump_macros(out: Option<PathBuf>, raw: bool) -> Result<()> {
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    let capacity = handshake.capabilities.macro_capacity;
+    let bytes = connection.client.read_macros()?;
+    connection.close();
+
+    let set = MacroSet::decode(&bytes)?;
+    let used = set.trimmed().encode().len();
+    let entries = set
+        .macros
+        .iter()
+        .enumerate()
+        .take_while(|(_, actions)| !actions.is_empty() || false)
+        .map(|(index, actions)| MacroEntry {
+            name: format!("M{index}"),
+            actions: actions
+                .iter()
+                .copied()
+                .map(MacroEntryAction::from_action)
+                .collect(),
+        })
+        .collect::<Vec<_>>();
+
+    if raw {
+        println!("原始缓冲（{capacity} 字节，前 {used} 字节有效）：");
+        for (index, chunk) in bytes.chunks(28).enumerate() {
+            let hex = chunk
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!("  {:>4}  {hex}", index * 28);
+        }
+    }
+
+    let file = MacroFile {
+        schema: MACRO_SCHEMA.to_string(),
+        device: MacroDevice {
+            vendor_id: handshake.info.vendor_id,
+            product_id: handshake.info.product_id,
+            macro_count: handshake.macro_count,
+            macro_capacity: capacity,
+        },
+        macros: entries,
+    };
+    let text = serde_json::to_string_pretty(&file)?;
+
+    match out {
+        Some(path) => {
+            fs::write(&path, format!("{text}\n"))
+                .map_err(|error| Error::Io(format!("写入 {} 失败: {error}", path.display())))?;
+            println!(
+                "已写入 {}（{} 条宏，容量 {capacity} 字节，占用 {used}）",
+                path.display(),
+                file.macros.len()
+            );
+        }
+        None => {
+            println!("{text}");
+        }
+    }
+    Ok(())
+}
+
+fn read_macro_backup(path: &Path) -> Result<MacroFile> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| Error::Io(format!("读取 {} 失败: {error}", path.display())))?;
+    let file: MacroFile = serde_json::from_str(&text)
+        .map_err(|error| Error::Profile(format!("宏备份格式无效: {error}")))?;
+    if file.schema != MACRO_SCHEMA {
+        return Err(Error::Profile(format!(
+            "宏备份 schema 是 {}，期望 {MACRO_SCHEMA}",
+            file.schema
+        )));
+    }
+    Ok(file)
+}
+
+fn apply_macros(path: &Path, dry_run: bool, force: bool) -> Result<()> {
+    let backup = read_macro_backup(path)?;
+    let wanted = backup
+        .macros
+        .iter()
+        .map(|entry| {
+            entry
+                .actions
+                .iter()
+                .map(MacroEntryAction::to_action)
+                .collect::<Result<Vec<_>>>()
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let set = MacroSet::new(wanted);
+    let encoded = set.encode();
+
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    let capacity = handshake.capabilities.macro_capacity;
+    if encoded.len() > capacity as usize {
+        connection.close();
+        return Err(Error::Profile(format!(
+            "宏内容 {} 字节超过容量 {capacity}",
+            encoded.len()
+        )));
+    }
+
+    let current = connection.client.read_macros()?;
+    let current_set = MacroSet::decode(&current)?;
+    let same = current_set.trimmed() == set.trimmed();
+
+    println!(
+        "备份 {} 条宏 / {} 字节；设备 {} 条 / 容量 {capacity} 字节",
+        set.macros.len(),
+        encoded.len(),
+        current_set.trimmed().macros.len()
+    );
+
+    if same && !force {
+        println!("内容一致，无需写入（--force 可强制重写）");
+        connection.close();
+        return Ok(());
+    }
+    if dry_run {
+        println!("dry-run：未写入设备");
+        connection.close();
+        return Ok(());
+    }
+
+    let verified = connection.client.write_macros(encoded)?;
+    connection.close();
+    if verified {
+        println!("已写入并读回一致");
+        Ok(())
+    } else {
+        Err(Error::Protocol("宏写入后读回不一致".into()))
+    }
+}
+
+fn reset_macros(yes: bool) -> Result<()> {
+    if !yes {
+        return Err(Error::Profile("清空宏不可撤销，确认请加 --yes".into()));
+    }
+    let connection = connect()?;
+    connection.client.probe()?;
+    let bytes = connection.client.write_macros(Vec::new())?;
+    connection.close();
+    if bytes {
+        println!("宏缓冲已清空");
+        Ok(())
+    } else {
+        Err(Error::Protocol("清空后读回不为空".into()))
     }
 }

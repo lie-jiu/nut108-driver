@@ -319,6 +319,84 @@ impl<T: HidTransport> Session<T> {
         Ok(())
     }
 
+    /// 读一段宏缓冲（`0x0E`），返回 `len` 字节。
+    pub fn read_macro_chunk(&mut self, offset: u16, len: u8) -> Result<Vec<u8>> {
+        if len as usize > keymap::MAX_CHUNK_BYTES {
+            return Err(Error::Protocol(format!("宏分块 {len} 字节超过 28")));
+        }
+        let payload = [
+            ViaCommand::MacroGetBuffer.code(),
+            (offset >> 8) as u8,
+            offset as u8,
+            len,
+        ];
+        let response = self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        match response.get(4..4 + len as usize) {
+            Some(bytes) => Ok(bytes.to_vec()),
+            None => Err(Error::Protocol("宏响应过短".into())),
+        }
+    }
+
+    /// 按设备容量读满整个宏缓冲。
+    pub fn read_macro_buffer(&mut self, capacity: u16) -> Result<Vec<u8>> {
+        let mut bytes = Vec::with_capacity(capacity as usize);
+        let mut offset = 0u16;
+        while offset < capacity {
+            let len = (capacity - offset).min(keymap::MAX_CHUNK_BYTES as u16) as u8;
+            bytes.extend_from_slice(&self.read_macro_chunk(offset, len)?);
+            offset += u16::from(len);
+        }
+        Ok(bytes)
+    }
+
+    /// 清空宏缓冲（`0x10`）。
+    pub fn reset_macros(&mut self) -> Result<()> {
+        self.transact(&[ViaCommand::MacroReset.code()], DEFAULT_TIMEOUT_MS)?;
+        Ok(())
+    }
+
+    /// 写宏缓冲。顺序与固件守卫一致：
+    /// `0x10` 清空 → `cap-1` 写 `0xFF` 哨兵 → 28 字节分块写正文 → `cap-1` 写 `0x00` 收尾。
+    ///
+    /// 最后一步不能省：缓冲末字节非 0 时固件会拒绝发送任何宏。
+    pub fn write_macro_buffer(&mut self, bytes: &[u8], capacity: u16) -> Result<()> {
+        if bytes.len() > capacity as usize {
+            return Err(Error::Profile(format!(
+                "宏内容 {} 字节，超过设备容量 {capacity}",
+                bytes.len()
+            )));
+        }
+        self.reset_macros()?;
+
+        let sentinel = capacity - 1;
+        self.write_macro_chunk(sentinel, &[0xFF])?;
+        for chunk in plan_chunks(0, bytes.len()) {
+            let start = chunk.offset as usize;
+            let end = start + chunk.len as usize;
+            self.write_macro_chunk(chunk.offset as u16, &bytes[start..end])?;
+        }
+        self.write_macro_chunk(sentinel, &[0x00])?;
+        Ok(())
+    }
+
+    fn write_macro_chunk(&mut self, offset: u16, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > keymap::MAX_CHUNK_BYTES {
+            return Err(Error::Protocol(format!(
+                "宏分块 {} 字节超过 28",
+                bytes.len()
+            )));
+        }
+        let mut payload = vec![
+            ViaCommand::MacroSetBuffer.code(),
+            (offset >> 8) as u8,
+            offset as u8,
+            bytes.len() as u8,
+        ];
+        payload.extend_from_slice(bytes);
+        self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        Ok(())
+    }
+
     /// 写一层并读回比对；返回差异（空 = 一致）。
     pub fn write_layer_verified(
         &mut self,

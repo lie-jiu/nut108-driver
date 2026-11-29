@@ -1,0 +1,17 @@
+{
+  "schema": "nut108.macros/1",
+  "device": { "vendor_id": 13357, "product_id": 58708, "macro_count": 16, "macro_capacity": 1380 },
+  "macros": [
+    { "name": "M0", "actions": [
+      { "kind": "tap", "keycode": "KC_H" },
+      { "kind": "tap", "keycode": "KC_I" },
+      { "kind": "delay", "ms": 120 },
+      { "kind": "tap", "keycode": "KC_ENTER" }
+    ]},
+    { "name": "M1", "actions": [
+      { "kind": "down", "keycode": "KC_LEFT_SHIFT" },
+      { "kind": "tap", "keycode": "KC_1" },
+      { "kind": "up", "keycode": "KC_LEFT_SHIFT" }
+    ]}
+  ]
+}

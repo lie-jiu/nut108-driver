@@ -33,6 +33,15 @@ pub enum Request {
     },
     /// 读全部层键位。
     ReadKeymap(Sender<Result<Keymap>>),
+    /// 读原始宏缓冲。
+    ReadMacros(Sender<Result<Vec<u8>>>),
+    /// 写宏缓冲并读回比对（完整写事务）。
+    WriteMacros {
+        /// 要写入的字节（不含容量填充）。
+        bytes: Vec<u8>,
+        /// 回执：`Ok(true)` 表示读回一致。
+        reply: Sender<Result<bool>>,
+    },
     /// 写一层键位并读回比对（完整写事务）。
     WriteLayer {
         /// 层号。
@@ -54,6 +63,7 @@ struct Actor<T: HidTransport> {
     info: Option<DeviceInfo>,
     capabilities: Option<DeviceCapabilities>,
     layers: u8,
+    macro_capacity: u16,
     events: Sender<Snapshot>,
 }
 
@@ -66,6 +76,7 @@ impl<T: HidTransport> Actor<T> {
             info: None,
             capabilities: None,
             layers: 0,
+            macro_capacity: 0,
             events,
         }
     }
@@ -95,6 +106,7 @@ impl<T: HidTransport> Actor<T> {
             Ok(handshake) => {
                 self.info = Some(handshake.info.clone());
                 self.layers = handshake.capabilities.layers;
+                self.macro_capacity = handshake.capabilities.macro_capacity;
                 self.capabilities = Some(handshake.capabilities.clone());
                 self.set_state(DeviceState::Ready);
                 Ok(handshake)
@@ -137,6 +149,34 @@ impl<T: HidTransport> Actor<T> {
         let fast = self.session.via_protocol() >= 8;
         self.session
             .read_keymap(self.layers, MATRIX_ROWS, MATRIX_COLS, fast)
+    }
+
+    fn read_macros(&mut self) -> Result<Vec<u8>> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.session.read_macro_buffer(self.macro_capacity)
+    }
+
+    fn write_macros(&mut self, bytes: Vec<u8>) -> Result<bool> {
+        if !self.state.can_start_write() {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能开始写事务",
+                self.state
+            )));
+        }
+        self.set_state(DeviceState::Servicing);
+        let result = self
+            .session
+            .write_macro_buffer(&bytes, self.macro_capacity)
+            .and_then(|()| {
+                let readback = self.session.read_macro_buffer(self.macro_capacity)?;
+                let mut expected = bytes.clone();
+                expected.resize(self.macro_capacity as usize, 0);
+                Ok(readback == expected)
+            });
+        self.end_transaction();
+        result
     }
 
     fn write_layer(&mut self, layer: u8, keys: Vec<Keycode>) -> Result<Vec<KeyDiff>> {
@@ -182,6 +222,12 @@ impl<T: HidTransport> Actor<T> {
             }
             Request::WriteSleep { value, reply } => {
                 let _ = reply.send(self.write_sleep(value));
+            }
+            Request::ReadMacros(reply) => {
+                let _ = reply.send(self.read_macros());
+            }
+            Request::WriteMacros { bytes, reply } => {
+                let _ = reply.send(self.write_macros(bytes));
             }
             Request::ReadKeymap(reply) => {
                 let _ = reply.send(self.read_keymap());
@@ -270,6 +316,22 @@ impl RuntimeClient {
         reply_rx
             .recv()
             .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 读原始宏缓冲（含末尾补零）。
+    pub fn read_macros(&self) -> Result<Vec<u8>> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx
+            .send(Request::ReadMacros(reply_tx))
+            .map_err(|_| Error::Transport("actor 已退出".into()))?;
+        reply_rx
+            .recv()
+            .map_err(|_| Error::Transport("actor 未回执".into()))?
+    }
+
+    /// 写宏缓冲并读回；`Ok(true)` 表示一致。
+    pub fn write_macros(&self, bytes: Vec<u8>) -> Result<bool> {
+        self.call(|reply| Request::WriteMacros { bytes, reply })
     }
 
     /// 写一层键位并读回；返回差异（空 = 一致）。

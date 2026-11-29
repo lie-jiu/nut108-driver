@@ -91,7 +91,31 @@ python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
 `GET_QMK_VERSION`**（返回全零），而不是厂商配置。这印证了 v0.1 的决策：
 `0x21` 只做只读识别，不提供写开关——写下去会打到另一个语义上。
 
-## 6. 尚未完成
+## 6. 宏缓冲
+
+设备容量 **1380 字节 / 16 条**（`0x0D` / `0x0C`），初始为空（全零）。
+
+写入测试（用 `nut108 macro apply`）：
+
+```text
+M0: tap KC_H, tap KC_I, delay 120, tap KC_ENTER
+M1: down KC_LEFT_SHIFT, tap KC_1, up KC_LEFT_SHIFT
+```
+
+写入后读回：
+
+```text
+01 0b 01 0c 04 31 32 30 7c 01 28 00
+02 e1 01 1e 03 e1 00
+```
+
+字节完全一致，`--dry-run` 再次比对显示「内容一致」，随后用备份恢复为空。
+哨兵与收尾（`0x0F [cap-1,1,0xFF]` … `0x0F [cap-1,1,0x00]`）是 QMK 的写入中断守卫，
+少写收尾会让固件拒绝播放任何宏。
+
+> 播放验证（把某个键临时映射成 M0 再按下）尚未做：需要改键位，等 M2 完整验收时一起。
+
+## 7. 尚未完成
 
 | 项 | 状态 |
 |---|---|
@@ -99,8 +123,9 @@ python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
 | 双进程租约（真机） | ⏳ 待测（单元测试已覆盖） |
 | 官方页面同时打开的占用冲突 | ⏳ 待测 |
 | 休眠读写 | ⏳ 未测（避免改动设备状态，M3 前做） |
+| 宏播放（真按一次） | ⏳ 待做，需要临时把键位映射成 M0 |
 
-## 7. 附注
+## 8. 附注
 
 - 宏容量 1380 字节说明当前固件的 `DYNAMIC_KEYMAP_MACRO_BUFFER_SIZE` 大于 QMK 默认 510；
   M2 写宏时必须先读 `0x0D` 取实际容量，不能硬编码。

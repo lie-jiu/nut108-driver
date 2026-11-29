@@ -89,37 +89,35 @@
 3. 官方只写 `channel 3`（`[..., 3, ...]` 中固定 3），与本项目「四通道只读、只写通道 3」一致。
 4. 官方写键位只写 `layer 0..layerCount-1` 且**按层顺序整层写**，没有 diff；原生实现要写后读回比对。
 
-### 3.2 宏字节编码（初步，M2 逐字节对拍）
+### 3.2 宏字节编码（已实机确认）
 
-前端把宏列表序列化为一条字节流后交给 `setMacroBytes()`：
+字节格式与 QMK `dynamic_keymap_macro_send()` → `send_string` 的 NVM 解析一致：
+
+| 字节 | 含义 | 后随 |
+|---|---|---|
+| `0x01` | 点按 | 1 字节键码 |
+| `0x02` | 按下 | 1 字节键码 |
+| `0x03` | 抬起 | 1 字节键码 |
+| `0x04` | 延迟 | ASCII 数字（`0x30`–`0x39`），以 `0x7C`（`|`）结束 |
+| `0x00` | 该条宏结束 | — |
+
+写入顺序（`0x10` 清空 → 哨兵 → 分块 → 收尾）：
+
+1. 读 `0x0D` 取**设备实际容量**（这台是 1380 字节，不是 QMK 默认 510）；
+2. `0x10` 清空；
+3. `0x0F [cap-1, 1, 0xFF]` 写哨兵——缓冲末字节非 0 时固件拒绝发送任何宏；
+4. 按 28 字节分块 `0x0F [offsetHi, offsetLo, len, ...]` 写正文；
+5. `0x0F [cap-1, 1, 0x00]` 收尾。
+
+实机验证（2026-11-29）：写入
 
 ```text
-for each macro in macros:
-    for each action in macro.actions:
-        0x01
-        action.type == "keydown" ? 0x02 : 0x03
-        keycodeByte(action.code)          # 版本相关
-        0x01
-        0x04
-        if action.delay > 0:
-            for digit in str(action.delay): byte(digit + 0x30)
-            0x7C
-    0x00                                  # 宏结束
+01 0b 01 0c 04 31 32 30 7c 01 28 00   # tap H, tap I, delay 120, tap Enter
+02 e1 01 1e 03 e1 00                  # down LShift, tap 1, up LShift
 ```
 
-写入顺序（同一个 `0x0F` 命令）：
-
-1. 读 `0x0D` 缓冲容量 `cap`；
-2. `0x10` 清空；
-3. `0x0F [cap-1, 1, 255]` 写结束哨兵；
-4. 按 28 字节分块 `0x0F [offsetHi, offsetLo, len, ...]` 写正文；
-5. 收尾 `0x0F [cap-1, 1, 0]` 结束。
-
-动作对象结构（`localStorage.macro_action_list`）：
-`{ key: string, code: string, type: "key"|"mouse"|"pad", action: "keydown"|"keyup"|"mousedown"|"mouseup", time: number, delay: number }`。
-`delay` 由相邻动作的时间差（毫秒）在录制时算出；录制默认延迟常量 10。
-
-> 上述字节序来自 minified 逻辑阅读，**不是**官方文档；M2 必须用固定样本 + 真机读回对拍后才可固化。
+读回字节完全一致（`docs/baseline/m1b-results.md` §6）。原厂驱动的 JS 编码器
+在这段逻辑上多发了一对 `01 04`，与 QMK 解析器不符；本项目以 QMK 解析器为准。
 
 ## 4. 配置方案（主机侧）
 
