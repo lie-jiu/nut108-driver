@@ -187,14 +187,48 @@ commit `5bd4bbd`，`nut108-cli --release`；证据原件在 `.workbuddy/smoke-20
 | 插回后 probe | 通过 | 协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节，与拔线前一致 |
 | 插回后数据一致性 | 通过 | `keymap diff`：5 层全一致；宏缓冲为空；RGB 记录 3 全黑；灯效 45 / 127 / 175 / H4 S0 |
 | 官方页面同时打开 | 只读无干扰；写冲突风险保留 | 页面连接后 23 次 CLI `probe` 全部成功；`keymap dump` 55 帧读取 + `diff` 0 差异；CLI 未报 `device-busy` |
-| actor 内自动重连 | **未验收** | `plan.md` §M1b 验收要求「拔插回 `Disconnected` 并自动重连」；当前 runtime 只在传输错误时转 `Disconnected`（`actor.rs:170`），无设备监视/重连。本次验证的是**新进程**插回后 `probe` 成功，不等价于进程内自动恢复 |
+| actor 内自动重连 | **通过** | `nut108 watch` 拔线 → `Disconnected rev=2`（保留「上次:NUT108」）→ 插回 → `Connecting rev=3` → `Ready rev=4`；等待期间不推进 revision，见 §8.2 |
 
 ### 8.1 观察与风险
 
 - 官方页面刚连上时第 1 次 probe 的 `device.product_name` 为空，随后 22 次均为 `NUT108`；协议读数、层数、固件分支不受影响，判为枚举元数据瞬时抖动（证据 `official-open-probe-1.json` 与 `stress-*.json`）。
 - 官方 WebHID 句柄**不参与**本项目的文件租约：页面连接时 CLI 仍能打开设备。按 runbook §4 的警告，未做「页面开启时写入」验证；两个主机同时写会互相覆盖，此风险保留。GUI/CLI 在写入前应显式提示关闭官方页面。
 - 休眠读写与宏播放已在本文件 §7.2 / §6.3 验证完成，不再列为待办。
-- M1b 严格验收尚缺**进程内自动重连**：CLI 是短连接进程，靠重新运行即可恢复；GUI 是长驻进程，必须在 actor 层补设备监视与重连（且不重放破坏性写）后才能进 M4。
+- **进程内自动重连**已补齐（原先的缺口）：CLI 短连接靠重运行即可恢复，GUI 长驻必须在 actor 层做设备监视与重连；实现与真机证据见 §8.2。
+
+### 8.2 actor 内自动重连（2026-11-29，代码 + fake 验证）
+
+补齐 `plan.md` §M1b 的最后一条验收。
+
+| 能力 | 实现 |
+|---|---|
+| 设备监视 | actor 空闲时用 `recv_timeout(poll_interval)`，超时触发一次 `tick`；只有 `Disconnected` 才真正枚举设备 |
+| 自动重连 | 重开走 `TransportProvider::open()`：重新枚举 → 优先上次路径 → 打开 → 重新握手；**只握手，不重放写** |
+| 拔线发现 | 写事务的传输错误，加上 `Ready` 状态的只读心跳（默认 2 s）；**只有 `Transport` 错误判掉线**，超时可能只是官方页面把响应读走了 |
+| 事件语义 | 重连成功广播 `Disconnected → Connecting → Ready`；打不开设备保持 `Disconnected`，不推进 revision（否则 GUI 每秒闪一条事件） |
+| 设备租约 | identity 从 HID 路径改为 `VID:PID`：路径随拔插/换口变化，按路径加锁会让 A 持旧锁、B 抢新锁，两个进程同时打开同一台键盘 |
+| 空闲开销 | `Ready` 时每 tick 只比较时间戳，2 s 一次 0x01 只读心跳；CLI 短连接仍走阻塞 `recv`，零轮询 |
+
+fake 覆盖（`crates/nut108-runtime/tests/m1b_reconnect.rs`，6 例）：重连后 `Ready` 且不重放写、重连失败不推进 revision、无任何命令时自动恢复、心跳传输错误判掉线、心跳超时不误判、`spawn` 连接明确拒绝重连。
+
+真机静态长驻：`nut108 watch --interval-ms 300 --heartbeat-ms 800` 跑 6 秒，状态保持 `Ready rev=1`，心跳未产生任何抖动。
+
+**真机拔插（2026-11-29 19:17，`nut108 watch` 默认参数）**：
+
+```text
+Ready rev=1 device=NUT108 p12 SignalRgb
+监视中（Ctrl-C 退出）…
+… 无变化：Ready rev=1
+Disconnected rev=2 device=上次:NUT108 p12 SignalRgb      ← 拔线
+… 无变化：Disconnected rev=2                              ← 设备缺席期间不刷事件
+… 无变化：Disconnected rev=2
+Connecting rev=3 device=NUT108 p12 SignalRgb             ← 插回，重开成功
+Ready rev=4 device=NUT108 p12 SignalRgb                  ← 重新握手完成
+… 无变化：Ready rev=4
+```
+
+`plan.md` §M1b 验收的「拔插回 `Disconnected` 并自动重连，不崩溃、不重放破坏性写」到此全部满足：
+revision 只按 2→3→4 推进，没有反复闪断；重连后 `probe` 读数与拔线前一致（p12 / SignalRgb / 5 层）。
 
 ## 9. 附注
 

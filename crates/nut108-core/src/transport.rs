@@ -62,3 +62,19 @@ pub trait HidTransport: Send {
         REPORT_SIZE
     }
 }
+
+/// 传输来源：设备掉线后能重新枚举并打开。
+///
+/// actor 长驻时必须能自己重开设备（GUI 不会因为拔线就退出进程），
+/// 所以把「怎么打开」抽成这个 trait，而不是在 actor 里塞具体实现。
+/// 打开失败是正常状态（设备还没插回来），不以错误日志刷屏。
+pub trait TransportProvider: Send {
+    /// 打开出的传输类型。
+    type Transport: HidTransport;
+
+    /// 打开一条新传输。
+    ///
+    /// 实现方每次调用都应重新枚举，不能复用已失效的句柄；
+    /// 设备不在位、被独占或路径失效都返回错误。
+    fn open(&mut self) -> Result<Self::Transport>;
+}

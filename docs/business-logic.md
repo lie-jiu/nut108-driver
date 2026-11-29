@@ -82,7 +82,7 @@ fn run_transaction<T>(&mut self, plan: &WritePlan<T>) -> Result<T, WriteError> {
 - `run_transaction` 内部可以提前返回，但所有出口都由外层 `finish_transaction` 收尾，不存在“`?` 跳过了 leave”。
 - `finish_transaction` 的选择：
   - 成功 / 读回失败 / 部分写入：回 `Ready`；读回失败与部分写入把缓存标为 `dirty`，禁止继续写，先重读或恢复备份。
-  - HID 断开、句柄失效：回 `Disconnected`，不自动重放。
+  - HID 断开、句柄失效：回 `Disconnected`，不自动重放；长驻连接（GUI、`nut108 watch`）由 actor 按固定节奏重开设备并**只重新握手**，插回后广播 `Connecting → Ready`。
   - 本地落盘失败：回 `Ready`，设备真相已更新，保留旧 Profile 指针与“本地记录失败”提示；期间允许只读，只允许重试落盘，不重复写设备。
 - actor 线程 panic 视为致命：进程进入 `Disconnected`，重建 actor，不自动重放未完成事务。
 - `persist_pointer` 由 `WritePlan.commit_policy` 控制。普通单范围写可更新设备快照；Profile 的分阶段写只更新设备快照，当前方案指针必须等全量 diff 通过后再单独提交。
@@ -116,7 +116,7 @@ React → Tauri 适配 ┘                         │
 
 **跨进程设备租约**
 
-- v0.1 用 `fs4` 独占文件锁（`%LOCALAPPDATA%\nut108-driver\device-<hash>.lock`，写入 PID 与设备路径便于诊断）按设备接口标识独占 HID，必要时可换 Windows 命名互斥量；GUI 与 CLI 不并发打开同一设备。
+- v0.1 用 `std::fs` 独占文件锁（`%LOCALAPPDATA%\nut108\device-<hash>.lock`；Rust 1.89+ 自带，不引第三方 crate）按 `VID:PID` 独占 HID，必要时可换 Windows 命名互斥量；GUI 与 CLI 不并发打开同一设备。
 - 未取得租约的进程返回 `DeviceBusy`，提示关闭占用者；不允许“打开试试”或绕过租约。
 - ProfileStore 使用独立的跨进程文件锁（与设备租约锁分开、不兼用）；写入流程为同目录临时文件 → flush → 原子替换，避免 GUI/CLI 互相覆盖。
 - 只有一个进程能写设备，但 ProfileStore 仍可能被 CLI 读写，因此两把锁不可合并成 UI 层的“单实例”判断。

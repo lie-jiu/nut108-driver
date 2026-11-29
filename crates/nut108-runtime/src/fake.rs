@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 
 use nut108_core::error::{Error, Result};
 use nut108_core::protocol::{REPORT_SIZE, WRITE_SIZE};
-use nut108_core::transport::{HidTransport, TransportInfo};
+use nut108_core::transport::{HidTransport, TransportInfo, TransportProvider};
 
 /// 一次读的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +58,14 @@ impl ScriptedTransport {
         }
     }
 
+    /// 带产品名的新建：重连测试用它区分「换了个句柄」。
+    #[must_use]
+    pub fn with_product_name(name: &str, script: impl IntoIterator<Item = Step>) -> Self {
+        let mut transport = Self::new(script);
+        transport.info.product_name = name.to_string();
+        transport
+    }
+
     /// 已收到的写帧。
     #[must_use]
     pub fn written(&self) -> &[[u8; WRITE_SIZE]] {
@@ -97,6 +105,91 @@ impl HidTransport for ScriptedTransport {
             Some(Step::Response(bytes)) | Some(Step::Malformed(bytes)) => Ok(bytes),
             Some(Step::Timeout) | None => Err(Error::Timeout(timeout_ms)),
             Some(Step::TransportError(message)) => Err(Error::Transport(message)),
+        }
+    }
+}
+
+/// 一次「打开设备」的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenStep {
+    /// 打开成功，并给出这个句柄的应答脚本。
+    Device {
+        /// 产品名，用来在快照里区分第几次打开。
+        product_name: String,
+        /// 该句柄的读写脚本。
+        script: Vec<Step>,
+    },
+    /// 打开失败（设备未插入 / 被占用 / 路径失效）。
+    Unavailable(String),
+}
+
+impl OpenStep {
+    /// 打开成功，产品名固定。
+    #[must_use]
+    pub fn device(script: impl IntoIterator<Item = Step>) -> Self {
+        Self::Device {
+            product_name: "NUT108 (fake)".into(),
+            script: script.into_iter().collect(),
+        }
+    }
+
+    /// 打开一个带产品名的句柄。
+    #[must_use]
+    pub fn named(product_name: &str, script: impl IntoIterator<Item = Step>) -> Self {
+        Self::Device {
+            product_name: product_name.into(),
+            script: script.into_iter().collect(),
+        }
+    }
+
+    /// 打开失败。
+    #[must_use]
+    pub fn unavailable(reason: &str) -> Self {
+        Self::Unavailable(reason.into())
+    }
+}
+
+/// 按脚本「重新打开设备」的假来源。
+///
+/// 脚本用尽后一律返回失败，等价于设备一直没插回来 —— 这样长时间轮询的
+/// 用例不会因为脚本耗尽而意外成功。
+#[derive(Debug)]
+pub struct ScriptedProvider {
+    steps: VecDeque<OpenStep>,
+    opened: usize,
+}
+
+impl ScriptedProvider {
+    /// 新建。
+    #[must_use]
+    pub fn new(steps: impl IntoIterator<Item = OpenStep>) -> Self {
+        Self {
+            steps: steps.into_iter().collect(),
+            opened: 0,
+        }
+    }
+
+    /// 成功打开过几次。
+    #[must_use]
+    pub fn opened(&self) -> usize {
+        self.opened
+    }
+}
+
+impl TransportProvider for ScriptedProvider {
+    type Transport = ScriptedTransport;
+
+    fn open(&mut self) -> Result<Self::Transport> {
+        match self.steps.pop_front() {
+            Some(OpenStep::Device {
+                product_name,
+                script,
+            }) => {
+                self.opened += 1;
+                Ok(ScriptedTransport::with_product_name(&product_name, script))
+            }
+            Some(OpenStep::Unavailable(reason)) => Err(Error::Transport(reason)),
+            None => Err(Error::Transport("设备未就绪（脚本已用尽）".into())),
         }
     }
 }

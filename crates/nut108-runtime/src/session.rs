@@ -54,6 +54,16 @@ impl<T: HidTransport> Session<T> {
         self.transport.info()
     }
 
+    /// 换一条新传输（重连用）：协议版本与固件分支清零，等下一次握手重新识别。
+    ///
+    /// 只换句柄，不清上层缓存 —— 设备信息由 actor 在握手成功后整体替换。
+    pub fn replace_transport(&mut self, transport: T) {
+        self.transport = transport;
+        self.via_protocol = 0;
+        self.firmware_kind = FirmwareKind::Unknown;
+        self.alive = true;
+    }
+
     /// 传输层是否仍然可用。
     #[must_use]
     pub fn is_alive(&self) -> bool {
@@ -619,5 +629,23 @@ mod tests {
         let mut session = Session::new(ScriptedTransport::new([Step::Timeout]));
         assert!(session.transact(&[0x01], 5).is_err());
         assert!(session.is_alive());
+    }
+
+    #[test]
+    fn replace_transport_revives_a_dead_session_and_clears_protocol() {
+        let mut session = Session::new(ScriptedTransport::new([Step::TransportError(
+            "拔线".into(),
+        )]));
+        assert!(session.transact(&[0x01], 5).is_err());
+        assert!(!session.is_alive());
+
+        session.replace_transport(ScriptedTransport::new(happy_script()));
+        assert!(session.is_alive(), "换句柄后必须重新可用");
+        assert_eq!(session.via_protocol(), 0, "协议版本要等下次握手重新识别");
+        assert_eq!(session.firmware_kind(), FirmwareKind::Unknown);
+
+        let handshake = session.handshake().expect("新句柄应能握手");
+        assert_eq!(handshake.info.via_protocol, 12);
+        assert_eq!(handshake.capabilities.layers, 5);
     }
 }

@@ -2,10 +2,10 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成（差 actor 内自动重连）**，M4（Profile + Tauri GUI）未开始。代码提交已推送；本次 smoke 文档更新未提交。
+> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，M4（Profile + Tauri GUI）未开始。代码提交已推送；本次改动未提交。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、剩余项与坑清单。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw` 全部 CLI；测试 111 个，MSVC 与 GNU、stable 与 1.92 四组全绿。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch` 全部 CLI；测试 120 个，MSVC 与 GNU、stable 与 1.92 四组全绿。
 
 ## 本地构建
 
@@ -31,7 +31,7 @@ python scripts/gen_traces.py
 |---|---|
 | `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、键码/键位/宏/RGB codec、错误分类 |
 | `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路 |
-| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw` |
+| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch` |
 | `crates/nut108-app` | Tauri 适配层（M4 接入） |
 | `crates/nut108-audio` | v0.2 音频推送预算常量 |
 | `web/` | React 19 + R3F 9 + Mantine 9；3D 懒加载、2D 回退 |

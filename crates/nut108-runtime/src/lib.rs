@@ -13,6 +13,50 @@ pub mod session;
 pub mod trace;
 
 use nut108_core::types::DeviceInfo;
+use std::time::Duration;
+
+/// 重连与心跳节奏。
+///
+/// 只在长驻连接（GUI、`nut108 watch`）里启用；CLI 的单次命令仍走阻塞式 actor，
+/// 不留任何轮询开销。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconnectPolicy {
+    /// 空闲轮询周期：`Disconnected` 时按这个节奏尝试重开设备。
+    ///
+    /// 也是 actor 线程在空闲时唯一会被唤醒的原因，取值不宜过小。
+    pub poll_interval: Duration,
+    /// `Ready` 状态下的只读心跳间隔；`None` 关闭心跳。
+    ///
+    /// 心跳用来发现「设备被拔掉但主机没有报错」的情况：GUI 空闲时不发命令，
+    /// 没有心跳就只能等用户下一次操作才知道设备没了。
+    pub heartbeat: Option<Duration>,
+}
+
+impl ReconnectPolicy {
+    /// 桌面端默认：1 秒重连节奏 + 2 秒只读心跳。
+    #[must_use]
+    pub const fn desktop() -> Self {
+        Self {
+            poll_interval: Duration::from_secs(1),
+            heartbeat: Some(Duration::from_secs(2)),
+        }
+    }
+
+    /// 只重连不心跳：给不想产生任何空闲设备流量的场景（诊断、录像对比）。
+    #[must_use]
+    pub const fn on_demand() -> Self {
+        Self {
+            poll_interval: Duration::from_secs(1),
+            heartbeat: None,
+        }
+    }
+}
+
+impl Default for ReconnectPolicy {
+    fn default() -> Self {
+        Self::desktop()
+    }
+}
 
 /// 设备连接状态。写事务只能在 `Servicing` 里进行，且只能有一个。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

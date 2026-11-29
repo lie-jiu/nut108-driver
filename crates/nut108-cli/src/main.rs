@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,8 @@ use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
 use nut108_core::types::{HsColor, LightingState};
-use nut108_runtime::connect::connect;
+use nut108_runtime::connect::{connect, connect_reconnecting};
+use nut108_runtime::{DeviceState, ReconnectPolicy, Snapshot};
 
 const SCHEMA: &str = "nut108.keymap/1";
 const MACRO_SCHEMA: &str = "nut108.macros/1";
@@ -81,6 +83,15 @@ enum Command {
     Raw {
         /// 十六进制载荷，例如 `08 00 01`
         payload: String,
+    },
+    /// 长驻监视设备状态：拔插、自动重连都会打印（Ctrl-C 退出）
+    Watch {
+        /// 断连后的重连轮询间隔（毫秒）
+        #[arg(long, default_value_t = 500)]
+        interval_ms: u64,
+        /// 连接正常时的只读心跳间隔（毫秒）；0 表示关闭
+        #[arg(long, default_value_t = 2000)]
+        heartbeat_ms: u64,
     },
 }
 
@@ -289,8 +300,62 @@ fn run(command: Command) -> Result<()> {
         Command::Light { action } => light(action),
         Command::Rgb { action } => rgb(action),
         Command::Sleep { action } => sleep(action),
+        Command::Watch {
+            interval_ms,
+            heartbeat_ms,
+        } => watch(interval_ms, heartbeat_ms),
         Command::Profile { .. } => Err(Error::Protocol("配置方案尚未实现（M4）".into())),
     }
+}
+
+/// 长驻监视：验证「拔线 → Disconnected → 插回 → 自动 Ready」。
+///
+/// 永不返回；Ctrl-C 结束时进程退出，租约随句柄关闭释放。
+fn watch(interval_ms: u64, heartbeat_ms: u64) -> Result<()> {
+    let policy = ReconnectPolicy {
+        poll_interval: Duration::from_millis(interval_ms.max(1)),
+        heartbeat: (heartbeat_ms > 0).then(|| Duration::from_millis(heartbeat_ms)),
+    };
+    let connection = connect_reconnecting(policy)?;
+    let snapshot = connection.client.snapshot()?;
+    print_snapshot(&snapshot);
+    eprintln!("监视中（Ctrl-C 退出）…");
+
+    loop {
+        match connection.client.wait_event(Duration::from_secs(5)) {
+            Some(event) => print_snapshot(&event),
+            // 5 秒没有任何状态变化也报一次，避免看起来像卡死
+            None => {
+                let snapshot = connection.client.snapshot()?;
+                println!(
+                    "… 无变化：{:?} rev={}",
+                    snapshot.state,
+                    snapshot.revision.get()
+                );
+            }
+        }
+    }
+}
+
+fn print_snapshot(snapshot: &Snapshot) {
+    // 断连时保留 device 是为了让 UI 显示「刚才连的是哪台」，打印时要标出来，
+    // 否则容易被读成「还连着」。
+    let disconnected = snapshot.state == DeviceState::Disconnected;
+    let device = snapshot.device.as_ref().map_or_else(
+        || "—".to_string(),
+        |info| {
+            let prefix = if disconnected { "上次:" } else { "" };
+            format!(
+                "{prefix}{} p{} {:?}",
+                info.product_name, info.via_protocol, info.firmware_kind
+            )
+        },
+    );
+    println!(
+        "{:?} rev={} device={device}",
+        snapshot.state,
+        snapshot.revision.get()
+    );
 }
 
 fn probe(json: bool) -> Result<()> {

@@ -4,9 +4,9 @@
 
 ## 1. 现状一句话
 
-M0 / M1a / M2 / M3 完成，**M1b 部分完成（差 actor 内自动重连）**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-`main` 与 `origin/main` 上次同步于 2026-11-29 18:22；本次 M1b 收尾 smoke 修改了 4 个文档，尚未提交，工作区不干净。
-**111 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
+**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
+`main` 与 `origin/main` 上次同步于 2026-11-29 18:22；本次改动（runtime 自动重连 + CLI `watch` + 文档）尚未提交，工作区不干净。
+**120 个测试**通过，MSVC 与 GNU、stable 与 1.92 四组组合全绿，clippy 干净。
 
 ## 2. 提交链（最新在前）
 
@@ -49,6 +49,7 @@ nut108 light status | set [--effect] [--brightness] [--speed] [--hue] [--sat] [-
 nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --sat [--save] | fill --hue --sat [--save]
 nut108 sleep get | set <minutes>
 nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
+nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/重连事件
 ```
 
 备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）。
@@ -68,10 +69,10 @@ cd web && pnpm typecheck && pnpm build
 
 ## 6. 剩余项与下一步
 
-**M1b 仍差一项**：进程内自动重连。传输错误时 actor 只转 `Disconnected`（`actor.rs:170`），没有设备监视/重连；本次 smoke 验证的是新进程插回后 `probe` 成功，**不等价**。其余（进程级拔插、双进程租约、官方页面占用只读）均已实测，见 `baseline/m1b-results.md` §8。休眠读写与宏播放也已完成，不要再列为待办。
+**M1b 已全部完成**（2026-11-29 19:17 真机拔插通过：`Disconnected rev=2` → `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件），见 `baseline/m1b-results.md` §8.2。自动重连由 `ReconnectPolicy` + `TransportProvider` + 只读心跳实现，6 个 fake 用例兜底。
 保留风险：官方页面开着时**未做写入验证**，CLI 文件租约不覆盖 WebHID 句柄，GUI 需在写入前提示关闭官方页面。
 
-**下一步（CLI/runtime 收尾，再 M4）**：① actor 内设备监视 + 自动重连（不重放破坏性写）；② ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）与 CLI `profile` 子命令、`--portable`；③ 真机 M2/M3 核心回归。然后才是 Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D，把 `web/` 的 3D spike 接上 actor。
+**下一步**：① 真机 M2/M3 核心回归（整层改键 + 通道 3 RGB 写入/读回）；② ProfileStore（官方 `localStorage.keycode_profiles` 只有扁平 `{key}` 数组，需扩展+降级导入）与 CLI `profile` 子命令、`--portable`；③ 然后 Tauri 四模块 GUI；3D 键盘覆盖全部 147 槽位，WebGL 失败回退 2D，把 `web/` 的 3D spike 接上 actor。
 
 ## 7. 坑清单（别重复踩）
 
@@ -81,6 +82,8 @@ cd web && pnpm typecheck && pnpm build
 - RGB 写 `[H,S]` 会读回互换，必须 `[S,H]`；设备原样存储。
 - 灯效读回量化（127→125、S0→4），严格相等会误报。
 - `File::try_lock()` 命中 Rust 1.89+ std 固有方法，fs4 trait 被遮蔽 → 直接用 std。
+- 设备租约 identity 必须用 `VID:PID`，不能用 HID 路径：路径随拔插/换口变化，按路径加锁会让两个进程各持一把锁、同时打开同一台键盘。
+- 心跳只在 `Error::Transport` 时判掉线；超时可能只是官方页面把响应读走，误判会让 GUI 反复闪断。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
 - 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有。
 

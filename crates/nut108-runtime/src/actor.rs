@@ -4,18 +4,28 @@
 //! 所有出口（成功、读回不符、传输错误、断连）都走 `end_transaction`，
 //! 不允许把 `Servicing` 留在快照里。
 
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::KeyDiff;
-use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
-use nut108_core::transport::HidTransport;
+use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS, ViaCommand};
+use nut108_core::transport::{HidTransport, TransportProvider};
 use nut108_core::types::{DeviceCapabilities, DeviceInfo, HsColor, Keymap, LightingState};
 
 use crate::session::{Handshake, Session};
-use crate::{DeviceState, Revision, Snapshot};
+use crate::{DeviceState, ReconnectPolicy, Revision, Snapshot};
+
+/// 心跳超时：比常规查询短，避免空闲时被一帧卡住一秒。
+const HEARTBEAT_TIMEOUT_MS: u64 = 120;
+
+/// 重新打开设备用的闭包。
+///
+/// 把 [`TransportProvider`] 擦成 trait object，actor 就不必多带一个泛型参数；
+/// 打开动作发生在 actor 线程内，设备热插拔不需要外部再起监视线程。
+type OpenFn<T> = Box<dyn FnMut() -> Result<T> + Send>;
 
 /// actor 命令。每个请求自带回执通道，调用方阻塞等结果。
 #[derive(Debug)]
@@ -106,6 +116,10 @@ pub enum Request {
         /// 回执：返回差异，空表示一致。
         reply: Sender<Result<Vec<KeyDiff>>>,
     },
+    /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
+    ///
+    /// 自动重连由轮询驱动；这个命令给 UI「重试连接」按钮和测试用同步入口。
+    Reconnect(Sender<Result<Handshake>>),
     /// 退出 actor 线程。
     Shutdown(Sender<()>),
 }
@@ -113,6 +127,11 @@ pub enum Request {
 /// actor 线程里的状态。
 struct Actor<T: HidTransport> {
     session: Session<T>,
+    /// 重连来源；`None` 表示这个连接不支持自动重连（CLI 短连接）。
+    reopen: Option<OpenFn<T>>,
+    policy: ReconnectPolicy,
+    /// 上次心跳时刻，避免刚连上就发探测帧。
+    last_heartbeat: Instant,
     state: DeviceState,
     revision: Revision,
     info: Option<DeviceInfo>,
@@ -123,9 +142,17 @@ struct Actor<T: HidTransport> {
 }
 
 impl<T: HidTransport> Actor<T> {
-    fn new(session: Session<T>, events: Sender<Snapshot>) -> Self {
+    fn new(
+        session: Session<T>,
+        reopen: Option<OpenFn<T>>,
+        policy: ReconnectPolicy,
+        events: Sender<Snapshot>,
+    ) -> Self {
         Self {
             session,
+            reopen,
+            policy,
+            last_heartbeat: Instant::now(),
             state: DeviceState::Disconnected,
             revision: Revision::initial(),
             info: None,
@@ -359,6 +386,87 @@ impl<T: HidTransport> Actor<T> {
         self.set_state(next);
     }
 
+    /// 空闲节拍：断连时尝试重连，连接正常时按需发只读心跳。
+    ///
+    /// 只在有 `reopen` 的长驻连接里被调用；`Servicing` 期间线程被写事务占着，
+    /// 天然不会插进来 —— 这是「重连不打断写事务」的结构性保证。
+    fn tick(&mut self) {
+        match self.state {
+            DeviceState::Disconnected => {
+                // 设备还没插回来是常态，失败不改变状态、不推进 revision，
+                // 否则 GUI 每秒都会收到一条无意义事件。
+                let _ = self.try_reconnect();
+            }
+            DeviceState::Ready => {
+                if let Some(interval) = self.policy.heartbeat
+                    && self.last_heartbeat.elapsed() >= interval
+                {
+                    self.heartbeat();
+                }
+            }
+            DeviceState::Connecting | DeviceState::Servicing => {}
+        }
+    }
+
+    /// 只读心跳：确认设备还在。
+    ///
+    /// 只有**传输层**错误才判定掉线。超时可能只是官方页面把响应读走了
+    /// （WebHID 与 hidapi 共用同一个输入报告队列），误判会让 GUI 在页面
+    /// 打开时反复闪断，所以超时与协议错误一律保持 `Ready`。
+    fn heartbeat(&mut self) {
+        self.last_heartbeat = Instant::now();
+        let probe = [ViaCommand::GetProtocolVersion.code()];
+        if let Err(Error::Transport(_)) = self.session.transact(&probe, HEARTBEAT_TIMEOUT_MS) {
+            self.set_state(DeviceState::Disconnected);
+        }
+    }
+
+    /// 重开设备并重新握手。
+    ///
+    /// 只做握手（纯读），**不重放任何写**：掉线时那次写事务已经以错误结束，
+    /// 用户看到的是「写入失败」，自动补写会让状态更难解释。
+    fn try_reconnect(&mut self) -> Result<Handshake> {
+        if self.state != DeviceState::Disconnected {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不需要重连",
+                self.state
+            )));
+        }
+        let Some(reopen) = self.reopen.as_mut() else {
+            return Err(Error::Transport("该连接不支持自动重连".into()));
+        };
+        let transport = reopen()?;
+        self.set_state(DeviceState::Connecting);
+        self.session.replace_transport(transport);
+        self.probe()
+    }
+
+    /// 跑命令循环；返回即 actor 退出。
+    ///
+    /// 不支持重连的连接走阻塞 `recv`，空闲时零唤醒；支持重连的走
+    /// `recv_timeout`，用超时驱动 [`Self::tick`]。
+    fn drive(&mut self, rx: Receiver<Request>) {
+        let Some(interval) = self.reopen.as_ref().map(|_| self.policy.poll_interval) else {
+            while let Ok(request) = rx.recv() {
+                if !self.handle(request) {
+                    break;
+                }
+            }
+            return;
+        };
+        loop {
+            match rx.recv_timeout(interval) {
+                Ok(request) => {
+                    if !self.handle(request) {
+                        break;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => self.tick(),
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
     /// 返回 `false` 表示收到 Shutdown。
     fn handle(&mut self, request: Request) -> bool {
         match request {
@@ -424,6 +532,9 @@ impl<T: HidTransport> Actor<T> {
             Request::WriteLayer { layer, keys, reply } => {
                 let _ = reply.send(self.write_layer(layer, keys));
             }
+            Request::Reconnect(reply) => {
+                let _ = reply.send(self.try_reconnect());
+            }
             Request::Shutdown(reply) => {
                 let _ = reply.send(());
                 return false;
@@ -442,18 +553,22 @@ pub struct RuntimeClient {
 
 impl RuntimeClient {
     /// 在一个专用线程里跑 actor（传输是 `Send`，不要求 `Sync`）。
+    ///
+    /// 这条连接**不支持自动重连**：CLI 每个命令都是新进程，恢复靠重新运行即可。
+    /// 长驻进程请用 [`Self::spawn_reconnecting`]。
     #[must_use]
     pub fn spawn<T: HidTransport + 'static>(transport: T) -> (Self, JoinHandle<()>) {
         let (tx, rx) = channel::<Request>();
         let (event_tx, event_rx) = channel::<Snapshot>();
 
         let handle = thread::spawn(move || {
-            let mut actor = Actor::new(Session::new(transport), event_tx);
-            while let Ok(request) = rx.recv() {
-                if !actor.handle(request) {
-                    break;
-                }
-            }
+            let mut actor = Actor::new(
+                Session::new(transport),
+                None,
+                ReconnectPolicy::on_demand(),
+                event_tx,
+            );
+            actor.drive(rx);
         });
 
         (
@@ -463,6 +578,44 @@ impl RuntimeClient {
             },
             handle,
         )
+    }
+
+    /// 起一个可自动重连的 actor：先用 `provider` 打开一次设备。
+    ///
+    /// 之后拔线由心跳/传输错误推到 `Disconnected`，actor 在空闲节拍里
+    /// 自行重开设备并重新握手（不重放写）。打开失败直接返回错误，
+    /// 不会留下孤儿线程。
+    pub fn spawn_reconnecting<P>(
+        mut provider: P,
+        policy: ReconnectPolicy,
+    ) -> Result<(Self, JoinHandle<()>)>
+    where
+        P: TransportProvider + 'static,
+        P::Transport: 'static,
+    {
+        // 0 间隔会让 actor 空转变忙轮询；这里兜底到 1 ms
+        let one_ms = Duration::from_millis(1);
+        let policy = ReconnectPolicy {
+            poll_interval: policy.poll_interval.max(one_ms),
+            heartbeat: policy.heartbeat.map(|interval| interval.max(one_ms)),
+        };
+        let transport = provider.open()?;
+        let (tx, rx) = channel::<Request>();
+        let (event_tx, event_rx) = channel::<Snapshot>();
+
+        let handle = thread::spawn(move || {
+            let reopen: OpenFn<P::Transport> = Box::new(move || provider.open());
+            let mut actor = Actor::new(Session::new(transport), Some(reopen), policy, event_tx);
+            actor.drive(rx);
+        });
+
+        Ok((
+            Self {
+                tx,
+                events: event_rx,
+            },
+            handle,
+        ))
     }
 
     fn call<R>(&self, build: impl FnOnce(Sender<Result<R>>) -> Request) -> Result<R> {
@@ -611,6 +764,17 @@ impl RuntimeClient {
     #[must_use]
     pub fn try_event(&self) -> Option<Snapshot> {
         self.events.try_recv().ok()
+    }
+
+    /// 阻塞等一条状态事件；超时返回 `None`。
+    #[must_use]
+    pub fn wait_event(&self, timeout: Duration) -> Option<Snapshot> {
+        self.events.recv_timeout(timeout).ok()
+    }
+
+    /// 立刻尝试重连（只在 `Disconnected` 时有效）；返回新的握手结果。
+    pub fn reconnect(&self) -> Result<Handshake> {
+        self.call(Request::Reconnect)
     }
 }
 

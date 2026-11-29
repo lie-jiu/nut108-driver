@@ -2,7 +2,7 @@
 
 > 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**M0 / M1a / M2 / M3 完成，M1b 部分完成（差 actor 内自动重连），M4 未开始**；111 个测试通过，代码已推送，本次 smoke 文档更新未提交。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M2 / M3 / M1b 全部完成**，M4 未开始；120 个测试通过，代码已推送，本次改动未提交。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -13,11 +13,11 @@
 | 里程碑 | 状态 | 备注 |
 |---|---|---|
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
-| M1a VIA transport（fake） | ☑ 完成 | 当时 63 个测试（当前 111）；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
-| M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；进程级拔插、真机租约、官方页面只读占用已验，见 `baseline/m1b-results.md` §8。**缺 actor 内自动重连**（§M1b 验收项），页面写入冲突风险保留 |
+| M1a VIA transport（fake） | ☑ 完成 | 当时 63 个测试（当前 120）；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
+| M1b 实机 smoke | ☑ 完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；真机租约、官方页面只读占用已验。**actor 内自动重连真机通过**：`nut108 watch` 下拔线 `Disconnected rev=2` → 插回 `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件，见 `baseline/m1b-results.md` §8.2。页面写入冲突风险保留 |
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
-| M4 Profile 与四模块 GUI | ☐ 未开始 | 需先补齐 M1b 的 actor 内自动重连，并做真机 M2/M3 核心回归 |
+| M4 Profile 与四模块 GUI | ☐ 未开始 | 前置：真机 M2/M3 核心回归；ProfileStore 与 CLI `profile` 子命令先落 |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
 | M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
 
@@ -125,7 +125,7 @@
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
 | D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.92 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
 | D11 | 前端版本 | **React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7**；VIA 只作交互参考，不再跟随其 React 18 基线；提交 `pnpm-lock.yaml` |
-| D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `fs4` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
+| D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写通道 3**；0/1/2 仅只读备份与 fixture，不提供覆盖入口 |
 | D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
 | D15 | 后台占用 | **默认不常驻/不自启**，用户可通过 D16 显式开启。律动可在窗口最小化时继续，暂停/静音/断连即停采集与推流，停止/退出发 `0x26`；compact 30fps 为上限，禁止 full 30fps。托盘常驻若做须单列门禁与占用指标 |
@@ -146,7 +146,7 @@
 | CLI | `clap` 4.5 | M0 `cargo add clap` | 设备诊断与脚本化基线 |
 | 配置/状态 | `serde` + `serde_json` | M0 `cargo add` | ProfileStore、备份、schema version |
 | 配置路径 | `directories` 6.0 | M0 引入 | `%APPDATA%\nut108-driver`；不手拼环境变量 |
-| 原子写/文件锁 | `atomicwrites` 0.4 + `fs4` 1.1 | M0 引入 | Windows 覆盖写用 `AllowOverwrite`；设备租约与 ProfileStore 用文件锁 |
+| 原子写/文件锁 | `atomicwrites` 0.4（M4）+ `std::fs` 文件锁 | M1a 已用 std | Windows 覆盖写用 `AllowOverwrite`；设备租约与 ProfileStore 用文件锁 |
 | 错误 | `thiserror` 2 | M0 `cargo add` | 协议、设备、配置、音频分类 |
 | 日志 | `tracing` + `tracing-subscriber` + `tracing-appender` | M0 引入 | 默认 info，滚动文件日志，诊断包导出 |
 | 窗口 + 托盘 | `tauri` 2.13 | M0 `cargo add tauri@2.13` | WebView2；不捆绑 Python/Electron |
@@ -274,9 +274,9 @@ React → Tauri 适配 ┘                         │
 - 一次写事务（备份、分包、读回、提交）作为**单条 actor 命令**执行，`Servicing` 期间不处理其他普通命令。
 - v0.2 音频帧使用容量 1 的 latest-wins 通道，不加入 v0.1 关键路径。
 
-状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，指数退避重连；破坏性写不自动重放。actor 线程 panic 视为致命，进程进入 `Disconnected` 并重建 actor，不自动重放未完成写入。
+状态：`Disconnected → Connecting → Ready ↔ Servicing`；断连回 `Disconnected`，按固定节奏轮询重连（默认 1 s，`ReconnectPolicy` 可调；枚举开销可忽略，不用指数退避以免插回后等待过久）；破坏性写不自动重放。`Ready` 时发只读心跳（默认 2 s）发现「拔线但主机未报错」，只有 `Transport` 错误判掉线。actor 线程 panic 视为致命，进程进入 `Disconnected` 并重建 actor，不自动重放未完成写入。
 
-**跨进程设备租约**：v0.1 用 `fs4` 独占文件锁（`%LOCALAPPDATA%\nut108-driver\device-<hash>.lock`，写入 PID/设备路径便于诊断）按设备接口标识独占 HID；必要时可换 Windows 命名互斥量。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同一套文件锁与 `atomicwrites` 原子替换写入。
+**跨进程设备租约**：v0.1 用 `std::fs` 独占文件锁（`%LOCALAPPDATA%\nut108\device-<hash>.lock`）按 `VID:PID` 独占 HID：路径随拔插/换口变化，不能用来做锁标识；必要时可换 Windows 命名互斥量。GUI 或 CLI 未取得租约时快速返回 `DeviceBusy`，提示关闭另一个进程；不允许两个进程同时打开设备“试试看”。ProfileStore 使用同一套文件锁与 `atomicwrites` 原子替换写入。
 
 ## 6. v0.1 协议契约
 
@@ -467,10 +467,10 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ### 9.1 状态与 ProfileStore
 
-路径：`%APPDATA%\nut108-driver\`；`--portable` 时使用程序目录。
+路径：`%LOCALAPPDATA%\nut108\`（Windows）或 `$XDG_DATA_HOME/nut108`，与 `connect::data_dir()` 一致，设备租约文件也在这里；`--portable` 时使用程序目录。
 
 - `state.json` 保存窗口状态、当前 Profile、设备偏好、`autostart` 与 `startup_mode`（`normal`/`rhythm`），带 schema version。
-- Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持**独立的**跨进程文件锁（`fs4`，与设备租约锁分开、不兼用），避免 GUI/CLI 互相覆盖。
+- Profile 与备份使用独立文件：同目录临时文件 → flush → 原子替换，并持**独立的**跨进程文件锁（与设备租约锁分开、不兼用），避免 GUI/CLI 互相覆盖。
 - 不存密钥；损坏 JSON 不覆盖原文件，保留 `.broken` 供诊断。
 - 导入文件先校验格式、版本、矩阵、层数、设备作用域和大小上限；校验失败不写入 ProfileStore。
 - `--portable` 写入程序目录前必须验证目录可写；安装在 `Program Files` 等只读位置时明确报错，不静默回退。
@@ -813,12 +813,13 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 | 拔插恢复 | `rgb fill` 写入中拔线报 transport error + 退出码 1；拔线态 probe 未找到设备；插回后能力/5 层键位/宏/灯效全一致 | `nut108 probe/keymap diff/rgb dump` |
 | 真机租约 | 并发 `keymap dump` + `probe`：后者退出码 1、报 `device-busy`；释放后恢复 | `nut108-runtime::lease` |
 | 官方页面占用 | 页面连接下 23 次 probe + keymap dump/diff 均正常；CLI 文件租约不覆盖 WebHID 句柄，页面开启时写入冲突未测、风险保留 | `docs/baseline/m1b-results.md` §8 |
-| 自动重连（缺口） | 传输错误时 actor 只转 `Disconnected`，无设备监视/重连；仅**新进程** probe 恢复已验，不满足 §M1b 验收 | `crates/nut108-runtime/src/actor.rs` |
+| 自动重连 | 已实现：actor 空闲节拍轮询重开设备 + `Ready` 只读心跳（1 s / 2 s 默认，`ReconnectPolicy` 可调）；重连只重新握手、不重放写；打不开设备不推进 revision。6 个 fake 用例覆盖，真机长驻心跳稳定 | `crates/nut108-runtime/src/actor.rs`、`tests/m1b_reconnect.rs` |
+| 自动重连真机复核 | **通过**（2026-11-29 19:17）：`nut108 watch` 拔线 → `Disconnected rev=2`（保留「上次:NUT108」）→ 插回 → `Connecting rev=3` → `Ready rev=4`；等待期间每 5 s 只报「无变化」，不推进 revision | `nut108 watch` |
 
 官方 WebHID 对拍已完成：`fixtures/traces/webhid-m1b.jsonl` 与 `hidapi-m1b.jsonl` 的 16 个事务
 （0x01/0x11/0x0C/0x0D/0x28 + 第 0 层 11 个 0x12）逐字节一致；`0x21` 在 SignalRGB 固件上返回
 `[0x21,0,0,0]`（即 GET_QMK_VERSION），实证了厂商开关与 SignalRGB 命令撞号。
-验收与全部实测结论见 `docs/baseline/m1b-results.md`；收尾实测与自动重连缺口在 §8，宏与灯效实测分别在 §6 / §7。
+验收与全部实测结论见 `docs/baseline/m1b-results.md`；收尾实测在 §8、自动重连在 §8.2，宏与灯效实测分别在 §6 / §7。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 
