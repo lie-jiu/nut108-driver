@@ -595,7 +595,14 @@ fn apply_macros(path: &Path, dry_run: bool, force: bool) -> Result<()> {
     }
 
     let current = connection.client.read_macros()?;
-    let current_set = MacroSet::decode(&current)?;
+    // 设备上可能残留其他工具写的格式；解不开时不要阻塞写入，直接覆盖
+    let current_set = match MacroSet::decode(&current) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            println!("警告：设备上的宏无法解析（{error}），本次将直接覆盖");
+            MacroSet::default()
+        }
+    };
     let same = current_set.trimmed() == set.trimmed();
 
     println!(

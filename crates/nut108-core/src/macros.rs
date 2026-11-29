@@ -1,14 +1,18 @@
 //! 宏字节流编解码（VIA / QMK dynamic keymap 宏缓冲）。
 //!
-//! 格式来自 QMK `dynamic_keymap_macro_send()` → `send_string` 的 NVM 解析：
-//! 每条宏以 `0x00` 结尾，动作按下列字节编码：
+//! 格式来自 QMK `dynamic_keymap_macro_send()` → `send_string` 的 NVM 解析
+//! （`quantum/send_string/send_string.c`）。每条宏以 `0x00` 结尾，
+//! **每个控制码前必须有前缀 `0x01`（`SS_QMK_PREFIX`）**：
 //!
-//! | 字节 | 含义 | 后随 |
+//! | 字节序列 | 含义 | 后随 |
 //! |---|---|---|
-//! | `0x01` | 点按（tap） | 1 个键码字节 |
-//! | `0x02` | 按下（down） | 1 个键码字节 |
-//! | `0x03` | 抬起（up） | 1 个键码字节 |
-//! | `0x04` | 延迟（delay） | 十进制数字（`0x30`–`0x39`），以 `0x7C`（`|`）结束 |
+//! | `01 01` | 点按（tap） | 1 个键码字节 |
+//! | `01 02` | 按下（down） | 1 个键码字节 |
+//! | `01 03` | 抬起（up） | 1 个键码字节 |
+//! | `01 04` | 延迟（delay） | 十进制数字（`0x30`–`0x39`），以 `0x7C`（`|`）结束 |
+//!
+//! 没有前缀的 `0x04` 会被当成普通 ASCII 字符（EOT，实际不产生按键），
+//! 后面的数字则会原样打出——实机验证时输出过 `120|`，就是漏了前缀。
 //!
 //! 缓冲最后一个字节是「写入完成」标记：非 0 表示写入中断，固件会拒绝发送任何宏
 //! （`dynamic_keymap_macro_send` 的守卫）。因此写缓冲必须以 `0x00` 收尾，
@@ -20,15 +24,17 @@
 use crate::error::{Error, Result};
 use crate::keycode::Keycode;
 
-/// 动作起始码。
+/// 控制码与分隔符。
 pub mod opcode {
-    /// 点按。
+    /// 控制码前缀（`SS_QMK_PREFIX`）。
+    pub const PREFIX: u8 = 0x01;
+    /// 点按（`SS_TAP_CODE`）。
     pub const TAP: u8 = 0x01;
-    /// 按下。
+    /// 按下（`SS_DOWN_CODE`）。
     pub const DOWN: u8 = 0x02;
-    /// 抬起。
+    /// 抬起（`SS_UP_CODE`）。
     pub const UP: u8 = 0x03;
-    /// 延迟。
+    /// 延迟（`SS_DELAY_CODE`）。
     pub const DELAY: u8 = 0x04;
     /// 延迟参数结束符 `|`。
     pub const DELAY_END: u8 = 0x7C;
@@ -54,11 +60,11 @@ impl MacroAction {
     #[must_use]
     pub fn encode(self) -> Vec<u8> {
         match self {
-            Self::Tap(key) => vec![opcode::TAP, (key.raw() & 0xFF) as u8],
-            Self::Down(key) => vec![opcode::DOWN, (key.raw() & 0xFF) as u8],
-            Self::Up(key) => vec![opcode::UP, (key.raw() & 0xFF) as u8],
+            Self::Tap(key) => vec![opcode::PREFIX, opcode::TAP, (key.raw() & 0xFF) as u8],
+            Self::Down(key) => vec![opcode::PREFIX, opcode::DOWN, (key.raw() & 0xFF) as u8],
+            Self::Up(key) => vec![opcode::PREFIX, opcode::UP, (key.raw() & 0xFF) as u8],
             Self::Delay(ms) => {
-                let mut bytes = vec![opcode::DELAY];
+                let mut bytes = vec![opcode::PREFIX, opcode::DELAY];
                 bytes.extend(ms.to_string().bytes());
                 bytes.push(opcode::DELAY_END);
                 bytes
@@ -118,19 +124,31 @@ impl MacroSet {
             if current.is_empty() && bytes[index..].iter().all(|byte| *byte == 0) {
                 break;
             }
-            let opcode = bytes[index];
+            let byte = bytes[index];
             index += 1;
-            match opcode {
-                opcode::END => {
-                    macros.push(std::mem::take(&mut current));
-                }
+            if byte == opcode::END {
+                macros.push(std::mem::take(&mut current));
+                continue;
+            }
+            if byte != opcode::PREFIX {
+                // 普通 ASCII 字符：设备会原样打出，我们保留为「未知动作」直接报错
+                return Err(Error::Protocol(format!(
+                    "偏移 {} 处是普通字符 0x{byte:02X}，控制码必须带 0x01 前缀",
+                    index - 1
+                )));
+            }
+            let control = *bytes
+                .get(index)
+                .ok_or_else(|| Error::Protocol("宏以 0x01 前缀结尾，缺少控制码".into()))?;
+            index += 1;
+            match control {
                 opcode::TAP | opcode::DOWN | opcode::UP => {
                     let key = *bytes.get(index).ok_or_else(|| {
                         Error::Protocol(format!("宏在偏移 {index} 处缺少键码字节"))
                     })?;
                     index += 1;
                     let keycode = Keycode::new(u16::from(key));
-                    current.push(match opcode {
+                    current.push(match control {
                         opcode::TAP => MacroAction::Tap(keycode),
                         opcode::DOWN => MacroAction::Down(keycode),
                         _ => MacroAction::Up(keycode),
@@ -160,7 +178,7 @@ impl MacroSet {
                 }
                 other => {
                     return Err(Error::Protocol(format!(
-                        "偏移 {} 处出现未知宏指令 0x{other:02X}",
+                        "偏移 {} 处出现未知控制码 0x{other:02X}",
                         index - 1
                     )));
                 }
@@ -214,15 +232,24 @@ mod tests {
 
     #[test]
     fn tap_down_up_encode_as_qmk_bytes() {
-        assert_eq!(MacroAction::Tap(key("KC_A")).encode(), vec![0x01, 0x04]);
-        assert_eq!(MacroAction::Down(key("KC_LSFT")).encode(), vec![0x02, 0xE1]);
-        assert_eq!(MacroAction::Up(key("KC_LSFT")).encode(), vec![0x03, 0xE1]);
+        assert_eq!(
+            MacroAction::Tap(key("KC_A")).encode(),
+            vec![0x01, 0x01, 0x04]
+        );
+        assert_eq!(
+            MacroAction::Down(key("KC_LSFT")).encode(),
+            vec![0x01, 0x02, 0xE1]
+        );
+        assert_eq!(
+            MacroAction::Up(key("KC_LSFT")).encode(),
+            vec![0x01, 0x03, 0xE1]
+        );
     }
 
     #[test]
     fn delay_uses_ascii_digits_and_pipe() {
-        assert_eq!(MacroAction::Delay(250).encode(), b"\x04250|".to_vec());
-        assert_eq!(MacroAction::Delay(0).encode(), b"\x040|".to_vec());
+        assert_eq!(MacroAction::Delay(250).encode(), b"\x01\x04250|".to_vec());
+        assert_eq!(MacroAction::Delay(0).encode(), b"\x01\x040|".to_vec());
     }
 
     #[test]
@@ -255,7 +282,7 @@ mod tests {
 
     #[test]
     fn decode_stops_at_trailing_zeros() {
-        let bytes = [0x01, 0x04, 0x00, 0x00, 0x00];
+        let bytes = [0x01, 0x01, 0x04, 0x00, 0x00, 0x00];
         let set = MacroSet::decode(&bytes).unwrap();
         assert_eq!(set.macros.len(), 1);
         assert_eq!(set.macros[0].len(), 1);
@@ -263,11 +290,17 @@ mod tests {
 
     #[test]
     fn bad_input_is_rejected() {
-        assert!(MacroSet::decode(&[0x01]).is_err(), "缺少键码");
-        assert!(MacroSet::decode(&[0x04, 0x31]).is_err(), "缺 |");
-        assert!(MacroSet::decode(&[0x04, 0x41, 0x7C]).is_err(), "非数字");
-        assert!(MacroSet::decode(&[0x09, 0x00]).is_err(), "未知指令");
-        assert!(MacroSet::decode(&[0x01, 0x04]).is_err(), "缺少结束符");
+        assert!(MacroSet::decode(&[0x01, 0x01]).is_err(), "缺少键码");
+        assert!(MacroSet::decode(&[0x01, 0x04, 0x31]).is_err(), "缺 |");
+        assert!(
+            MacroSet::decode(&[0x01, 0x04, 0x41, 0x7C]).is_err(),
+            "非数字"
+        );
+        assert!(MacroSet::decode(&[0x01, 0x09, 0x00]).is_err(), "未知控制码");
+        assert!(MacroSet::decode(&[0x01, 0x01, 0x04]).is_err(), "缺少结束符");
+        assert!(MacroSet::decode(&[0x01]).is_err(), "只有前缀");
+        // 缺前缀 → 设备会当普通字符打出来，解码时必须拒绝
+        assert!(MacroSet::decode(&[0x04, 0x31, 0x32, 0x30, 0x7C, 0x00]).is_err());
     }
 
     #[test]

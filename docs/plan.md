@@ -15,7 +15,7 @@
 | M0 官方基线与工作区 | ☑ 完成 | 基线事实/trace/索引映射/工作区/CI 全落；hidapi、Tauri 2.13、React 19+R3F 9 三个 spike 均通过（MSVC 17.14 就绪）；官方 WebHID 抓包按计划在 M1b；VIA 3D 移植验证推迟到 M4 前 |
 | M1a VIA transport（fake） | ☑ 完成 | 63 个测试；fake transport + 握手/能力 + actor 单命令写事务 + 文件租约，全部无硬件门禁 |
 | M1b 实机 smoke | 🟡 部分完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；仅剩拔插、双进程租约与休眠 |
-| M2 改键与宏 | 🟡 部分完成 | keymap codec / 键码解析 / CLI 完成；宏 codec 实机写入读回一致（容量 1380、16 条），播放验证待做 |
+| M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☐ 未开始 | v0.1 四通道只读，只写通道 3 |
 | M4 Profile 与四模块 GUI | ☐ 未开始 | 需 M1b + 真机 M2/M3 核心回归 |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
