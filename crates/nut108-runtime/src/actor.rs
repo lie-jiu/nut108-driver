@@ -15,6 +15,7 @@ use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS, ViaCommand};
 use nut108_core::transport::{HidTransport, TransportProvider};
 use nut108_core::types::{DeviceCapabilities, DeviceInfo, HsColor, Keymap, LightingState};
 
+use crate::apply::{ApplyContext, ApplyPlan, ApplyProgress, ApplyReport};
 use crate::session::{Handshake, Session};
 use crate::{DeviceState, ReconnectPolicy, Revision, Snapshot};
 
@@ -115,6 +116,19 @@ pub enum Request {
         keys: Vec<Keycode>,
         /// 回执：返回差异，空表示一致。
         reply: Sender<Result<Vec<KeyDiff>>>,
+    },
+    /// 应用一份 Profile 的全部内容（键位 → 宏 → 灯效 → RGB → 休眠）。
+    ///
+    /// 整个应用是**一次**写事务：中途不退出 `Servicing`，进度通过 `progress`
+    /// 逐阶段上报（GUI 转 `write-progress`/`write-failed`）。任一阶段失败
+    /// 立即停止，已写阶段保留，不自动回滚。
+    ApplyProfile {
+        /// 待应用内容。
+        plan: ApplyPlan,
+        /// 进度通道；接收端丢弃不影响应用。
+        progress: Sender<ApplyProgress>,
+        /// 回执：逐阶段结果。
+        reply: Sender<Result<ApplyReport>>,
     },
     /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
     ///
@@ -309,6 +323,29 @@ impl<T: HidTransport> Actor<T> {
         let result = action(self);
         self.end_transaction();
         result
+    }
+
+    /// 应用整份方案：单次事务内按阶段执行并上报进度。
+    fn apply_profile(
+        &mut self,
+        plan: ApplyPlan,
+        progress: Sender<ApplyProgress>,
+    ) -> Result<ApplyReport> {
+        self.transaction(|actor| {
+            let context = ApplyContext {
+                macro_capacity: actor.macro_capacity,
+                layers: actor.layers,
+                rows: MATRIX_ROWS,
+                cols: MATRIX_COLS,
+                fast: actor.session.via_protocol() >= 8,
+            };
+            Ok(crate::apply::run(
+                &mut actor.session,
+                &plan,
+                context,
+                &progress,
+            ))
+        })
     }
 
     fn read_sleep(&mut self) -> Result<u8> {
@@ -532,6 +569,13 @@ impl<T: HidTransport> Actor<T> {
             Request::WriteLayer { layer, keys, reply } => {
                 let _ = reply.send(self.write_layer(layer, keys));
             }
+            Request::ApplyProfile {
+                plan,
+                progress,
+                reply,
+            } => {
+                let _ = reply.send(self.apply_profile(plan, progress));
+            }
             Request::Reconnect(reply) => {
                 let _ = reply.send(self.try_reconnect());
             }
@@ -548,7 +592,8 @@ impl<T: HidTransport> Actor<T> {
 #[derive(Debug)]
 pub struct RuntimeClient {
     tx: Sender<Request>,
-    events: Receiver<Snapshot>,
+    /// 状态事件接收器；GUI 用 [`Self::take_events`] 交给转发线程后为 `None`。
+    events: Option<Receiver<Snapshot>>,
 }
 
 impl RuntimeClient {
@@ -574,7 +619,7 @@ impl RuntimeClient {
         (
             Self {
                 tx,
-                events: event_rx,
+                events: Some(event_rx),
             },
             handle,
         )
@@ -612,7 +657,7 @@ impl RuntimeClient {
         Ok((
             Self {
                 tx,
-                events: event_rx,
+                events: Some(event_rx),
             },
             handle,
         ))
@@ -760,16 +805,37 @@ impl RuntimeClient {
         self.call(|reply| Request::WriteLayer { layer, keys, reply })
     }
 
+    /// 应用整份方案；进度通过 `progress` 回调，返回逐阶段结果。
+    pub fn apply_profile(
+        &self,
+        plan: ApplyPlan,
+        progress: Sender<ApplyProgress>,
+    ) -> Result<ApplyReport> {
+        self.call(|reply| Request::ApplyProfile {
+            plan,
+            progress,
+            reply,
+        })
+    }
+
     /// 非阻塞取一条状态事件。
     #[must_use]
     pub fn try_event(&self) -> Option<Snapshot> {
-        self.events.try_recv().ok()
+        self.events.as_ref()?.try_recv().ok()
     }
 
     /// 阻塞等一条状态事件；超时返回 `None`。
     #[must_use]
     pub fn wait_event(&self, timeout: Duration) -> Option<Snapshot> {
-        self.events.recv_timeout(timeout).ok()
+        self.events.as_ref()?.recv_timeout(timeout).ok()
+    }
+
+    /// 把事件接收器交出去（GUI 用专用线程转发成 Tauri 事件）。
+    ///
+    /// 取走之后本句柄的 [`Self::try_event`] / [`Self::wait_event`] 永远返回 `None`；
+    /// 事件只有一个消费者，避免两处抢读导致状态丢帧。
+    pub fn take_events(&mut self) -> Option<Receiver<Snapshot>> {
+        self.events.take()
     }
 
     /// 立刻尝试重连（只在 `Disconnected` 时有效）；返回新的握手结果。

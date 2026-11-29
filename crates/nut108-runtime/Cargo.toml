@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 nut108-core = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 hidapi = "2.6"
 

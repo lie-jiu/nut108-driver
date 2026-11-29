@@ -4,15 +4,18 @@
 //! 这里先固定「谁说真话」：前端只存草稿，设备真相永远来自 actor 快照 + revision。
 
 pub mod actor;
+pub mod apply;
 pub mod connect;
 pub mod devices;
 pub mod fake;
 pub mod hid;
 pub mod lease;
+pub mod profile_store;
 pub mod session;
 pub mod trace;
 
 use nut108_core::types::DeviceInfo;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// 重连与心跳节奏。
@@ -59,7 +62,8 @@ impl Default for ReconnectPolicy {
 }
 
 /// 设备连接状态。写事务只能在 `Servicing` 里进行，且只能有一个。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DeviceState {
     /// 没有设备。
     Disconnected,
@@ -86,7 +90,8 @@ impl DeviceState {
 }
 
 /// 单调递增的 revision。前端凭它判断快照是否过期。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Revision(u64);
 
 impl Revision {
@@ -110,7 +115,7 @@ impl Revision {
 }
 
 /// 前端可拿到的一份状态快照。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     /// 设备信息；未连接时为 `None`。
     pub device: Option<DeviceInfo>,

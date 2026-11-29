@@ -4,6 +4,8 @@
 //! 一层占 `rows * cols * 2` 字节（NUT108 为 7×21×2 = 294）。
 //! 单包最多 28 字节（14 个键码），这是固件侧 `0x12`/`0x13` 的上限。
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{Error, Result};
 use crate::keycode::Keycode;
 use crate::protocol::{MATRIX_COLS, MATRIX_ROWS};
@@ -89,7 +91,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Keycode>> {
 }
 
 /// 一处差异。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyDiff {
     /// 在一层内的单元序号（0..147）。
     pub cell: u16,
