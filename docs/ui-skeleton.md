@@ -126,16 +126,28 @@ App
 
 ## 5. 交互契约
 
-**Tauri commands（JS → Rust）**：`get_snapshot` / `probe` / `read_layer` / `apply_layer` / `read_lighting` / `apply_lighting` / `read_rgb_record` / `apply_rgb_record` / `macro_*` / `profile_*` / `restore_backup`。
+**Tauri commands（JS → Rust）**：`get_bootstrap`（启动一次拿全：快照、109 键布局、方案列表、键码目录）/ `get_snapshot` / `connect_device` / `disconnect_device` / `read_keymap` / `apply_layer` / `read_lighting` / `apply_lighting` / `read_rgb` / `apply_rgb` / `read_macros` / `write_macros` / `read_sleep` / `write_sleep` / `profile_list|show|save|rename|duplicate|delete|export|import|apply|restore`。权威列表是 `crates/nut108-app/src/lib.rs` 的 `generate_handler!`。命令只传意图与草稿，**不传原始 HID 字节**。
 
-**Tauri events（Rust → JS）**：`device-state-changed` / `keymap-updated` / `lighting-updated` / `write-progress` / `write-failed`；每条事件带 `revision`。
+**Tauri events（Rust → JS）**：`device-state-changed`（快照 + `revision`）/ `keymap-updated` / `lighting-updated` / `rgb-updated` / `write-progress`（`stage` + `status` + `detail`）/ `write-failed`（`stage`、`message`、`may_have_partially_written`、`device_updated`）。
 
 规则：
-- command 只传意图与草稿，**不传原始 HID 字节**。
-- `write-progress` 必带 `stage`，UI 据此决定能否关闭窗口、是否提示“可能部分写入”。
-- `write-failed` 带 `stage`、`may_have_partially_written`、`device_updated`，分别对应“保留现场”“重读”“仅重试落盘”三种动作。
+- 所有写设备动作在 JS 侧先走全局确认框（`useConfirm`），用户确认后才 `invoke` 写命令；**取消时零写命令**由 `tools/ui-smoke.mjs` 自动验证（对着 mock 设备，断言写命令调用次数为 0）。
+- 确认框正文必须带官方页面占用说明（`WEBHID_WARNING`）：WebHID 句柄不参与文件租约，两边同写会互相覆盖。
+- `write-progress` 必带 `stage`，UI 据此决定能否关闭窗口、是否提示「可能部分写入」。
+- `write-failed` / `ApplyOutcome.report` 带 `failed_stage`、`may_have_partially_written`，分别对应「保留现场」「重读」「仅重试落盘」三种动作。
 - `Servicing` 期间所有写控件禁用，但断开连接按钮保持可用（高优先级）。
-- 设备被其他进程持有时显示 `DeviceBusy` 错误，不进入误导性的“已连接”状态。
+- 设备被其他进程持有时显示 `device-busy`，不进入误导性的「已连接」状态。
+- 启动或重连先 `get_bootstrap` 取快照，再订阅事件；`revision` 不大于当前快照的事件直接丢弃。
+
+**M4 实现偏差（已知、有意）**
+
+| 项 | 现状 | 计划 |
+|---|---|---|
+| 导入 / 导出 / 恢复的文件选择 | Modal 里输入路径（导出预填数据目录） | M5 接 `tauri-plugin-dialog` 原生文件对话框 |
+| 3D 键帽键名 | 3D 不画文字；选中信息栏与 2D 视图显示键名 | M5 视觉打磨：纹理图集 + 实例 UV |
+| `integrity`（clean/dirty） | 未单独建模，由 `write-failed` 与方案应用的阶段报告表达 | 若 M5 实机出现「失败后仍允许继续写」再加硬门禁 |
+| 备份列表 | 没有浏览界面，只提供路径输入恢复 | M5 文件对话框后一并补 |
+| 官方三项默认配置 | 不伪造空槽位，初始为空（见 plan.md §6.6） | — |
 
 ## 6. 3D 键盘策略
 

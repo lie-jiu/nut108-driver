@@ -179,6 +179,14 @@ React → Tauri 适配 ┘                         │
 - “当前方案”指针只在全量 diff 通过后更新，否则保持旧值并显示“有未应用修改”。
 - 设备真相与 Profile 指针分开提交：即使本地落盘失败，也必须先反映设备已经发生的真实变化，不能向 UI 谎报设备未更新。
 
+**实现（M4 落地）**
+
+- 整个应用是 actor 的**一条命令** `Request::ApplyProfile`：`nut108_runtime::apply::run` 在一次 `Servicing` 内按顺序执行，中途不退出；进度经 `Sender<ApplyProgress>` 逐阶段上报（GUI 转 `write-progress` / `write-failed`）。
+- 阶段失败不是 `Err`：`ApplyReport { complete, failed_stage, may_have_partially_written, stages[] }` 让 CLI/GUI 拿到结构化的「停在哪、是否可能部分写入」。只有拿不到会话、设备不兼容、传输层致命错误才走 `Err`。
+- 备份由调用方负责：进入事务前用 `capture_profile` 读全设备并写到 `<数据目录>/backups/pre-apply-<Unix 秒>.json`（CLI 与 GUI 共用同一目录约定）；`profile restore <文件>` 把这份完整方案重新走一遍应用事务。
+- 方案里的键位可以少于设备层数（官方降级导入只有 1 层）：只写方案包含的层，其余层不动。
+- 应用前作用域校验：VID/PID/矩阵必须一致、方案层数不得超过设备层数；固件分支**不**做硬校验（同一台键盘刷 SignalRGB 固件后仍应能应用同一份方案）。
+
 ## 9. 错误语义映射
 
 | 来源 | 分类 | 用户提示 | 可重试 |

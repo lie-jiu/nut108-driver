@@ -4,11 +4,11 @@
 
 ## 1. 现状一句话
 
-**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（ProfileStore + Tauri 四模块 GUI）未开始**。
-runtime 自动重连 + CLI `watch` 已提交；提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
-测试全绿，MSVC 与 GNU、stable 与 1.92 四组组合、clippy 均通过。
+**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机已验到「CLI 方案应用全量读回」，差 GUI 点击写入验收**。
+提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
+Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
-## 2. 提交链（最新在前）
+## 2. 提交链（M4 之前，最新在前）
 
 | 提交 | 内容 |
 |---|---|
@@ -20,7 +20,7 @@ runtime 自动重连 + CLI `watch` 已提交；提交/推送/工作区状态以 
 | `b258856` | M1a fake transport、actor 写事务、文件租约 |
 | `3674d58` | M0 基线、索引映射与工作区 |
 
-另：最近一次为会话交接文档整理（`docs/HANDOFF.md` + 漂移修正）。
+M4 的工作区改动见第 6 节「本次落地」，是否已提交以 `git log` 为准。
 
 ## 3. 已验证的真机事实（唯一权威：`baseline/m1b-results.md`）
 
@@ -32,11 +32,12 @@ runtime 自动重连 + CLI `watch` 已提交；提交/推送/工作区状态以 
 | `0x21` | SignalRGB 固件上返回 `[21,00,00,00]`（GET_QMK_VERSION）；官方"厂商开关"撞号，v0.1 只读 |
 | 键位 | 5 层 × 147 读通；`--force` 重写第 0 层读回 diff=0 |
 | 抓包 | 官方 WebHID 与 hidapi 的 16 个事务逐字节一致 |
-| 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；页面开启时写入冲突风险保留；**actor 内自动重连已实现并真机通过**（rev=2→3→4），见 `baseline/m1b-results.md` §8.2 |
+| 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；**actor 内自动重连已实现并真机通过**（rev=2→3→4），见 `baseline/m1b-results.md` §8.2 |
 | 宏 | 控制码必须带 `0x01` 前缀（`01 01` tap / `01 04` delay）；播放验证通过，中文 IME 会吞 Enter |
 | 灯效 | 通道 3：效果 45 / 亮度 127 / 速度 175 / H4 S0；固件量化，读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
 | RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；写入只允许记录 3，字节序 `[S,H]` |
+| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**GUI 点击写入尚未在真机做过**；灯效被固件量化成 125 / H4 S4 |
 | 副作用 | 灯效测试把亮度 127→125、S0→4（固件量化），肉眼无差别 |
 
 ## 4. CLI 速查
@@ -46,15 +47,26 @@ nut108 probe [--json]
 nut108 keymap dump --out <file> | apply <file> [--layer N] [--dry-run] [--force] | diff <file>
 nut108 macro dump [--out <file>] [--raw] | apply <file> [--dry-run] [--force] | reset --yes
 nut108 light status | set [--effect] [--brightness] [--speed] [--hue] [--sat] [--save]
-nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --sat [--save] | fill --hue --sat [--save]
+nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --sat [--save] | fill --hue --sat --save
 nut108 sleep get | set <minutes>
 nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
 nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/重连事件
+
+# 配置方案（M4）。`<方案>` 可以是 id 或唯一名称
+nut108 profile list [--json] | show <方案> [--json]
+nut108 profile save "<名字>"                        # 读全设备 → 新方案（键位/宏/灯效/RGB 记录 3/休眠）
+nut108 profile apply <方案> [--dry-run]             # 自动备份 → 键位→宏→灯效→RGB→休眠，逐阶段读回
+nut108 profile rename <方案> "<新名>" | copy <方案> "<新名>" | delete <方案> --yes
+nut108 profile export <方案> <文件> | import <文件>  # import 认自有格式与官方 keycode-profile.json
+nut108 profile restore <文件> [--dry-run]           # 恢复应用前备份
+nut108 profile backups                             # 列出 backups/
 ```
 
-所有可能写设备的子命令（含 `raw`）执行前向 stderr 输出一次官方页面占用提示（`--dry-run` 不提示）；CLI 无法检测 WebHID 句柄，两边同写会互相覆盖，仍需人工确认。
+所有可能写设备的子命令（含 `raw`、`profile apply|restore`）执行前向 stderr 输出一次官方页面占用提示（`--dry-run` 不提示）；CLI 无法检测 WebHID 句柄，两边同写会互相覆盖，仍需人工确认。
 
-备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）。
+`--portable`（全局）：方案、锁、备份都写到程序目录，目录不可写时直接报错，不静默回退到 `%LOCALAPPDATA%`。
+
+备份格式：`nut108.keymap/1`（键码名）、`nut108.macros/1`（动作 JSON）、`nut108.rgb/1`（格 HS）、`nut108.profile/1`（完整方案，键码为原始 u16）。
 
 ## 5. 门禁命令
 
@@ -63,31 +75,77 @@ export PATH="/c/Users/liejiu/.workbuddy/binaries/PortableGit/versions/1.2.0/usr/
 export PATH="$PATH:/c/Users/liejiu/.cargo/bin"
 export PATH="/c/Users/liejiu/AppData/Local/Microsoft/WinGet/Packages/BrechtSanders.WinLibs.MCF.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe/mingw64/bin:$PATH"  # 仅 GNU 目标需要
 cargo +stable-x86_64-pc-windows-msvc fmt --all --check
-cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets -- -D warnings
+cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo +stable-x86_64-pc-windows-msvc test --workspace --locked
 cargo +1.92.0-x86_64-pc-windows-gnu test --workspace --locked   # MSRV
-cd web && pnpm typecheck && pnpm build
+cargo +1.92.0-x86_64-pc-windows-gnu check -p nut108-app --features tauri --locked
+cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
-## 6. 剩余项与下一步
+**启动 GUI（开发）**：`generate_context!` 编译期要 `web/dist` 存在；debug 构建连的是 `devUrl`（1420），所以要先起 `pnpm dev`：
 
-**M1b 已全部完成**（2026-11-29 19:17 真机拔插通过：`Disconnected rev=2` → `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件），见 `baseline/m1b-results.md` §8.2。自动重连由 `ReconnectPolicy` + `TransportProvider` + 只读心跳实现，6 个 fake 用例兜底。
-保留风险：官方页面开着时**未做写入验证**，CLI 文件租约不覆盖 WebHID 句柄。CLI 已在所有可能写入的路径（含 `raw`）输出提示；GUI 仍需在写入前弹窗提示关闭官方页面，且取消时零写帧（M4）。
+```bash
+cd web && pnpm build && pnpm dev &          # build 产物给编译用，dev 给窗口加载
+cargo +stable-x86_64-pc-windows-msvc run -p nut108-app --features tauri
+```
 
-**M4 前置清单（启动前逐项确认，口径以 plan.md §10 为准）**
+**看真实窗口长什么样**（无需人工看屏）：
 
-| 项 | 状态 | 说明 |
+```bash
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/debug/nut108-app.exe &
+CDP_NAVIGATE="http://localhost:1420/?page=lighting" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
+```
+
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：
+
+```bash
+cd web && pnpm dev &
+"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
+  --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
+CHROME_PID=$!
+node tools/ui-smoke.mjs 9224 .workbuddy     # 14 项，含「取消弹窗零写命令」
+kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
+```
+
+浏览器直接开 `http://localhost:1420/?view=2d&page=lighting` 也是 mock 设备：`?view=2d|3d`、`?page=keymap|lighting|macro|profiles` 只用于截图排障。
+
+## 6. M4：本次落地与验收清单
+
+**本次落地**
+
+| 层 | 文件 | 内容 |
 |---|---|---|
-| 真机 M2/M3 核心回归 | 已有证据 | 整层改键写读回 diff=0（`m1b-results.md` §4）、通道 3 全 147 格写读回 diff=0（§7.3）；若要重跑按这两节命令复现 |
-| 配置路径与文件锁 | 已定案 | `%LOCALAPPDATA%\nut108`；设备租约与 ProfileStore 是两把独立锁，不可合并 |
-| 官方 JSON 降级导入 | 已定案 | 扁平 `{key}` 数组识别为「仅键位」Profile，缺失字段按当前设备与默认 schema 补齐并标注来源 |
-| RGB 4 通道备份边界 | 已定案 | 记录 0 可批量读；记录 1/2/3 必须逐格读 `08 00 03` |
-| 3D 索引口径 | 已定案 | 渲染 109 键 + 21 侧灯锚点（130 逻辑灯）；147 是 RGB 矩阵槽位，不是键数 |
-| sRGB / WebGL 失败矩阵 | **未验证** | 移植 VIA `keycap.tsx` 时显式 `SRGBColorSpace`；补上下文丢失、加载失败、低性能回退 |
-| 前端 lint / test 门禁 | **未接入** | M4 落地前补 test/lint 并进 CI，至少覆盖索引映射与 2D/3D 状态一致 |
-| 官方页面写入冲突真机验证 | **未做** | M4 验收补：取消弹窗零写帧、关闭页面后写入读回一致 |
+| runtime | `profile_store.rs` | Profile schema v1、`<id>.json` + 临时文件原子替换、`LeaseKind::Profile` 独立锁、损坏文件隔离成 `.broken.<时间>.json`、上限 10、官方扁平数组降级导入、`--portable` 可写校验 |
+| runtime | `apply.rs` | `ApplyPlan` / `WriteStage` / `ApplyReport` / `ApplyProgress`；单事务分阶段执行；`capture_profile` 读全设备 |
+| runtime | `actor.rs` | `Request::ApplyProfile`、`RuntimeClient::apply_profile`、`take_events()` |
+| CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
+| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携）、28 个命令、6 类事件、单实例、托盘（显示/退出）、关窗即退出 |
+| app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
+| web | `api/` `store/` `components/` `pages/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局 |
+| web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
+| CI | `.github/workflows/ci.yml` | rust job 先构建 `web/dist`；clippy `--all-features`；web job 加 lint/test |
 
-**下一步**：① 清掉上表两个「未验证/未接入」；② ProfileStore 与 CLI `profile`/`--portable` 同步落地；③ Tauri 四模块 GUI 接 actor（3D 键盘覆盖 109 键 + 21 锚点，WebGL 失败回 2D，`web/` spike 只复用渲染层）。
+**验收清单（口径以 plan.md §10 M4 为准；真机证据在 `baseline/m1b-results.md` §10）**
+
+| 验收项 | 状态 | 怎么验 / 证据 |
+|---|---|---|
+| ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
+| 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
+| Profile 应用后全量读回 + 真机回归整层改键与通道 3 RGB | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：灯效被固件量化成 125 / H4 S4（见 m1b-results §10.5） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
+| 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
+| GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
+| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机** | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空 |
+| 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
+| 官方四模块真机逐项通过（GUI 点击写入） | ☐ **未做** | runtime 各写路径已分别真机验证（M1b/M2/M3 + 本次方案应用）；GUI 层的参数序列化未经真机写入检验。每项写后用 CLI `keymap diff` / `macro dump` / `light status` / `rgb dump --record 3` 交叉核对 |
+| 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ☐ 待验 | 需要人工逐键点选与 2D 对照；3D 无键名文字，靠选中信息栏 |
+| WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退已实现、3D 渲染抛错由 `StageBoundary` 接住；**上下文丢失事件与低性能自动切换未做** |
+| 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ☐ 待验 | 键帽是 `<button>` + `aria-pressed`/`aria-label`；需人工过一遍 |
+| 3D 首帧、p95 帧率、WebView2 进程树内存 | ☐ 未记录 | release 构建后再量 |
+| 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
+| 写入中拔线 → `profile restore` 恢复 diff=0 | ☐ 未做 | 会留下半应用状态，需要人在场 |
+
+**下一步建议顺序**：① 烈酒本人在 GUI 里逐模块写一次并用 CLI 交叉核对（改键 1 个键 → 灯效 → RGB 一键 → 宏 → 方案应用）；② 写入中拔线后 `profile restore` 验证 diff=0；③ WebGL 失败矩阵、缩放与焦点、release 占用；④ M5 打包前补 `tauri-plugin-dialog`。
 
 ## 7. 坑清单（别重复踩）
 
@@ -99,10 +157,26 @@ cd web && pnpm typecheck && pnpm build
 - `File::try_lock()` 命中 Rust 1.89+ std 固有方法，fs4 trait 被遮蔽 → 直接用 std。
 - 设备租约 identity 必须用 `VID:PID`，不能用 HID 路径：路径随拔插/换口变化，按路径加锁会让两个进程各持一把锁、同时打开同一台键盘。
 - 心跳只在 `Error::Transport` 时判掉线；超时可能只是官方页面把响应读走，误判会让 GUI 反复闪断。
-- RGB `(5,6)` 特判：官方 `setKeyColor` 会连带写 `(4..8,6)` 五格并保存，M1b 未实测；M4 逐键上色前必须定案照抄与否，不要凭猜测实现。
+- RGB `(5,6)` 特判：官方 `setKeyColor` 会连带写 `(4..8,6)` 五格并保存，**M4 未照抄也未实测**；逐键上色若发现第 6 行某几格总被一起改，先查这里。
 - 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。
+- 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
-- 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有。
+- **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。
+- **Tauri debug 构建走 `devUrl`**（`http://localhost:1420/`），不是 `web/dist`：窗口空白先查 `pnpm dev` 是否在跑。要验证打包进二进制的资源必须 `--release`。
+- **`generate_context!` 编译期要 `web/dist` 存在**，CI 的 rust job 得先构建前端；`cargo check -p nut108-app --features tauri` 在没有 dist 时直接失败。
+- `tauri-build` 不能做成 optional build-dependency（Cargo 不支持）；`build.rs` 里用 `#[cfg(feature = "tauri")]` 守住调用。
+- `tauri-build` 每次生成 `crates/nut108-app/gen/schemas`，已加 `.gitignore`。
+- Tauri 的 `State<'_, T>` 不能跨 `await`：命令里先 `state.inner().clone()`（字段都是 `Arc`）再丢进 `spawn_blocking`。
+- actor 的事件接收器只能有一个消费者：GUI 用 `RuntimeClient::take_events()` 交给转发线程，CLI 仍用 `wait_event`。
+- 3D 相机必须按画布宽高比自适应（`FitCamera`）：固定机位在灯效页的窄画布上会把键盘左右裁掉。
+- Rust 下发的布局/快照是 snake_case，前端类型沿用 snake_case；只把 `KeyLayout` 转成 camelCase 的 `KeyboardLayout` 给 3D/2D 组件。
+- 首次 `probe` 的 `product_name` 可能是空串（枚举瞬时抖动），UI 兜底显示 `NUT108`。
+- **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127 / S0），写回后固件再量化成 125 / S4。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。
+- 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
+- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。
+- Bash 工具里**不能调 `powershell.exe`**（被安全策略拦），要 PowerShell 就用 PowerShell 工具；采进程计数器用系统自带 `typeperf` 即可，不需要 PowerShell。
+- **清理后台进程一律按 PID**（`cmd & PID=$!; …; kill $PID`）。`taskkill //IM chrome.exe //F` 会把用户开着的 Chrome 一起杀掉——2026-11-29 收尾冒烟时犯过一次。
+- 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有；后台进程随调用结束被杀，起服务 + 截图/冒烟要在同一次调用里完成。
 
 ## 8. 文档地图
 

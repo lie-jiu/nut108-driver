@@ -2,10 +2,10 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，M4（Profile + Tauri GUI）未开始。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
-> 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、剩余项与坑清单。
+> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（Profile + Tauri GUI）代码已落地；真机已验 CLI 方案应用全量读回，GUI 点击写入待验收**。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
+> 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、验收清单与坑清单。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、React 19 + R3F 9 的 3D/2D spike（`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch` 全部 CLI；测试全绿，MSVC 与 GNU、stable 与 1.92 四组全绿。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、Tauri 2 桌面应用（改键 / 灯效 / 宏 / 配置四模块，React 19 + R3F 9 的 3D/2D 键盘，`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch`、`profile` 全部 CLI；GUI 已在真机上验证只读路径。Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组全绿；前端 typecheck / lint / test / build 通过。
 
 ## 本地构建
 
@@ -16,7 +16,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # 前端
-cd web && pnpm install && pnpm typecheck && pnpm build
+cd web && pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+
+# 桌面应用（Windows：需要 MSVC 链接器与 WebView2）。编译期要 web/dist；debug 窗口加载 dev server
+cd web && pnpm build && pnpm dev &
+cargo run -p nut108-app --features tauri
 
 # 重新生成布局映射与 trace（输入需从固定 commit 取，见 docs/baseline/sources.md）
 python scripts/gen_layout_fixture.py --via nut108-via-v3.json \
@@ -30,14 +34,15 @@ python scripts/gen_traces.py
 | 路径 | 内容 |
 |---|---|
 | `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、键码/键位/宏/RGB codec、错误分类 |
-| `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路 |
-| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch` |
-| `crates/nut108-app` | Tauri 适配层（M4 接入） |
+| `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路、ProfileStore、方案的单事务分阶段应用 |
+| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch/profile`，`--portable` |
+| `crates/nut108-app` | Tauri 桌面应用：命令与事件映射、单实例、托盘、状态记忆（M4） |
 | `crates/nut108-audio` | v0.2 音频推送预算常量 |
-| `web/` | React 19 + R3F 9 + Mantine 9；3D 懒加载、2D 回退 |
+| `web/` | React 19 + R3F 9 + Mantine 9；改键 / 灯效 / 宏 / 配置四页面，3D 懒加载、2D 回退，浏览器预览带 mock 设备 |
+| `tools/` | CDP 截图（`cdp-shot.mjs`）与前端交互冒烟（`ui-smoke.mjs`，验证「取消弹窗零写命令」） |
 | `fixtures/` | 布局映射、原始帧（JSONL）、派生样本 |
 | `docs/baseline/` | 官方 Web Driver 事实、来源哈希、trace 格式、索引推导 |
-| `scripts/` | fixture 生成脚本（只读上游定义，仅产出派生数据） |
+| `scripts/` | fixture 与图标生成脚本（只读上游定义，仅产出派生数据） |
 
 ## 这是什么，不是什么
 
@@ -51,7 +56,9 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 音乐律动（实时推流） | **本仓库 v0.2** |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
 
-基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖；GUI 侧提示待 M4。
+基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、`profile apply|restore`、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖。GUI 的每个写设备动作都先弹窗说明同一风险，用户确认后才下发写命令；取消时零写命令（`tools/ui-smoke.mjs` 自动验证）。
+
+配置方案是主机侧数据，不是固件槽位：`nut108 profile save` 把设备当前的键位、宏、灯效、RGB 记录 3 与休眠存成一个方案（上限 10），`profile apply` 在一次写事务里按「键位 → 宏 → 灯效 → RGB → 休眠」逐阶段写入并读回，应用前自动备份，失败停在该阶段、不自动回滚，用 `profile restore` 恢复。官方 `keycode-profile.json` 可直接导入，按「仅键位」降级处理。
 
 ## 相关仓库
 

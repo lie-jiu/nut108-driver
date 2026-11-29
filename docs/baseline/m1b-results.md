@@ -239,3 +239,63 @@ revision 只按 2→3→4 推进，没有反复闪断；重连后 `probe` 读数
 - 抓包时踩到一个坑：同一 VID:PID 下有键盘（usage `0x06`）、raw HID（`0xFF60`）等多个接口，
   WebHID 按 VID/PID 过滤会先拿到键盘接口，`sendReport` 直接抛
   `NotAllowedError`。必须按 `collections[].usagePage === 0xFF60` 选设备。
+
+## 10. M4 真机验证（2026-11-29 20:19–20:43）
+
+环境：Windows，debug 构建（`nut108-app` / `nut108`），GUI 窗口加载 vite dev（1420），
+通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` + `tools/cdp-shot.mjs` 观察窗口。
+键盘 USB 有线连接，固件与 §1 相同。**没有做任何 GUI 点击写入**；写入全部走 CLI。
+
+### 10.1 GUI 只读冒烟
+
+| 观察项 | 结果 |
+|---|---|
+| 启动 | 窗口出现，单实例插件与托盘注册成功，无 panic，stderr 为空 |
+| 自动连接 | 前端 `bootstrap` 后调用 `connect_device`；标题栏 `已连接 · E554`、VIA 12、`signal-rgb`，`rev=1` |
+| 灯效页读数 | 效果 45 / 亮度 127 / 速度 175 / 色相 4 / 饱和度 0 |
+| RGB 记录 3 | 147 格读到，画布按设备 HS 着色 |
+| 设备摘要 | `product_name` 为空（首次枚举抖动，§8.1 已记），UI 兜底显示 `NUT108`；固件版本列显示 `—`（`firmware_version` 为空，原因未查） |
+| 灯效下拉 | 显示「未知效果（45）」：官方 16 项表不含 45，属如实展示，不要为了好看把它塞进表里 |
+
+### 10.2 方案：保存 → 原样写回（CLI）
+
+`nut108 profile save "M4 原样写回前"` 把设备当时状态存成方案，再 `profile apply` 把**同一份内容**写回。
+内容不变，因此这是一次「无损写回」，用来覆盖「Profile 应用后全量读回」与「真机回归 M2 整层改键 + M3 通道 3 RGB 写入/读回」。
+
+| 步骤 | 结果 |
+|---|---|
+| `profile save` | 5 层键位 / 宏有效 0 字节（容量 1380）/ 灯效 45·127·175·H4 S0 / RGB 147 格 / 休眠 7 分钟 |
+| 键位抽样 | 层 0 与层 2 各 110 个已分配键；层 1、层 3 是 Fn 媒体层（37 / 35 个）；层 4 只有 `QK_BOOTLOADER` 与 `KB(20)` |
+| `profile apply --dry-run` | 只打印阶段，`exit=0`，未写设备 |
+| `profile apply` | 自动备份 → `backups/pre-apply-<Unix 秒>.json`；**键位（5 层读回一致）→ 宏（0 字节）→ 灯效 → RGB（147 格读回一致）→ 休眠（7 分钟）**，全部 ✓，`exit=0` |
+| 独立交叉核对 | `keymap diff <写前备份>`：5 层全部一致；`rgb dump --record 3` 与方案比对 0 / 147 格不同；`sleep get` = 7 分钟 |
+| `profile restore <备份> --dry-run` | 备份文件被识别为完整方案，阶段打印正确（未真正恢复；恢复与应用走同一事务） |
+
+### 10.3 互斥与关窗
+
+| 观察项 | 结果 |
+|---|---|
+| GUI 持有设备时跑 `nut108 probe` | `设备已被其他进程占用: …\device-2312ee377aa6d9d5.lock`，CLI 不碰设备 |
+| 正常关闭主窗口（WM_CLOSE） | 进程退出，无残留 |
+| 关窗后再跑 `nut108 probe` | 成功，租约已释放 |
+| 关窗时的 stderr | 为空 |
+
+### 10.4 空闲占用（debug + dev server，只能当量级参考）
+
+已连接、无操作状态下用 `typeperf` 每 5 秒采样主进程 7 次（35 秒）：
+`% Processor Time` 全部为 `0.000000`，`Working Set - Private` 稳定在 4.97–5.02 MB，无增长。
+**未测**：WebView2 子进程树（`msedgewebview2.exe`）、release 构建的数据、连续 5 分钟以上的曲线。
+`Ready` 状态下 actor 只每 2 秒发一帧只读心跳，不轮询重连。
+
+### 10.5 副作用（与 M3 时相同，如实记录）
+
+原样写回对灯效**不是完全无损**：方案里存的是读回值 亮度 127 / H4 S0，写回 127 / S0（含 EEPROM 保存）之后，
+独立读回变成 **亮度 125 / H4 S4**——固件对亮度与饱和度做量化（§7.1 已记）。
+效果、速度、色相不变；肉眼无差别。要精确回到 127 / S0 只能用官方驱动重设，本项目读不到「设定值」只能读到「量化后的值」。
+其余阶段（键位 / 宏 / RGB / 休眠）写回前后逐字节一致。
+
+### 10.6 仍未验
+
+GUI 点击写入（改键 / 灯效 / RGB / 宏 / 方案应用）、取消弹窗后的真机零写帧、3D 逐键拾取、
+WebGL 失败回退矩阵、1080p + 125% 缩放与键盘焦点、release 构建的空闲占用与 3D 帧率。
+清单见 `HANDOFF.md` §6。
