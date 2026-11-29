@@ -1,0 +1,478 @@
+import { create } from "zustand";
+
+import { asApiError, call, subscribe } from "../api/client";
+import type {
+  ApplyOutcome,
+  ApplyProgress,
+  Bootstrap,
+  HsColor,
+  ImportOutcome,
+  KeyDiff,
+  KeyLayout,
+  KeycodeEntry,
+  Keymap,
+  LightingState,
+  MacroAction,
+  MacroView,
+  ProfileSummary,
+  Snapshot,
+  WriteFailed,
+} from "../api/types";
+
+/** 前端使用的键位布局（camelCase）。 */
+export interface KeyboardKey {
+  keyIndex: number;
+  matrixCell: number;
+  logicalLed: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface KeyboardLayout {
+  keys: KeyboardKey[];
+  width: number;
+  height: number;
+}
+
+function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
+  return {
+    keys: layout.keys.map((key) => ({
+      keyIndex: key.key_index,
+      matrixCell: key.matrix_cell,
+      logicalLed: key.logical_led,
+      x: key.x,
+      y: key.y,
+      w: key.w,
+      h: key.h,
+    })),
+    width: layout.width,
+    height: layout.height,
+  };
+}
+
+export type ToastKind = "info" | "success" | "error";
+
+export interface Toast {
+  kind: ToastKind;
+  text: string;
+}
+
+interface AppStore {
+  ready: boolean;
+  snapshot: Snapshot;
+  layout: KeyboardLayout | null;
+  keycodes: KeycodeEntry[];
+  keymap: Keymap | null;
+  lighting: LightingState | null;
+  rgb: HsColor[] | null;
+  macros: MacroView | null;
+  sleep: number | null;
+  profiles: ProfileSummary[];
+  brokenProfiles: string[];
+  version: string;
+  dataDir: string;
+  portable: boolean;
+  busy: string | null;
+  lastError: string | null;
+  toast: Toast | null;
+  progress: ApplyProgress | null;
+
+  bootstrap: () => Promise<void>;
+  connect: () => Promise<void>;
+  disconnect: () => Promise<void>;
+  refreshDeviceData: () => Promise<void>;
+  readKeymap: () => Promise<void>;
+  applyLayer: (layer: number, keys: number[]) => Promise<KeyDiff[]>;
+  applyLighting: (lighting: LightingState, save: boolean) => Promise<void>;
+  readRgb: (record: number) => Promise<void>;
+  applyRgb: (cells: HsColor[], save: boolean) => Promise<void>;
+  readMacros: () => Promise<void>;
+  writeMacros: (macros: MacroAction[][]) => Promise<void>;
+  writeSleep: (minutes: number) => Promise<void>;
+  saveProfile: (name: string) => Promise<string | null>;
+  renameProfile: (id: string, name: string) => Promise<void>;
+  duplicateProfile: (id: string, name: string) => Promise<void>;
+  deleteProfile: (id: string) => Promise<void>;
+  exportProfile: (id: string, path: string) => Promise<void>;
+  importProfile: (path: string) => Promise<ImportOutcome | null>;
+  applyProfile: (id: string) => Promise<ApplyOutcome | null>;
+  restoreProfile: (path: string) => Promise<ApplyOutcome | null>;
+  notify: (kind: ToastKind, text: string) => void;
+  clearToast: () => void;
+  setBusy: (label: string | null) => void;
+}
+
+const initialSnapshot: Snapshot = { device: null, state: "disconnected", revision: 0 };
+
+let subscribed = false;
+
+async function guard<T>(
+  set: (partial: Partial<AppStore>) => void,
+  label: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  set({ busy: label, lastError: null });
+  try {
+    return await action();
+  } finally {
+    set({ busy: null });
+  }
+}
+
+export const useApp = create<AppStore>((set, get) => {
+  function notify(kind: ToastKind, text: string): void {
+    set({ toast: { kind, text } });
+  }
+
+  function failure(error: unknown): void {
+    const shaped = asApiError(error);
+    set({ lastError: shaped.message });
+    notify("error", shaped.message);
+  }
+
+  async function refreshProfiles(): Promise<void> {
+    const listing = await call<{ profiles: ProfileSummary[]; broken: string[] }>("profile_list");
+    set({ profiles: listing.profiles, brokenProfiles: listing.broken });
+  }
+
+  return {
+    ready: false,
+    snapshot: initialSnapshot,
+    layout: null,
+    keycodes: [],
+    keymap: null,
+    lighting: null,
+    rgb: null,
+    macros: null,
+    sleep: null,
+    profiles: [],
+    brokenProfiles: [],
+    version: "",
+    dataDir: "",
+    portable: false,
+    busy: null,
+    lastError: null,
+    toast: null,
+    progress: null,
+
+    notify,
+    clearToast: () => {
+      set({ toast: null });
+    },
+    setBusy: (label) => {
+      set({ busy: label });
+    },
+
+    bootstrap: async () => {
+      try {
+        const payload = await call<Bootstrap>("get_bootstrap");
+        set({
+          ready: true,
+          snapshot: payload.snapshot,
+          layout: toKeyboardLayout(payload.layout),
+          keycodes: payload.keycodes,
+          profiles: payload.profiles,
+          brokenProfiles: payload.broken_profiles,
+          version: payload.version,
+          dataDir: payload.data_dir,
+          portable: payload.portable,
+          lastError: payload.last_error,
+        });
+        if (!subscribed) {
+          subscribed = true;
+          await subscribe<Snapshot>("device-state-changed", (snapshot) => {
+            if (snapshot.revision <= get().snapshot.revision) {
+              return;
+            }
+            set({ snapshot });
+            if (snapshot.state === "ready" && !get().keymap) {
+              void get().refreshDeviceData();
+            }
+          });
+          await subscribe<ApplyProgress>("write-progress", (progress) => {
+            set({ progress });
+          });
+          await subscribe<WriteFailed>("write-failed", (failed) => {
+            set({ lastError: failed.message });
+            get().notify("error", failed.message);
+          });
+          await subscribe<unknown>("keymap-updated", () => {
+            void get().readKeymap();
+          });
+        }
+        if (payload.snapshot.state !== "ready") {
+          // 启动时设备可能还没插好；主动试一次，失败留在空状态，不弹错
+          await get().connect();
+        } else {
+          await get().refreshDeviceData();
+        }
+      } catch (error) {
+        set({ ready: true });
+        failure(error);
+      }
+    },
+
+    connect: async () => {
+      try {
+        const snapshot = await guard(set, "正在连接设备…", () =>
+          call<Snapshot>("connect_device"),
+        );
+        set({ snapshot, lastError: null });
+        await get().refreshDeviceData();
+      } catch (error) {
+        const shaped = asApiError(error);
+        set({ lastError: shaped.message });
+        // 设备不在是常态，不弹 toast；只有被占用等异常才提示
+        if (shaped.code !== "transport") {
+          notify("error", shaped.message);
+        }
+      }
+    },
+
+    disconnect: async () => {
+      try {
+        const snapshot = await guard(set, "正在断开…", () =>
+          call<Snapshot>("disconnect_device"),
+        );
+        set({ snapshot, keymap: null, lighting: null, rgb: null, macros: null, sleep: null });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    refreshDeviceData: async () => {
+      if (get().snapshot.state !== "ready") {
+        return;
+      }
+      await get().readKeymap();
+      try {
+        const [lighting, rgb, macros, sleep] = await Promise.all([
+          call<LightingState>("read_lighting"),
+          call<HsColor[]>("read_rgb", { record: 3 }),
+          call<MacroView>("read_macros"),
+          call<number>("read_sleep"),
+        ]);
+        set({ lighting, rgb, macros, sleep });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    readKeymap: async () => {
+      try {
+        const keymap = await call<Keymap>("read_keymap");
+        set({ keymap });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    applyLayer: async (layer, keys) => {
+      const diffs = await guard(set, "正在写入键位…", () =>
+        call<KeyDiff[]>("apply_layer", { layer, keys }),
+      );
+      if (diffs.length === 0) {
+        notify("success", `第 ${layer + 1} 层写入并读回一致`);
+      } else {
+        notify("error", `第 ${layer + 1} 层读回有 ${diffs.length} 处差异`);
+      }
+      return diffs;
+    },
+
+    applyLighting: async (lighting, save) => {
+      const readback = await guard(set, "正在写入灯效…", () =>
+        call<LightingState>("apply_lighting", { lighting, save }),
+      );
+      set({ lighting: readback });
+      notify("success", "灯效已写入并读回");
+    },
+
+    readRgb: async (record) => {
+      try {
+        const rgb = await call<HsColor[]>("read_rgb", { record });
+        set({ rgb });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    applyRgb: async (cells, save) => {
+      const result = await guard(set, "正在写入逐键颜色（147 格）…", () =>
+        call<{ mismatched: number }>("apply_rgb", { cells, save }),
+      );
+      set({ rgb: cells });
+      if (result.mismatched === 0) {
+        notify("success", `147 格已写入并读回一致${save ? "（已保存）" : ""}`);
+      } else {
+        notify("error", `${result.mismatched} 格读回不一致`);
+      }
+    },
+
+    readMacros: async () => {
+      try {
+        const macros = await call<MacroView>("read_macros");
+        set({ macros });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    writeMacros: async (macros) => {
+      const result = await guard(set, "正在写入宏…", () =>
+        call<{ verified: boolean; bytes: number }>("write_macros", { macros }),
+      );
+      if (result.verified) {
+        notify("success", `宏已写入并读回一致（${result.bytes} 字节）`);
+      } else {
+        notify("error", "宏读回不一致");
+      }
+      await get().readMacros();
+    },
+
+    writeSleep: async (minutes) => {
+      const readback = await guard(set, "正在写入休眠…", () =>
+        call<number>("write_sleep", { minutes }),
+      );
+      set({ sleep: readback });
+      notify("success", `休眠时间已设为 ${readback} 分钟`);
+    },
+
+    saveProfile: async (name) => {
+      try {
+        const profile = await guard(set, "正在读取设备并保存方案…", () =>
+          call<{ id: string; name: string }>("profile_save", { name }),
+        );
+        await refreshProfiles();
+        notify("success", `已保存方案「${profile.name}」`);
+        return profile.id;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+
+    renameProfile: async (id, name) => {
+      try {
+        await guard(set, "正在重命名…", () => call("profile_rename", { id, name }));
+        await refreshProfiles();
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    duplicateProfile: async (id, name) => {
+      try {
+        await guard(set, "正在复制…", () => call("profile_duplicate", { id, name }));
+        await refreshProfiles();
+        notify("success", `已复制为「${name}」`);
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    deleteProfile: async (id) => {
+      try {
+        await guard(set, "正在删除…", () => call("profile_delete", { id }));
+        await refreshProfiles();
+        notify("success", "方案已删除");
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    exportProfile: async (id, path) => {
+      try {
+        const saved = await guard(set, "正在导出…", () =>
+          call<string>("profile_export", { id, path }),
+        );
+        notify("success", `已导出到 ${saved}`);
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    importProfile: async (path) => {
+      try {
+        const outcome = await guard(set, "正在导入…", () =>
+          call<ImportOutcome>("profile_import", { path }),
+        );
+        await refreshProfiles();
+        notify(
+          "success",
+          `已导入「${outcome.profile.name}」${outcome.degraded ? "（仅键位）" : ""}`,
+        );
+        return outcome;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+
+    applyProfile: async (id) => {
+      try {
+        const outcome = await guard(set, "正在应用方案（键位 → 宏 → 灯效 → RGB → 休眠）…", () =>
+          call<ApplyOutcome>("profile_apply", { id }),
+        );
+        await get().refreshDeviceData();
+        if (outcome.report.complete) {
+          notify("success", "方案已全部应用并读回一致");
+        } else {
+          notify(
+            "error",
+            `应用在「${outcome.report.failed_stage ?? "未知"}」阶段失败；备份：${outcome.backup_path ?? "—"}`,
+          );
+        }
+        return outcome;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+
+    restoreProfile: async (path) => {
+      try {
+        const outcome = await guard(set, "正在恢复备份…", () =>
+          call<ApplyOutcome>("profile_restore", { path }),
+        );
+        await get().refreshDeviceData();
+        notify(
+          outcome.report.complete ? "success" : "error",
+          outcome.report.complete ? "备份已恢复" : "恢复未完成，见阶段明细",
+        );
+        return outcome;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+  };
+});
+
+/** 全局确认框：所有写设备动作都必须先经过它。 */
+export interface ConfirmOptions {
+  title: string;
+  body: string;
+  confirmLabel?: string;
+  danger?: boolean;
+}
+
+interface ConfirmStore {
+  pending: (ConfirmOptions & { resolve: (value: boolean) => void }) | null;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
+  settle: (value: boolean) => void;
+}
+
+export const useConfirm = create<ConfirmStore>((set, get) => ({
+  pending: null,
+  confirm: (options) =>
+    new Promise<boolean>((resolve) => {
+      set({ pending: { ...options, resolve } });
+    }),
+  settle: (value) => {
+    const pending = get().pending;
+    set({ pending: null });
+    pending?.resolve(value);
+  },
+}));

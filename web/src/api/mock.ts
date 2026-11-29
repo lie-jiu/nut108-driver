@@ -1,0 +1,439 @@
+/**
+ * 浏览器预览用的假设备。
+ *
+ * 只在 `pnpm dev` 且没有 Tauri 宿主时启用：让 UI 能完整点通（改键、灯效、宏、
+ * 方案），不冒充真机验收。所有数值都标了来源或明确写成示例。
+ */
+/* oxlint-disable no-underscore-dangle -- 调试句柄沿用 `__TAURI_INTERNALS__` 的双下划线惯例 */
+import fixture from "../../../fixtures/layout/nut108-layout.json";
+
+import type {
+  ApplyOutcome,
+  ApplyReport,
+  Bootstrap,
+  DeviceInfo,
+  HsColor,
+  KeyLayout,
+  Keymap,
+  KeycodeEntry,
+  LightingState,
+  MacroAction,
+  MacroView,
+  ProfileListing,
+  ProfileSummary,
+  Snapshot,
+} from "./types";
+
+type Listener = (payload: unknown) => void;
+
+const listeners = new Map<string, Set<Listener>>();
+
+function emit(event: string, payload: unknown): void {
+  for (const listener of listeners.get(event) ?? []) {
+    listener(payload);
+  }
+}
+
+export function mockListen(event: string, handler: (payload: unknown) => void): () => void {
+  const set = listeners.get(event) ?? new Set<Listener>();
+  set.add(handler);
+  listeners.set(event, set);
+  return () => {
+    set.delete(handler);
+  };
+}
+
+const MATRIX_CELLS = 147;
+const LAYERS = 5;
+
+/** 每个命令的调用次数；冒烟脚本用 `window.__nut108Mock.calls` 断言「零写命令」。 */
+const calls: Record<string, number> = {};
+if (typeof window !== "undefined") {
+  (window as unknown as { __nut108Mock?: unknown }).__nut108Mock = { calls };
+}
+
+interface MockProfile {
+  id: string;
+  name: string;
+  updated_at: string;
+  source: "capture" | "import" | "official-import" | "duplicate";
+  partial: boolean;
+  keymap: number[][];
+  lighting: LightingState;
+  rgb: HsColor[];
+  macros: MacroAction[][];
+  sleep: number;
+}
+
+const state = {
+  connected: false,
+  revision: 1,
+  keymap: Array.from({ length: LAYERS }, () => new Array<number>(MATRIX_CELLS).fill(0)),
+  lighting: {
+    effect: 45,
+    brightness: 127,
+    speed: 175,
+    color: { h: 4, s: 0 },
+  } as LightingState,
+  rgb: Array.from({ length: MATRIX_CELLS }, (_, cell) => ({
+    h: Math.round((cell * 255) / MATRIX_CELLS),
+    s: 200,
+  })) as HsColor[],
+  macros: [
+    [
+      { kind: "tap", keycode: 0x0b },
+      { kind: "delay", ms: 120 },
+      { kind: "tap", keycode: 0x28 },
+    ],
+    [{ kind: "down", keycode: 0xe1 }, { kind: "tap", keycode: 0x1e }, { kind: "up", keycode: 0xe1 }],
+  ] as MacroAction[][],
+  sleep: 7,
+  profiles: [] as MockProfile[],
+};
+
+const device: DeviceInfo = {
+  path: "mock://nut108",
+  product_name: "NUT108 (浏览器预览)",
+  vendor_id: 0x342d,
+  product_id: 0xe554,
+  serial: "MOCK",
+  via_protocol: 12,
+  firmware_version: "1.0.0",
+  firmware_kind: "signal-rgb",
+};
+
+function snapshot(): Snapshot {
+  return {
+    device: state.connected ? device : null,
+    state: state.connected ? "ready" : "disconnected",
+    revision: state.revision,
+  };
+}
+
+function fail(code: string, message: string): never {
+  throw { code, message };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function toKeyLayout(): KeyLayout {
+  return {
+    keys: fixture.keys.map((key) => ({
+      key_index: key.key_index,
+      matrix_cell: key.matrix_cell,
+      logical_led: key.logical_led,
+      x: key.x,
+      y: key.y,
+      w: key.w,
+      h: key.h,
+    })),
+    width: fixture.keys.reduce((max, key) => Math.max(max, key.x + key.w), 0),
+    height: fixture.keys.reduce((max, key) => Math.max(max, key.y + key.h), 0),
+  };
+}
+
+const KEYCODES: KeycodeEntry[] = [
+  { raw: 0x0000, name: "KC_NO", category: "special" },
+  { raw: 0x0001, name: "KC_TRNS", category: "special" },
+  ...[
+    [0x04, "KC_A"],
+    [0x05, "KC_B"],
+    [0x06, "KC_C"],
+    [0x07, "KC_D"],
+    [0x08, "KC_E"],
+    [0x09, "KC_F"],
+    [0x0a, "KC_G"],
+    [0x0b, "KC_H"],
+    [0x0c, "KC_I"],
+    [0x0d, "KC_J"],
+    [0x0e, "KC_K"],
+    [0x0f, "KC_L"],
+    [0x10, "KC_M"],
+    [0x11, "KC_N"],
+    [0x12, "KC_O"],
+    [0x13, "KC_P"],
+    [0x14, "KC_Q"],
+    [0x15, "KC_R"],
+    [0x16, "KC_S"],
+    [0x17, "KC_T"],
+    [0x18, "KC_U"],
+    [0x19, "KC_V"],
+    [0x1a, "KC_W"],
+    [0x1b, "KC_X"],
+    [0x1c, "KC_Y"],
+    [0x1d, "KC_Z"],
+    [0x1e, "KC_1"],
+    [0x1f, "KC_2"],
+    [0x20, "KC_3"],
+    [0x21, "KC_4"],
+    [0x22, "KC_5"],
+    [0x23, "KC_6"],
+    [0x24, "KC_7"],
+    [0x25, "KC_8"],
+    [0x26, "KC_9"],
+    [0x27, "KC_0"],
+    [0x28, "KC_ENTER"],
+    [0x29, "KC_ESC"],
+    [0x2a, "KC_BSPC"],
+    [0x2b, "KC_TAB"],
+    [0x2c, "KC_SPACE"],
+    [0x39, "KC_CAPS"],
+    [0x4f, "KC_RIGHT"],
+    [0x50, "KC_LEFT"],
+    [0x51, "KC_DOWN"],
+    [0x52, "KC_UP"],
+    [0xe0, "KC_LCTL"],
+    [0xe1, "KC_LSFT"],
+    [0xe2, "KC_LALT"],
+    [0xe3, "KC_LGUI"],
+    [0xe4, "KC_RCTL"],
+    [0xe5, "KC_RSFT"],
+  ].map(([raw, name]) => ({
+    raw: raw as number,
+    name: name as string,
+    category: "basic" as const,
+  })),
+  ...[0, 1, 2, 3, 4].flatMap((layer) =>
+    [`MO(${layer})`, `TG(${layer})`, `TO(${layer})`, `DF(${layer})`].map((name, index) => ({
+      raw: 0x5200 + (layer << 5) + index,
+      name,
+      category: "layer" as const,
+    })),
+  ),
+  ...Array.from({ length: 16 }, (_, index) => ({
+    raw: 0x7700 + index,
+    name: `MACRO(${index})`,
+    category: "macro" as const,
+  })),
+];
+
+let nextId = 1;
+
+function summary(profile: MockProfile): ProfileSummary {
+  return {
+    id: profile.id,
+    name: profile.name,
+    updated_at: profile.updated_at,
+    source: profile.source,
+    partial: profile.partial,
+    device: {
+      vendor_id: device.vendor_id,
+      product_id: device.product_id,
+      rows: 7,
+      cols: 21,
+      layers: LAYERS,
+      firmware_kind: device.firmware_kind,
+    },
+  };
+}
+
+function cloneKeymap(): number[][] {
+  return state.keymap.map((layer) => [...layer]);
+}
+
+function applyReport(stages: ApplyReport["stages"]): ApplyReport {
+  const failed = stages.find((stage) => !stage.ok);
+  return {
+    stages,
+    complete: !failed,
+    ...(failed ? { failed_stage: failed.stage } : {}),
+    may_have_partially_written: Boolean(failed),
+  };
+}
+
+function findProfile(id: string): MockProfile {
+  const profile = state.profiles.find((item) => item.id === id);
+  if (!profile) {
+    fail("profile", `方案 ${id} 不存在`);
+  }
+  return profile;
+}
+
+export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  calls[command] = (calls[command] ?? 0) + 1;
+  switch (command) {
+    case "get_bootstrap": {
+      const payload: Bootstrap = {
+        snapshot: snapshot(),
+        version: "0.0.0-mock",
+        layout: toKeyLayout(),
+        profiles: state.profiles.map(summary),
+        broken_profiles: [],
+        portable: false,
+        last_error: null,
+        keycodes: KEYCODES,
+        data_dir: "（浏览器预览，无数据目录）",
+      };
+      return payload as T;
+    }
+    case "get_snapshot":
+      return snapshot() as T;
+    case "connect_device": {
+      await delay(350);
+      state.connected = true;
+      state.revision += 1;
+      const next = snapshot();
+      emit("device-state-changed", next);
+      return next as T;
+    }
+    case "disconnect_device": {
+      state.connected = false;
+      state.revision += 1;
+      const next = snapshot();
+      emit("device-state-changed", next);
+      return next as T;
+    }
+    case "read_keymap": {
+      const payload: Keymap = {
+        layers: LAYERS,
+        rows: 7,
+        cols: 21,
+        keycodes: state.keymap.flat(),
+      };
+      return payload as T;
+    }
+    case "apply_layer": {
+      const layer = Number(args?.["layer"] ?? 0);
+      const keys = (args?.["keys"] as number[] | undefined) ?? [];
+      if (keys.length !== MATRIX_CELLS) {
+        fail("protocol", `一层需要 ${MATRIX_CELLS} 个键码，收到 ${keys.length}`);
+      }
+      state.keymap[layer] = [...keys];
+      emit("keymap-updated", { layer, mismatches: 0 });
+      return [] as T;
+    }
+    case "read_lighting":
+      return state.lighting as T;
+    case "apply_lighting": {
+      const lighting = args?.["lighting"] as LightingState | undefined;
+      if (!lighting) {
+        fail("protocol", "缺少 lighting");
+      }
+      state.lighting = lighting;
+      emit("lighting-updated", lighting);
+      return lighting as T;
+    }
+    case "read_rgb": {
+      const record = Number(args?.["record"] ?? 0);
+      if (record !== 3) {
+        return new Array<HsColor>(MATRIX_CELLS).fill({ h: 0, s: 0 }) as T;
+      }
+      return [...state.rgb] as T;
+    }
+    case "apply_rgb": {
+      const cells = (args?.["cells"] as HsColor[] | undefined) ?? [];
+      if (cells.length !== MATRIX_CELLS) {
+        fail("protocol", "RGB 需要 147 格");
+      }
+      state.rgb = [...cells];
+      emit("rgb-updated", { mismatched: 0 });
+      return { mismatched: 0 } as T;
+    }
+    case "read_macros": {
+      const payload: MacroView = {
+        count: 16,
+        capacity: 1380,
+        used: state.macros.flat().length * 3,
+        macros: state.macros,
+        warning: null,
+      };
+      return payload as T;
+    }
+    case "write_macros": {
+      state.macros = (args?.["macros"] as MacroAction[][] | undefined) ?? [];
+      return { verified: true, bytes: state.macros.flat().length * 3 } as T;
+    }
+    case "read_sleep":
+      return state.sleep as T;
+    case "write_sleep": {
+      state.sleep = Number(args?.["minutes"] ?? 0);
+      return state.sleep as T;
+    }
+    case "profile_list": {
+      const payload: ProfileListing = { profiles: state.profiles.map(summary), broken: [] };
+      return payload as T;
+    }
+    case "profile_show":
+      return findProfile(String(args?.["id"])) as T;
+    case "profile_save": {
+      const name = String(args?.["name"] ?? "未命名");
+      const profile: MockProfile = {
+        id: `mock-${nextId++}`,
+        name,
+        updated_at: new Date().toISOString(),
+        source: "capture",
+        partial: false,
+        keymap: cloneKeymap(),
+        lighting: state.lighting,
+        rgb: [...state.rgb],
+        macros: state.macros.map((macro) => [...macro]),
+        sleep: state.sleep,
+      };
+      state.profiles = [profile, ...state.profiles];
+      return profile as T;
+    }
+    case "profile_rename": {
+      const profile = findProfile(String(args?.["id"]));
+      profile.name = String(args?.["name"] ?? profile.name);
+      profile.updated_at = new Date().toISOString();
+      return profile as T;
+    }
+    case "profile_duplicate": {
+      const source = findProfile(String(args?.["id"]));
+      const copy: MockProfile = {
+        ...source,
+        id: `mock-${nextId++}`,
+        name: String(args?.["name"] ?? `${source.name} 副本`),
+        source: "duplicate",
+        updated_at: new Date().toISOString(),
+        keymap: source.keymap.map((layer) => [...layer]),
+      };
+      state.profiles = [copy, ...state.profiles];
+      return copy as T;
+    }
+    case "profile_delete": {
+      const id = String(args?.["id"]);
+      state.profiles = state.profiles.filter((profile) => profile.id !== id);
+      return undefined as T;
+    }
+    case "profile_export":
+      return `（浏览器预览无法导出）${String(args?.["path"] ?? "")}` as T;
+    case "profile_import":
+      return fail("io", "浏览器预览无法读取本地文件") as never;
+    case "profile_apply": {
+      const profile = findProfile(String(args?.["id"]));
+      state.keymap = profile.keymap.map((layer) => [...layer]);
+      state.lighting = profile.lighting;
+      state.rgb = [...profile.rgb];
+      state.macros = profile.macros.map((macro) => [...macro]);
+      state.sleep = profile.sleep;
+      const outcome: ApplyOutcome = {
+        report: applyReport([
+          { stage: "keymap", ok: true, skipped: false, detail: "5 层读回一致" },
+          { stage: "macros", ok: true, skipped: false, detail: "读回一致" },
+          { stage: "lighting", ok: true, skipped: false, detail: "读回一致" },
+          { stage: "rgb", ok: true, skipped: false, detail: "147 格读回一致" },
+          { stage: "sleep", ok: true, skipped: false, detail: "7 分钟" },
+        ]),
+        backup_path: "（浏览器预览不落盘）",
+      };
+      return outcome as T;
+    }
+    case "profile_restore":
+      return fail("io", "浏览器预览无法读取本地文件") as never;
+    case "app_data_dir":
+      return "（浏览器预览，无数据目录）" as T;
+    case "device_state":
+      return (state.connected ? "ready" : "disconnected") as T;
+    case "keycode_catalog":
+      return KEYCODES as T;
+    case "get_layout":
+      return toKeyLayout() as T;
+    default:
+      fail("unknown-command", `浏览器预览未实现命令 ${command}`);
+  }
+}

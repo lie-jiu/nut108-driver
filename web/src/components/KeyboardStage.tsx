@@ -1,0 +1,168 @@
+import { Button, Group, SegmentedControl, Text } from "@mantine/core";
+import {
+  Component,
+  Suspense,
+  lazy,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+import type { KeyboardKey, KeyboardLayout } from "../store/app";
+import { Keyboard2D } from "./Keyboard2D";
+
+const Keyboard3D = lazy(async () => {
+  const module = await import("./Keyboard3D");
+  return { default: module.Keyboard3D };
+});
+
+function hasWebgl(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+class StageBoundary extends Component<
+  { onFail: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onFail();
+  }
+
+  override render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+interface Props {
+  layout: KeyboardLayout;
+  selected: number | null;
+  onSelect: (keyIndex: number) => void;
+  colorOf: (key: KeyboardKey) => string;
+  labelOf?: (key: KeyboardKey) => string;
+  /** 3D 需要 HSL 三元组。 */
+  colorOfHsl: (key: KeyboardKey) => [number, number, number];
+}
+
+const MODE_KEY = "nut108.viewMode";
+
+/** 3D/2D 主画布：3D 懒加载，失败或低性能自动退回 2D，功能不丢。 */
+export function KeyboardStage({ layout, selected, onSelect, colorOf, labelOf, colorOfHsl }: Props) {
+  const [webgl, setWebgl] = useState(false);
+  const [mode, setMode] = useState<"3d" | "2d">("3d");
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
+
+  useEffect(() => {
+    const available = hasWebgl();
+    setWebgl(available);
+    const saved = window.localStorage.getItem(MODE_KEY);
+    // `?view=2d` 方便截图与排障，不改变持久化偏好
+    const forced = new URLSearchParams(window.location.search).get("view");
+    if (!available) {
+      setMode("2d");
+      setFallbackReason("WebGL 不可用");
+    } else if (forced === "2d" || forced === "3d") {
+      setMode(forced);
+    } else if (saved === "2d" || saved === "3d") {
+      setMode(saved);
+    }
+  }, []);
+
+  function switchMode(next: "3d" | "2d"): void {
+    setMode(next);
+    window.localStorage.setItem(MODE_KEY, next);
+  }
+
+  function fallBack(reason: string): void {
+    setWebgl(false);
+    setMode("2d");
+    setFallbackReason(reason);
+  }
+
+  const effective = webgl ? mode : "2d";
+
+  return (
+    <div className="stage">
+      <div className="stage-toolbar">
+        <Group gap="xs">
+          <SegmentedControl
+            size="xs"
+            value={effective}
+            onChange={(value) => {
+              switchMode(value === "2d" ? "2d" : "3d");
+            }}
+            data={[
+              { label: "3D", value: "3d", disabled: !webgl },
+              { label: "2D", value: "2d" },
+            ]}
+          />
+          {fallbackReason ? (
+            <Text size="xs" c="orange">
+              已回退到 2D：{fallbackReason}
+            </Text>
+          ) : null}
+        </Group>
+        {selected === null ? (
+          <Text size="xs" c="dimmed">
+            点一个键帽选中（精确赋值也能用下方键码搜索）
+          </Text>
+        ) : null}
+      </div>
+
+      <div className="stage-canvas">
+        {effective === "3d" ? (
+          <StageBoundary onFail={() => fallBack("3D 渲染出错")}>
+            <Suspense fallback={<div className="stage-loading">正在加载 3D 场景…</div>}>
+              <Keyboard3D
+                layout={layout}
+                selected={selected}
+                onSelect={onSelect}
+                colorOf={colorOfHsl}
+                reducedMotion={reducedMotion}
+              />
+            </Suspense>
+          </StageBoundary>
+        ) : (
+          <div className="kb2d-wrap">
+            <Keyboard2D
+              layout={layout}
+              selected={selected}
+              onSelect={onSelect}
+              colorOf={colorOf}
+              {...(labelOf ? { labelOf } : {})}
+            />
+          </div>
+        )}
+      </div>
+
+      {effective === "2d" && webgl ? (
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          onClick={() => {
+            setFallbackReason(null);
+            switchMode("3d");
+          }}
+        >
+          切回 3D
+        </Button>
+      ) : null}
+    </div>
+  );
+}

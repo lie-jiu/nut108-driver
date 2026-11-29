@@ -1,0 +1,227 @@
+/**
+ * 与 Rust 侧 serde 输出一一对应的类型。
+ *
+ * 命名刻意保持 snake_case：Rust 的 `KeyLayout` / `Profile` 直接序列化，
+ * 前端再做一层 camelCase 转换只会制造两套字段名。
+ */
+
+export type DeviceState = "disconnected" | "connecting" | "ready" | "servicing";
+
+export type FirmwareKind = "stock" | "signal-rgb" | "unknown";
+
+export interface DeviceInfo {
+  path: string;
+  product_name: string;
+  vendor_id: number;
+  product_id: number;
+  serial: string | null;
+  via_protocol: number;
+  firmware_version: string | null;
+  firmware_kind: FirmwareKind;
+}
+
+export interface Snapshot {
+  device: DeviceInfo | null;
+  state: DeviceState;
+  revision: number;
+}
+
+export interface KeyLayoutItem {
+  key_index: number;
+  matrix_cell: number;
+  logical_led: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface KeyLayout {
+  keys: KeyLayoutItem[];
+  width: number;
+  height: number;
+}
+
+export interface DeviceScope {
+  vendor_id: number;
+  product_id: number;
+  rows: number;
+  cols: number;
+  layers: number;
+  firmware_kind: FirmwareKind;
+}
+
+export type ProfileSource = "capture" | "import" | "official-import" | "duplicate";
+
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  updated_at: string;
+  source: ProfileSource;
+  partial: boolean;
+  device: DeviceScope;
+}
+
+export interface HsColor {
+  h: number;
+  s: number;
+}
+
+export interface LightingState {
+  effect: number;
+  brightness: number;
+  speed: number;
+  color: HsColor;
+}
+
+export interface Keymap {
+  layers: number;
+  rows: number;
+  cols: number;
+  keycodes: number[];
+}
+
+export interface KeyDiff {
+  cell: number;
+  expected: number;
+  actual: number;
+}
+
+export type KeycodeCategory =
+  | "special"
+  | "basic"
+  | "extended"
+  | "layer"
+  | "macro"
+  | "custom";
+
+export interface KeycodeEntry {
+  raw: number;
+  name: string;
+  category: KeycodeCategory;
+}
+
+export interface Bootstrap {
+  snapshot: Snapshot;
+  version: string;
+  layout: KeyLayout;
+  profiles: ProfileSummary[];
+  broken_profiles: string[];
+  portable: boolean;
+  last_error: string | null;
+  keycodes: KeycodeEntry[];
+  data_dir: string;
+}
+
+export interface ProfileListing {
+  profiles: ProfileSummary[];
+  broken: string[];
+}
+
+export type MacroAction =
+  | { kind: "tap"; keycode: number }
+  | { kind: "down"; keycode: number }
+  | { kind: "up"; keycode: number }
+  | { kind: "delay"; ms: number };
+
+export interface MacroView {
+  count: number;
+  capacity: number;
+  used: number;
+  macros: MacroAction[][];
+  warning: string | null;
+}
+
+export interface MacroWriteResult {
+  verified: boolean;
+  bytes: number;
+}
+
+export type WriteStage = "keymap" | "macros" | "lighting" | "rgb" | "sleep";
+
+export type StageStatus = "started" | "finished" | "failed";
+
+export interface ApplyProgress {
+  stage: WriteStage;
+  status: StageStatus;
+  detail?: string;
+}
+
+export interface StageReport {
+  stage: WriteStage;
+  ok: boolean;
+  skipped: boolean;
+  detail?: string;
+}
+
+export interface ApplyReport {
+  stages: StageReport[];
+  complete: boolean;
+  failed_stage?: WriteStage;
+  may_have_partially_written: boolean;
+}
+
+export interface ApplyOutcome {
+  report: ApplyReport;
+  backup_path?: string;
+}
+
+export interface WriteFailed {
+  stage: WriteStage;
+  message: string;
+  may_have_partially_written: boolean;
+  device_updated: boolean;
+}
+
+export interface ImportOutcome {
+  profile: {
+    id: string;
+    name: string;
+    source: ProfileSource;
+  };
+  degraded: boolean;
+  warnings: string[];
+}
+
+export interface ApiError {
+  code: string;
+  message: string;
+}
+
+/** 官方页面占用提示：所有写操作弹窗都必须带这段说明。 */
+export const WEBHID_WARNING =
+  "官方网页驱动（WebHID）不参与本驱动的文件租约，两边同时写入会互相覆盖，可能导致键位、宏或灯效错乱。写入前请关闭官方驱动页面；本应用无法自动检测它是否打开。";
+
+export const STAGE_LABEL: Record<WriteStage, string> = {
+  keymap: "键位",
+  macros: "宏",
+  lighting: "灯效",
+  rgb: "RGB",
+  sleep: "休眠",
+};
+
+/** 官方 16 项灯效（effect 是 QMK rgb_matrix 效果 ID）。 */
+export const LIGHTING_EFFECTS: Array<{ effect: number; label: string }> = [
+  { effect: 2, label: "单色常亮" },
+  { effect: 5, label: "单色呼吸" },
+  { effect: 6, label: "红尘滚滚" },
+  { effect: 9, label: "吉祥风火轮" },
+  { effect: 13, label: "风吹麦浪" },
+  { effect: 15, label: "勇往直前" },
+  { effect: 16, label: "顶峰相聚" },
+  { effect: 24, label: "璀璨星河" },
+  { effect: 25, label: "万家灯火" },
+  { effect: 26, label: "左右逢源" },
+  { effect: 29, label: "星河灿烂" },
+  { effect: 30, label: "星火燎原" },
+  { effect: 33, label: "点石成金" },
+  { effect: 34, label: "锦上添花" },
+  { effect: 35, label: "昙花一现" },
+  { effect: 43, label: "一呼百应" },
+];
+
+/** 官方滑条范围（布局 JSON `lighting.speed` / `lighting.lightness`）。 */
+export const LIGHTING_RANGES = {
+  brightness: { min: 0, max: 180, step: 36 },
+  speed: { min: 51, max: 255, step: 51 },
+} as const;

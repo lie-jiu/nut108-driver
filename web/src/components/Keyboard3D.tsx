@@ -3,12 +3,16 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { hsToHsl, keyHs, type Nut108Layout } from "./layout";
+import type { KeyboardKey, KeyboardLayout } from "../store/app";
 
 interface Props {
-  layout: Nut108Layout;
+  layout: KeyboardLayout;
   selected: number | null;
   onSelect: (keyIndex: number) => void;
+  /** 返回 `[h, s, l]`（0–1）。 */
+  colorOf: (key: KeyboardKey) => [number, number, number];
+  /** 关闭 spring/动画（reduced-motion）。 */
+  reducedMotion?: boolean;
 }
 
 interface PlacedKey {
@@ -20,9 +24,9 @@ interface PlacedKey {
 
 /**
  * 109 颗键用一个 InstancedMesh 绘制：一次 draw call。
- * 颜色走 `instanceColor`，选中的键置白；`frameloop="demand"` 下由 effect 触发重绘。
+ * 颜色走 `instanceColor`，选中键混白；`frameloop="demand"` 下由 effect 触发重绘。
  */
-function Keycaps({ layout, selected, onSelect }: Props) {
+function Keycaps({ layout, selected, onSelect, colorOf }: Omit<Props, "reducedMotion">) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const { invalidate } = useThree();
   const scratch = useMemo(() => new THREE.Object3D(), []);
@@ -33,8 +37,7 @@ function Keycaps({ layout, selected, onSelect }: Props) {
     () =>
       layout.keys.map((key) => ({
         keyIndex: key.keyIndex,
-        hsl: hsToHsl(keyHs(key, layout)),
-        // 布局坐标（0..22, 0..6.5）平移到以中心为原点
+        hsl: colorOf(key),
         position: [
           key.x + key.w / 2 - layout.width / 2,
           key.h / 2,
@@ -42,7 +45,7 @@ function Keycaps({ layout, selected, onSelect }: Props) {
         ],
         scale: [key.w * 0.92, Math.max(key.h, 0.6), key.h * 0.92],
       })),
-    [layout],
+    [layout, colorOf],
   );
 
   useEffect(() => {
@@ -95,22 +98,43 @@ function Keycaps({ layout, selected, onSelect }: Props) {
   );
 }
 
-/** 3D 键盘 spike：合并几何 + 按需渲染。M4 再把 VIA 的键帽/外壳移植进来。 */
-export function Keyboard3D({ layout, selected, onSelect }: Props) {
+/** 按画布宽高比把相机拉到刚好容下整块键盘的位置。 */
+function FitCamera({ width }: { width: number }) {
+  const { camera, size } = useThree();
+
+  useEffect(() => {
+    const perspective = camera as THREE.PerspectiveCamera;
+    const verticalFov = (perspective.fov * Math.PI) / 180;
+    const aspect = size.width / Math.max(size.height, 1);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * aspect);
+    const byWidth = width / 2 / Math.tan(horizontalFov / 2);
+    const byDepth = 3.6 / Math.tan(verticalFov / 2);
+    const distance = Math.max(10, byWidth * 1.1, byDepth * 1.1);
+    camera.position.set(0, distance * 0.66, distance * 0.75);
+    camera.lookAt(0, 0.2, 0);
+    camera.updateProjectionMatrix();
+  }, [camera, size, width]);
+
+  return null;
+}
+
+/** 3D 键盘：合并几何 + 按需渲染。 */
+export function Keyboard3D({ layout, selected, onSelect, colorOf }: Props) {
   return (
     <Canvas
       frameloop="demand"
       dpr={[1, 1.5]}
       shadows
-      camera={{ position: [0, 16, 14], fov: 42 }}
+      camera={{ position: [0, 12.5, 11.5], fov: 45 }}
       gl={{ antialias: true }}
       style={{ width: "100%", height: "100%" }}
     >
       <color attach="background" args={["#111318"]} />
       <ambientLight intensity={0.45} />
       <directionalLight position={[8, 18, 10]} intensity={0.9} castShadow />
-      <Keycaps layout={layout} selected={selected} onSelect={onSelect} />
-      <OrbitControls enablePan={false} minDistance={10} maxDistance={40} />
+      <FitCamera width={layout.width} />
+      <Keycaps layout={layout} selected={selected} onSelect={onSelect} colorOf={colorOf} />
+      <OrbitControls enablePan={false} target={[0, 0.2, 0]} minDistance={8} maxDistance={34} />
     </Canvas>
   );
 }
