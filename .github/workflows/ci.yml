@@ -63,6 +63,11 @@ jobs:
       - name: Tauri 编译（双工具链，挡 MSRV 漂移）
         run: cargo check -p nut108-app --features tauri --locked
 
+      # `custom-protocol` 不开时 tauri::is_dev() 恒为 true：release 会去连 devUrl 而不是嵌前端。
+      # 这里固定校验打包组合，防止再次出现「双击白屏」。
+      - name: 打包 feature 组合（custom-protocol）
+        run: cargo check --release -p nut108-app --features tauri,custom-protocol --locked
+
   web:
     name: web
     runs-on: ubuntu-latest

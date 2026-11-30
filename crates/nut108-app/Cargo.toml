@@ -17,6 +17,10 @@ serde_json = { workspace = true }
 # Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate
 tauri = { version = "2.13", optional = true, features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = { version = "2", optional = true }
+# 方案导入/导出/恢复用系统原生文件对话框（M5 取代「手填路径」）。
+# 关掉默认的 gtk3 后端：v0.1 只发 Windows，开着会让 rfd 拉 gtk-sys 0.18，
+# 与 tauri 2.13 的 gtk 0.19 在同一个 links = "gtk-3" 上冲突，直接解析失败。
+tauri-plugin-dialog = { version = "2", default-features = false, optional = true }
 
 [build-dependencies]
 # build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
@@ -25,7 +29,18 @@ tauri-build = { version = "2", optional = true }
 
 [features]
 default = []
-tauri = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build"]
+tauri = [
+    "dep:tauri",
+    "dep:tauri-plugin-single-instance",
+    "dep:tauri-plugin-dialog",
+    "dep:tauri-build",
+]
+# 生产打包必须一起开：`tauri` crate 的 `is_dev()` 就是 `!feature = "custom-protocol"`。
+# 不开这个 feature 时 `tauri::is_dev()` 恒为 true，`generate_context!` 会用 devUrl、
+# `tauri-build` 也不会把 `web/dist` 嵌进二进制——release 出来的 exe 仍然去连
+# `localhost:1420`，换个目录双击就是白屏（2026-11-30 实测踩到）。
+# 开发热更新时**不要**开它（否则走嵌入资源，改了前端不生效）。
+custom-protocol = ["tauri?/custom-protocol"]
 
 [lints]
 workspace = true

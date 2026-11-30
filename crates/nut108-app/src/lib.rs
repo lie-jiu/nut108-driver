@@ -21,6 +21,7 @@ pub fn run() {
     let state = AppState::new().expect("加载布局 fixture 失败");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -65,12 +66,32 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // 默认不常驻：关闭窗口就退出，避免残留进程占着 HID 租约
+                // 默认不常驻：关闭窗口就退出，避免残留进程占着 HID 租约。
+                // 正常路径由事件循环清理后退出；但 actor 可能阻塞在 HID 读写
+                // （典型是写入中拔线），清理走不完，先前的 `exit(0)` 会一直挂着。
+                // 这里配一个看门狗兜底：超时仍未退出就直接结束进程。
+                spawn_exit_watchdog();
                 window.app_handle().exit(0);
             }
         })
         .run(tauri::generate_context!())
         .expect("Tauri 启动失败");
+}
+
+/// 关窗退出的兜底看门狗。
+///
+/// `app.exit(0)` 只是给事件循环投一条退出请求：一旦主线程或 actor 线程卡在
+/// 阻塞式 HID 调用上（写入中拔线实测会出现），请求可能永远处理不到，
+/// 进程继续占着设备租约，CLI 再连就是 `os error 5`。这里在独立线程里等一段
+/// 时间，还没退出就强制结束——进程退出时系统会释放文件锁与 HID 句柄。
+#[cfg(feature = "tauri")]
+fn spawn_exit_watchdog() {
+    use std::time::Duration;
+
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(3));
+        std::process::exit(0);
+    });
 }
 
 #[cfg(feature = "tauri")]
@@ -94,7 +115,10 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     let _ = window.set_focus();
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                spawn_exit_watchdog();
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
