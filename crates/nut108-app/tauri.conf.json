@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NUT108 Driver",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "identifier": "cn.liejiu.nut108",
   "build": {
     "frontendDist": "../../web/dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "pnpm --dir ../../web dev",
-    "beforeBuildCommand": "pnpm --dir ../../web build"
+    "beforeDevCommand": "pnpm --dir ../web dev",
+    "beforeBuildCommand": "pnpm --dir ../web build"
   },
   "app": {
     "windows": [
@@ -29,6 +29,11 @@
   "bundle": {
     "active": true,
     "targets": ["msi", "nsis"],
+    "publisher": "lie-jiu",
+    "copyright": "(c) 2026 lie-jiu · GPL-3.0-or-later",
+    "category": "Utility",
+    "shortDescription": "NUT108 键盘原生驱动",
+    "longDescription": "NUT108 键盘的原生驱动：5 层改键、宏、灯效、逐键上色、休眠与配置方案，USB 有线，替代官方网页驱动。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

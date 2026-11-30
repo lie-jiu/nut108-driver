@@ -97,6 +97,17 @@ cargo +stable-x86_64-pc-windows-msvc build --release -p nut108-app --features ta
 # 产物 target/release/nut108-app.exe（约 12.8 MiB）直接双击即可；启动后地址是 http://tauri.localhost/
 ```
 
+**出 MSI（tauri-cli）**：`@tauri-apps/cli` 2.13 已作为 `web` 的 devDependency（`pnpm --dir web exec tauri` 可直接调）。CLI 会自动加 `custom-protocol`：
+
+```bash
+cd crates/nut108-app
+node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci
+# → target/release/bundle/msi/NUT108 Driver_0.1.0_x64_en-US.msi
+# 首次会自动下载 WiX 3.14 到 ~/.tauri，之后离线可重复构建
+```
+
+产物、SHA256、MSI 属性与已知限制记在 [release-notes-0.1.0.md](release-notes-0.1.0.md)。
+
 验证是不是真的嵌入了：CDP 连上后 `location.href` 应为 `http://tauri.localhost/`；若仍是 `localhost:1420`，就是漏了 `custom-protocol`。
 
 **看真实窗口长什么样**（无需人工看屏）：
@@ -178,6 +189,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | 视口采样 | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零溢出 | 已采样 |
 | 打包（真嵌入） | 发现 release 一直没嵌前端：`tauri` 的 `custom-protocol` feature 未开 → `is_dev()` 恒 true。新增同名 feature，release 改 `--features tauri,custom-protocol` | 已修，CDP 确认 `http://tauri.localhost/` |
 | release 体积 | `target/release/nut108-app.exe` **13.5 MB（12.8 MiB）**（嵌入前端 dist 2.8 MB：three 813 KB / 主包 555 KB / 3D 225 KB / GLB 1.05 MB），低于 25 MB 目标 | 已记录 |
+| MSI + 校验和 | tauri-cli 2.13 出 `NUT108 Driver_0.1.0_x64_en-US.msi`（5.08 MiB，perMachine、`UpgradeCode 937b71b5-…`）；便携 exe 12.83 MiB；SHA256 见 `release-notes-0.1.0.md`，本地产物在 `release/0.1.0/`（gitignore） | 已出，安装/卸载未验 |
 
 `tauri-plugin-dialog` 的坑：默认 feature 会开 `gtk3` → `rfd` 拉 `gtk-sys 0.18`，与 `tauri 2.13` 的 `gtk 0.19` 撞 `links = "gtk-3"`，`cargo check` 直接解析失败。v0.1 只发 Windows，固定 `default-features = false` 即可（Windows 后端不依赖 gtk）。
 
@@ -213,7 +225,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
 - 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。**例外**：写入中拔线后 actor 阻塞在 HID 读，WM_CLOSE 连发两次都不退出、租约不释放（CLI `probe` 报 `os error 5`），此时只能用 `//F` 强杀再恢复；见 `m1b-results.md` §12。2026-11-30 已加 3 秒看门狗兜底（`spawn_exit_watchdog`），该例外应退化为「最多慢 3 秒退出」，待真机复验。
-- **`custom-protocol` feature 决定「真打包」还是「连 dev server」**：`tauri::is_dev()` 的实现就是 `!cfg!(feature = "custom-protocol")`；不开它时 `generate_context!` 固定用 `devUrl`、`tauri-build` 也跳过嵌入 `web/dist`，于是 `--release` 出来的 exe 双击后仍去连 `localhost:1420`（本机常驻 Vite 时看不出问题，换机器/关掉 dev server 就是白屏 + `asset not found: index.html`）。2026-11-30 实测踩到，现已在 app crate 加 `custom-protocol = ["tauri?/custom-protocol"]`，release 用 `--features tauri,custom-protocol`。CDP 查 `location.href` 是 `http://tauri.localhost/` 才算打包正确。
+- **`tauri build` 的 `beforeBuildCommand` 跑在 tauri.conf.json 目录的“上一级”**（本仓库 = `crates/`），既不是仓库根也不是 tauri 目录。所以 `beforeBuildCommand` 写 `pnpm --dir ../web build`；写 `../../web` 会解析成 `GitHub/web`，报 `ENOENT: no such file or directory`。`beforeDevCommand` 同理。
+- **`custom-protocol` feature 决定「真打包」还是「连 dev server」**：`tauri::is_dev()` 的实现就是 `!cfg!(feature = "custom-protocol")`；不开它时 `generate_context!` 固定用 `devUrl`、`tauri-build` 也跳过嵌入 `web/dist`，于是 `--release` 出来的 exe 双击后仍去连 `localhost:1420`（本机常驻 Vite 时看不出问题，换机器/关掉 dev server 就是白屏 + `asset not found: index.html`）。2026-11-30 实测踩到，现已在 app crate 加 `custom-protocol = ["tauri?/custom-protocol"]`，release 用 `--features tauri,custom-protocol`。CDP 查 `location.href` 是 `http://tauri.localhost/` 才算打包正确。`tauri build` 会自动加这个 feature（实测 exe 13.46 MB），但手写 `cargo build` 时必须自己带。
 - **`tauri-plugin-dialog` 默认 feature 会撞 gtk**：默认开 `gtk3` 让 `rfd` 依赖 `gtk-sys 0.18`，而 `tauri 2.13` 用 `gtk 0.19`，两者都声明 `links = "gtk-3"` → cargo 解析直接失败（报「only one package may specify the same links value」）。v0.1 只发 Windows，用 `default-features = false` 即可；真要在 Linux 用，再开 `xdg-portal`。
 - **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
 - **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
@@ -232,4 +245,5 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/layout-derivation.md](baseline/layout-derivation.md) | 147/230/130/109/21 的推导 |
 | [baseline/m1b-runbook.md](baseline/m1b-runbook.md) | 新设备接入的操作手册 |
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
+| [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256 |

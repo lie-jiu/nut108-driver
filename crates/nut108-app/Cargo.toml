@@ -25,7 +25,7 @@ tauri-plugin-dialog = { version = "2", default-features = false, optional = true
 [build-dependencies]
 # build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
 # 设为 optional 并并入 tauri feature：默认构建不编译它，也不会触发 unused 误报。
-tauri-build = { version = "2", optional = true }
+tauri-build = { version = "2", optional = true , features = [] }
 
 [features]
 default = []
