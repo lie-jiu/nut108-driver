@@ -4,7 +4,7 @@
 
 ## 1. 现状一句话
 
-**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机 GUI 点击写入 4/5 通过**（改键 / 灯效 / 逐键 RGB / 方案应用通过，宏页「+ 动作」黑屏待查）。
+**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用）。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
@@ -37,7 +37,7 @@ M4 的工作区改动见第 6 节「本次落地」，是否已提交以 `git lo
 | 灯效 | 通道 3：效果 / 亮度 / 速度 / 颜色帧 `08 03 04` → `[cmd,03,04,H,S]`，**H/S 在 response[3]/[4]**（2026-11-29 修复，旧记录 `H4 Sx` 中的 `x` 其实是真 H）；固件量化亮度（127→125），读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
 | RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；**只有记录 0 是固件渲染用的（官方 `setKeyColor = 07 00 03 00 ...`），写入只允许记录 0**，字节序 `[S,H]`。写记录 3 读回自洽但物理不亮，2026-11-29 已修 |
-| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**2026-11-30 GUI 点击写入 4/5 通过**：改键、灯效、逐键 RGB、方案应用真机通过并经 CLI 交叉核对（键位 5 层一致、RGB 147 格 0 差异），仅宏页「+ 动作」黑屏，见 §11 |
+| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**2026-11-30 GUI 点击写入 5/5 通过**：改键、灯效、逐键 RGB、方案应用真机通过并经 CLI 交叉核对（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位并修复（键码目录重复 `raw` 值），用户真机复测宏可用，见 §11 |
 | 副作用 | 灯效测试把亮度 127→125（固件量化）。旧记录「S0→4 是量化」是读取 bug 造成的误判，已更正 |
 
 ## 4. CLI 速查
@@ -137,21 +137,32 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口无残留进程或 HID 句柄 | ☑ **真机** | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空 |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
-| 官方四模块真机逐项通过（GUI 点击写入） | ◐ **4/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、方案应用（读回逐项一致）均真机通过；**宏页点「+ 动作」黑屏**，动作未写入、宏仍 0 条，原因是瞬时渲染问题、页面随后自行恢复，新会话定位。证据 `baseline/m1b-results.md` §11 |
-| 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ☐ 待验 | 需要人工逐键点选与 2D 对照；3D 无键名文字，靠选中信息栏 |
+| 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
+| 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ☐ 待验 | 需要人工逐键点选与 2D 对照；3D 键帽已绘制键名文字（改键页为物理配色，灯效页按 RGB 上色），仍需真机逐键复核 |
 | WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退已实现、3D 渲染抛错由 `StageBoundary` 接住；**上下文丢失事件与低性能自动切换未做** |
 | 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ☐ 待验 | 键帽是 `<button>` + `aria-pressed`/`aria-label`；需人工过一遍 |
 | 3D 首帧、p95 帧率、WebView2 进程树内存 | ☐ 未记录 | release 构建后再量 |
 | 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
 | 写入中拔线 → `profile restore` 恢复 diff=0 | ☐ 未做 | 会留下半应用状态，需要人在场 |
 
-**下一步建议顺序**：① 新会话定位宏页「+ 动作」黑屏；② 写入中拔线后 `profile restore` 验证 diff=0；③ WebGL 失败矩阵、缩放与焦点、release 占用；④ M5 打包前补 `tauri-plugin-dialog`。
+### GUI 外观移植（2026-11-30）
+
+按 [the-via/app](https://github.com/the-via/app) @ `75a7275` 重做配置器外观，功能契约与 `data-testid` 不变：GlobalMenu + 键盘画布 + 三列 pane；改键 = VIA Keycode pane，灯效 = ControlRow，宏/配置共用 pane 骨架。3D 换成 VIA 挤出外壳 + GLB 键帽，按真机三视图上色（顶行 Esc 红 / F1-F4 棕 / F5-F8 铁灰蓝 / F9-F12 暖灰褐 / F13 黄 / Print 组铁灰蓝 / 右端 4 颗自定义；底行石板蓝、金属空格），前脸导光条 4 段按 RGB 锚点（cell 126–146）上色。
+
+两处数据修正：① 固件灯表漏 Esc（孤儿物理灯 10），显示层补一颗；② `KeymapPage` 原先用 `keyIndex`（逻辑灯序）查 `keymap`（matrix_cell 序），已全改为 `matrixCell`；③ VIA KLE 里的 ISO Enter 变体键（cell 75，真机 ANSI 没有）在显示层剔除，画布按实际键位重算尺寸。
+
+前灯独立模式（拾音灯等）由固件自定义键码切换，协议无主机写模式通道；VIA 的 21 个 customKeycodes 已按 `QK_KB_0..20`（0x7E00+）补进 catalog 与 mock，改键页「自定义」分类可选。拾音灯主机侧实时预览属 v0.2（`nut108-audio` 目前只有常量）。
+
+许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
+
+**下一步建议顺序**：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵、缩放与焦点、release 占用；③ M5 打包前补 `tauri-plugin-dialog`；④ UI 移植的真机 GUI 复验（当前只经浏览器 mock 截图）。
 
 ## 7. 坑清单（别重复踩）
 
 - hidapi 写 33 字节；WebHID 必须按 `collections[].usagePage === 0xFF60` 选设备，否则 `sendReport` 抛 `NotAllowedError`。
 - 抓包 `cmd` 字段：tx 取 `hex[1]`，rx 取 `hex[0]`。
 - 宏缺 `SS_QMK_PREFIX` 时输出 `120|`；IME 中文状态吞 Enter，不是字节错。
+- 键码 `raw` 必须全局唯一：`EXTENDED_KEYCODES` 的 `QK_MACRO`..`QK_MACRO_15`（0x7700–0x770F）与参数化 `MACRO(0)`..`MACRO(15)` 撞值，Mantine `Select` 遇到重复 value 会抛 `Duplicate options are not supported`；没有错误边界时整棵 React 树被卸载（深色主题下表现为黑屏）。已在后端 `catalog_entries()` 与前端 `toKeycodeOptions()` 双重去重，并加 `PageBoundary` 兜底。
 - RGB 写 `[H,S]` 会读回互换，必须 `[S,H]`；设备原样存储。
 - **写哪个记录才是关键坑**：官方 `setKeyColor = 07 00 03 00 <row> <col> <S> <H>` 写记录 **0**，固件渲染读记录 0。早期把 `WRITABLE_RECORD` 定为 3，写 3 读 3 自洽（读回 0 差异）但物理灯效永远不变——「读回一致」不等于「物理生效」。2026-11-29 真机验证后改为 0，写全 147 格红物理整片变红。
 - 动态灯效（如效果 6 红尘滚滚）会覆盖逐键颜色；验逐键上色先切静态效果（2 单色常亮 / 45）。GUI 逐键区有两个 H/S 滑条（上半区全局灯效、下半区逐键 paint），点键帽即用当前 paint 涂色、「清空」会把 147 格全设黑。

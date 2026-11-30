@@ -2,10 +2,11 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（Profile + Tauri GUI）代码已落地；真机 GUI 点击写入 4/5 通过**（改键 / 灯效 / 逐键 RGB / 方案应用通过，宏页「+ 动作」黑屏待查）。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
+> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（Profile + Tauri GUI）代码已落地；真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用）。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、验收清单与坑清单。
+> GUI 外观按 [the-via/app](https://github.com/the-via/app) @ `75a7275` 移植（GPL-3.0，许可与源码说明见 `THIRD_PARTY_NOTICES.md`）：VIA GlobalMenu + 三列 pane + 真机配色 3D；前脸灯条 4 段按 RGB 锚点上色，前灯模式由自定义键码切换。细节见 `docs/ui-skeleton.md` §8。
 >
-> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、Tauri 2 桌面应用（改键 / 灯效 / 宏 / 配置四模块，React 19 + R3F 9 的 3D/2D 键盘，`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch`、`profile` 全部 CLI；GUI 已在真机上验证只读路径。Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组全绿；前端 typecheck / lint / test / build 通过。
+> 已有产物：官方基线与协议事实（`docs/baseline/`）、原始帧与布局/宏/RGB fixture（`fixtures/`）、Cargo 工作区 5 个 crate、Tauri 2 桌面应用（改键 / 灯效 / 宏 / 配置四模块，React 19 + R3F 9 的 3D/2D 键盘，`web/`）、CI 与许可模板。真机已打通 `probe`、`keymap`、`macro`、`light`、`rgb`、`sleep`、`raw`、`watch`、`profile` 全部 CLI；GUI 已在真机上验证只读路径与五个写入场景。Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组全绿；前端 typecheck / lint / test / build 通过。
 
 ## 本地构建
 

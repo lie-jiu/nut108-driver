@@ -2,7 +2,7 @@
 
 > 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 4/5 通过**（改键 / 灯效 / 逐键 RGB / 方案应用通过，宏页「+ 动作」黑屏待查，见状态看板）；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用；宏页黑屏已修复并真机复测，见状态看板）；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -17,7 +17,7 @@
 | M1b 实机 smoke | ☑ 完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；真机租约、官方页面只读占用已验。**actor 内自动重连真机通过**：`nut108 watch` 下拔线 `Disconnected rev=2` → 插回 `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件，见 `baseline/m1b-results.md` §8.2。页面写入冲突风险保留 |
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
-| M4 Profile 与四模块 GUI | ◐ 真机 4/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、方案应用（读回逐项一致）**四项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；**仅宏页「+ 动作」黑屏未过**，动作未写入、宏仍 0 条，原因是瞬时渲染问题（进程未退出、页面自行恢复），新会话定位。**仍未验**：取消弹窗真机零写帧、3D 逐键拾取、WebGL 上下文丢失回退、1080p+125% 缩放、release 占用、写入中拔线后恢复。已知取舍：3D 键帽暂无键名文字；导入导出用路径输入（文件对话框留 M5）。证据：`baseline/m1b-results.md` §10–§11 |
+| M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**仍未验**：取消弹窗真机零写帧、3D 逐键拾取、WebGL 上下文丢失回退、1080p+125% 缩放、release 占用、写入中拔线后恢复。已知取舍：3D 键帽已绘键名文字但仍需真机逐键复核；导入导出用路径输入（文件对话框留 M5）。证据：`baseline/m1b-results.md` §10–§11 |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
 | M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
 

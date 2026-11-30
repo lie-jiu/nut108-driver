@@ -45,16 +45,24 @@
 | `vite` / `@vitejs/plugin-react` | MIT |
 | `typescript` | Apache-2.0 |
 
-## 4. 只参考、未复制
+## 4. 移植的 GPL 代码与资产（已复制）
 
-- [the-via/app](https://github.com/the-via/app) @ `75a7275`（GPL-3.0）：3D 键帽/外壳的几何、
-  材质与 UV 算法作为移植参考。**当前仓库没有任何 VIA 代码或 GLB/纹理资产**。
-  M4 若移植，必须在 `web/src/components/keyboard3d/` 的文件头标注来源、版权与 GPL-3.0，
-  并在发布包附源码获取方式；届时同步更新本文件的「已复制」清单。
+| 对象 | 来源 | 许可 | 位置 / 用法 |
+|---|---|---|---|
+| 3D 键帽与外壳渲染 | [the-via/app](https://github.com/the-via/app) @ `75a7275` | GPL-3.0 | `web/src/components/keyboard3d/via-keyboard.tsx`：移植 `three-fiber/{case,key-group,unit-key/keycap,update-uv-maps}.tsx` 的几何、材质、UV 与 CanvasTexture 键帽算法；去掉 Redux/路由/WebHID 接线，外壳按真机三视图改为银色铝 + 前脸灯条 |
+| 键帽 GLB 模型 | 同上 | GPL-3.0 | `web/public/models/keyboard_components.glb`（原 `assets/models/keyboard_components.glb`） |
+| 配置器视觉基线 | 同上 | GPL-3.0 | `web/src/styles.css` 与 `Shell.tsx` 的配色/字体/面板结构参考 `app.global.css`、`panes/grid.tsx`、`configure-panes/keycode.tsx`、`layer-control.tsx` |
+
+上述文件保留来源与许可注释；发布时会在 Release 页面提供与本项目 tag 对应的完整源码归档，
+满足 GPL-3.0 的源码获取要求。
+
+## 5. 只参考、未复制
+
 - 官方 Web Driver 的图标、字体、效果缩略图与打包产物**不属于可复用资产**，未入库。
 - `nut65-signalrgb`（固件上游）：只读其协议说明，未复制代码。
+- VIA 的键帽配色主题 JSON 未复制；本项目的键帽配色按 NUT108 真机照片取色（`web/src/lib/keycapTheme.ts`）。
 
-## 5. 商标
+## 6. 商标
 
 「WEIKAV」「LEKU」「NUT108」为各自权利人的商标，仅用于说明兼容对象。
 本项目与厂商无隶属关系，也未获其背书。
