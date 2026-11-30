@@ -13,7 +13,8 @@ import {
 } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
-import { WEBHID_WARNING, type KeycodeEntry, type MacroAction } from "../api/types";
+import { WEBHID_WARNING, type MacroAction } from "../api/types";
+import { toKeycodeOptions } from "../lib/keycodes";
 import { actionBytes, encodedLength } from "../lib/macros";
 import { useApp, useConfirm } from "../store/app";
 
@@ -46,14 +47,7 @@ export function MacroPage() {
     }
   }, [macros]);
 
-  const keycodeOptions = useMemo(
-    () =>
-      keycodes.map((entry: KeycodeEntry) => ({
-        value: String(entry.raw),
-        label: entry.name,
-      })),
-    [keycodes],
-  );
+  const keycodeOptions = useMemo(() => toKeycodeOptions(keycodes), [keycodes]);
 
   const used = useMemo(() => encodedLength(draft), [draft]);
   const capacity = macros?.capacity ?? 0;

@@ -3,6 +3,7 @@ import "@mantine/core/styles.css";
 import { useEffect, useState } from "react";
 
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { PageBoundary } from "./components/PageBoundary";
 import { NavRail, StatusBar, Titlebar, type Page } from "./components/Shell";
 import { Toast } from "./components/Toast";
 import { KeymapPage } from "./pages/KeymapPage";
@@ -35,17 +36,19 @@ export default function App() {
         <div className="app-body">
           <NavRail page={page} onPage={setPage} />
           <main className="workspace">
-            {!ready ? (
-              <div className="boot">正在加载布局与配置…</div>
-            ) : page === "keymap" ? (
-              <KeymapPage />
-            ) : page === "lighting" ? (
-              <LightingPage />
-            ) : page === "macro" ? (
-              <MacroPage />
-            ) : (
-              <ProfilesPage />
-            )}
+            <PageBoundary key={page}>
+              {!ready ? (
+                <div className="boot">正在加载布局与配置…</div>
+              ) : page === "keymap" ? (
+                <KeymapPage />
+              ) : page === "lighting" ? (
+                <LightingPage />
+              ) : page === "macro" ? (
+                <MacroPage />
+              ) : (
+                <ProfilesPage />
+              )}
+            </PageBoundary>
           </main>
         </div>
         <StatusBar />
