@@ -3,6 +3,7 @@
 //! 所有写设备命令都在**用户确认之后**才被前端调用；命令本身不再二次确认
 //! （CLI 有 stderr 提示，GUI 有弹窗）。事件带 revision，前端据此丢弃旧快照。
 
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
@@ -698,6 +699,11 @@ fn write_backup(state: &AppState, profile: &Profile) -> ApiResult<std::path::Pat
 }
 
 /// 键码目录：基础 + 扩展 + 参数化层/宏/自定义键。
+///
+/// 同一个 raw 只保留一条：`EXTENDED_KEYCODES` 已含 `QK_MACRO`..`QK_MACRO_15`
+/// （0x7700–0x770F），与参数化的 `MACRO(0)`..`MACRO(15)` 撞值。前端 Mantine 的
+/// `Select` 遇到重复 value 会直接抛错并卸载整棵 React 树（表现为黑屏），所以
+/// 在数据源头去重；参数化名更适合宏编辑器，覆盖扩展表里的名字。
 fn catalog_entries() -> Vec<KeycodeEntry> {
     let mut entries = Vec::with_capacity(600);
     entries.push(KeycodeEntry {
@@ -758,7 +764,18 @@ fn catalog_entries() -> Vec<KeycodeEntry> {
             });
         }
     }
-    entries
+
+    let mut positions: HashMap<u16, usize> = HashMap::new();
+    let mut unique: Vec<KeycodeEntry> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if let Some(&index) = positions.get(&entry.raw) {
+            unique[index] = entry;
+        } else {
+            positions.insert(entry.raw, unique.len());
+            unique.push(entry);
+        }
+    }
+    unique
 }
 
 /// 数据目录（给设置页展示）。
@@ -775,5 +792,33 @@ pub fn device_state(state: State<'_, AppState>) -> String {
         DeviceState::Connecting => "connecting".into(),
         DeviceState::Ready => "ready".into(),
         DeviceState::Servicing => "servicing".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catalog_entries;
+
+    #[test]
+    fn keycode_catalog_has_no_duplicate_raw_values() {
+        let entries = catalog_entries();
+        let mut seen = std::collections::HashSet::new();
+        let duplicates: Vec<String> = entries
+            .iter()
+            .filter(|entry| !seen.insert(entry.raw))
+            .map(|entry| format!("0x{:04X} {}", entry.raw, entry.name))
+            .collect();
+        assert!(duplicates.is_empty(), "键码目录有重复 raw：{duplicates:?}");
+    }
+
+    #[test]
+    fn macro_keycodes_keep_the_parameterised_name() {
+        let entries = catalog_entries();
+        let entry = entries
+            .iter()
+            .find(|entry| entry.raw == 0x7700)
+            .expect("MACRO(0) 应在目录里");
+        assert_eq!(entry.name, "MACRO(0)");
+        assert_eq!(entry.category, "macro");
     }
 }
