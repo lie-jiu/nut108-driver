@@ -4,7 +4,8 @@
 
 ## 1. 现状一句话
 
-**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用）。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
+**M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
+**M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
@@ -176,7 +177,14 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
 
-**下一步建议顺序**：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵、缩放与焦点、release 占用；③ M5 打包前补 `tauri-plugin-dialog`；④ UI 移植的真机 GUI 复验（当前只经浏览器 mock 截图）。
+**下一步建议顺序**（2026-11-30 收尾时更新）：
+1. 烈酒用新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常。
+2. 真机复验三项新口径：写入中拔线后关窗 ≤3 s 退出（退出看门狗）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
+3. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
+4. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
+5. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
+
+旧清单（已完成，留作追溯）：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵中的「不可用」与「上下文丢失」；③ 1080p+125% 三视口采样；④ M5 打包前补 `tauri-plugin-dialog`。
 
 ### 收尾补强（2026-11-30 晚）
 

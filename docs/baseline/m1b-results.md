@@ -395,3 +395,27 @@ release 构建的占用与帧率；写入中拔线后 `profile restore`。
 - 只能用 `//F` 强杀释放。推测拔线后 actor 线程阻塞在 HID 读，`CloseRequested` 处理被卡住。
 - 影响：HANDOFF §7「正常关窗用不带 //F」的口径在**写入中拔线**这一特定场景下不成立；
   半写恢复流程需在强杀后做，属已知限制，待 M5 排查 actor 退出路径。
+
+## 13. 2026-11-30 0.1.0 打包产物验证（打包版专属问题）
+
+**产物**：`release/0.1.0/`（gitignore）里的 MSI + 便携 exe + `SHA256SUMS.txt`，体积与哈希见 `docs/release-notes-0.1.0.md`；
+MSI 由 tauri-cli 2.13（npm 包 `@tauri-apps/cli`）生成，首次构建自动下载 WiX 3.14。
+
+| 项 | 结果 | 证据 / 口径 |
+|---|---|---|
+| release 真嵌前端 | ✅ | CDP `location.href` = `http://tauri.localhost/`（漏 `custom-protocol` 时会是 `localhost:1420`） |
+| exe 不弹 cmd | ✅ | PE 头 `e_lfanew+0x5C` Subsystem = 2（WINDOWS_GUI；修复前为 3 console） |
+| 打包版 3D 加载 | ✅ | 发布目录里的 exe 实测：`keymap` / `lighting` 均有 canvas、无「正在加载 3D」、无回退提示；`macro` / `profiles` 正常 |
+| 3D 内容完整 | ✅ | `.workbuddy/ui-shots/final-0.1.0-keymap.png`：银色外壳 + 真机配色键帽 + 键名 + 4 段导光条 |
+| 关窗（正常路径） | ✅ | `taskkill //IM nut108-app.exe`（不带 `//F`）474 ms 退出，未触发 3 s 看门狗；**写入中拔线后的退出仍需真机复验** |
+| 三视口布局 | ✅ | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零滚动溢出、零越界元素、109 键最小 31×31、无 <9px 文字 |
+
+**打包版专属根因链**（dev 不注入 CSP，所以这些问题只在打包版出现）：
+
+1. `CompileError: WebAssembly.instantiate() ... 'unsafe-eval' is not an allowed source` → CSP 补 `script-src 'wasm-unsafe-eval'`。
+2. `Could not load /models/keyboard_components.glb: Failed to fetch` → 显式声明 `connect-src` 后不再继承 `default-src 'self'`，`connect-src` 补 `'self'`。
+3. 前两条修完后 3D 卡在「正在加载」：Draco 解码器在 **Blob Worker** 里跑，`worker-src` 补 `'self' blob:`。
+4. drei 的 `useGLTF` 默认从 `gstatic.com` 下 Draco 解码器，打包版必挂 → 解码器本地化到 `web/public/draco/`（three 自带 gltf 版，Apache-2.0），`useGLTF(MODEL_URL, "/draco/", false)`。GLB 确实 Draco 压缩（关掉解码器会报 `No DRACOLoader instance provided`）。
+5. WebGL 本身一直正常：`WEBGL_debug_renderer_info` = `ANGLE (AMD, AMD Radeon 780M ... D3D11)`，`isContextLost()` = false。此前提示「上下文丢失」是渲染器销毁时的 `forceContextLoss()` 触发了新监听，已在监听里加 `canvas.isConnected` 判定。
+
+**未验证**：MSI 在干净 Windows 上的安装/卸载；拔线后关窗的看门狗路径；原生文件对话框的鼠标操作；109 键全量逐键对照。

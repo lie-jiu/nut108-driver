@@ -2,7 +2,7 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4（Profile + Tauri GUI）代码已落地；真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用）。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
+> 状态：**M0 / M1a / M1b / M2 / M3 / M4 全部完成**，M4 真机 GUI 点击写入 5/5 通过（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。**M5 已产出 0.1.0 MSI（5.23 MiB）与便携 exe（12.98 MiB），含 SHA256 与发布说明**；干净 Windows 安装/卸载、代码签名、中文安装界面与正式图标仍待办。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、验收清单与坑清单。
 > GUI 外观按 [the-via/app](https://github.com/the-via/app) @ `75a7275` 移植（GPL-3.0，许可与源码说明见 `THIRD_PARTY_NOTICES.md`）：VIA GlobalMenu + 三列 pane + 真机配色 3D；前脸灯条 4 段按 RGB 锚点上色，前灯模式由自定义键码切换。细节见 `docs/ui-skeleton.md` §8。
 >
