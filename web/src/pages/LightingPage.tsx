@@ -111,7 +111,7 @@ export function LightingPage() {
     }
     const ok = await confirm({
       title: "写入逐键颜色（147 格）并保存？",
-      body: `${WEBHID_WARNING}\n\n将写入 RGB 记录 3 的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用「配置」页的应用前备份恢复。\n\nv0.1 只写通道 3；通道 0/1/2 只读。`,
+      body: `${WEBHID_WARNING}\n\n将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用「配置」页的应用前备份恢复。\n\n记录 1/2/3 只读。`,
       confirmLabel: "写入 147 格",
       danger: true,
     });
@@ -243,7 +243,7 @@ export function LightingPage() {
           <Stack gap="sm">
             <Group justify="space-between">
               <Text size="sm" fw={600}>
-                逐键上色（记录 3）
+                逐键上色（记录 0）
               </Text>
               <Badge variant="light">{rgbDraft ? `${rgbDraft.length} 格` : "未读取"}</Badge>
             </Group>
@@ -328,10 +328,10 @@ export function LightingPage() {
               variant="subtle"
               disabled={disabled}
               onClick={() => {
-                void readRgb(3);
+                void readRgb(0);
               }}
             >
-              从设备重读记录 3
+              从设备重读记录 0
             </Button>
             <Text size="xs" c="dimmed">
               通道 0/1/2 只读：用于备份与偏移校验，不提供编辑入口。V（亮度）由全局亮度决定，逐键只能控制 H/S。

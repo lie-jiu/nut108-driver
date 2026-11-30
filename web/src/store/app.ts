@@ -250,7 +250,7 @@ export const useApp = create<AppStore>((set, get) => {
       try {
         const [lighting, rgb, macros, sleep] = await Promise.all([
           call<LightingState>("read_lighting"),
-          call<HsColor[]>("read_rgb", { record: 3 }),
+          call<HsColor[]>("read_rgb", { record: 0 }),
           call<MacroView>("read_macros"),
           call<number>("read_sleep"),
         ]);

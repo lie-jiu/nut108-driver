@@ -319,7 +319,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case "read_rgb": {
       const record = Number(args?.["record"] ?? 0);
-      if (record !== 3) {
+      if (record !== 0) {
         return new Array<HsColor>(MATRIX_CELLS).fill({ h: 0, s: 0 }) as T;
       }
       return [...state.rgb] as T;

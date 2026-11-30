@@ -6,6 +6,8 @@ export default defineConfig({
   plugins: [react()],
   clearScreen: false,
   server: {
+    // 双栈监听：Windows 下 Node 默认只绑 ::1，127.0.0.1 会连不上导致 WebView2/浏览器白屏
+    host: "::",
     port: 1420,
     strictPort: true,
     // 直接引用仓库根的 fixtures，避免复制一份布局数据造成漂移
