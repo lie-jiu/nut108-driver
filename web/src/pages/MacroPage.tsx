@@ -4,16 +4,15 @@ import {
   Button,
   Group,
   NumberInput,
-  Paper,
-  ScrollArea,
   Select,
   Stack,
-  Tabs,
   Text,
 } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
 import { WEBHID_WARNING, type MacroAction } from "../api/types";
+import { PaneShell } from "../components/PaneShell";
+import type { Page } from "../components/Shell";
 import { toKeycodeOptions } from "../lib/keycodes";
 import { actionBytes, encodedLength } from "../lib/macros";
 import { useApp, useConfirm } from "../store/app";
@@ -29,7 +28,12 @@ function padToCount(macros: MacroAction[][], count: number): MacroAction[][] {
   return Array.from({ length: count }, (_, index) => macros[index] ?? []);
 }
 
-export function MacroPage() {
+interface Props {
+  page: Page;
+  onPage: (page: Page) => void;
+}
+
+export function MacroPage({ page, onPage }: Props) {
   const macros = useApp((state) => state.macros);
   const keycodes = useApp((state) => state.keycodes);
   const snapshot = useApp((state) => state.snapshot);
@@ -88,49 +92,70 @@ export function MacroPage() {
 
   if (!macros) {
     return (
-      <Text c="dimmed">
-        宏还没读取。确认设备已连接后，到「配置」页重试连接，或点下方按钮。
-        <Button
-          size="compact-sm"
-          ml="sm"
-          variant="light"
-          onClick={() => {
-            void readMacros();
-          }}
-        >
-          读取宏
-        </Button>
-      </Text>
+      <PaneShell page={page} onPage={onPage}>
+        <div className="pane-empty">
+          <Text c="dimmed">
+            宏还没读取。确认设备已连接后重试，或点下方按钮。
+          </Text>
+          <Button
+            size="compact-sm"
+            variant="light"
+            onClick={() => {
+              void readMacros();
+            }}
+          >
+            读取宏
+          </Button>
+        </div>
+      </PaneShell>
     );
   }
 
   const actions = draft[slot] ?? [];
 
+  const submenu = (
+    <>
+      <div className="pane-menu" role="tablist" aria-label="宏槽位">
+        {draft.map((macro, index) => (
+          <button
+            key={index}
+            type="button"
+            className={index === slot ? "pane-menu-item is-active" : "pane-menu-item"}
+            onClick={() => {
+              setSlot(index);
+            }}
+          >
+            M{index}
+            {macro.length > 0 ? <span className="pane-menu-dot" /> : null}
+            <span className="pane-menu-count">{macro.length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="pane-submenu-foot">
+        {used} / {capacity} 字节
+      </div>
+    </>
+  );
+
   return (
-    <div className="page macro-page">
-      <Group justify="space-between" mb="sm">
-        <Tabs
-          value={String(slot)}
-          onChange={(value) => {
-            setSlot(Number(value ?? 0));
-          }}
-        >
-          <Tabs.List>
-            {draft.map((macro, index) => (
-              <Tabs.Tab key={index} value={String(index)}>
-                M{index}
-                {macro.length > 0 ? <span className="tab-dot" /> : null}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs>
-        <Group gap="xs">
+    <PaneShell page={page} onPage={onPage} submenu={submenu}>
+      <div className="pane-toolbar">
+        <div className="pane-toolbar-left">
+          <span className="pane-title">宏 · M{slot}</span>
           <Badge color={used > capacity ? "red" : "gray"} variant="light">
             {used} / {capacity} 字节
           </Badge>
+          {macros.warning ? (
+            <Text size="xs" c="orange">
+              {macros.warning}
+            </Text>
+          ) : null}
+        </div>
+        <div className="pane-toolbar-right">
           <Button
-            size="xs"
-            variant="default"
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
             disabled={disabled}
             onClick={() => {
               void readMacros();
@@ -139,7 +164,7 @@ export function MacroPage() {
             重读设备
           </Button>
           <Button
-            size="xs"
+            size="compact-sm"
             color="orange"
             disabled={disabled || used > capacity}
             onClick={() => {
@@ -148,24 +173,19 @@ export function MacroPage() {
           >
             写入键盘
           </Button>
-        </Group>
-      </Group>
+        </div>
+      </div>
 
-      {macros.warning ? (
-        <Text size="xs" c="orange" mb="xs">
-          {macros.warning}
-        </Text>
-      ) : null}
-
-      <div className="macro-body">
-        <Paper className="macro-editor" p="sm" radius="sm">
-          <Group justify="space-between" mb="xs">
+      <div className="macro-layout">
+        <div className="macro-editor">
+          <div className="macro-editor-head">
             <Text size="sm" fw={600}>
               M{slot} 的动作
             </Text>
             <Group gap="xs">
               <Text size="xs" c="dimmed">
-                {actions.length} 个动作 · {actions.reduce((sum, action) => sum + actionBytes(action), 0)} 字节
+                {actions.length} 个动作 ·{" "}
+                {actions.reduce((sum, action) => sum + actionBytes(action), 0)} 字节
               </Text>
               <Button
                 size="compact-xs"
@@ -189,9 +209,9 @@ export function MacroPage() {
                 清空本条
               </Button>
             </Group>
-          </Group>
+          </div>
 
-          <ScrollArea h={420} type="auto" offsetScrollbars>
+          <div className="macro-list">
             <Stack gap={6}>
               {actions.map((action, index) => (
                 <Group key={index} gap="xs" wrap="nowrap" className="macro-row">
@@ -268,10 +288,10 @@ export function MacroPage() {
                 </Text>
               ) : null}
             </Stack>
-          </ScrollArea>
-        </Paper>
+          </div>
+        </div>
 
-        <Paper className="macro-help" p="sm" radius="sm">
+        <div className="macro-help">
           <Stack gap="xs">
             <Text size="sm" fw={600}>
               编码说明
@@ -289,8 +309,8 @@ export function MacroPage() {
               文本输入（Text）暂不支持：官方编码没有独立文本动作，避免伪造能力。
             </Text>
           </Stack>
-        </Paper>
+        </div>
       </div>
-    </div>
+    </PaneShell>
   );
 }

@@ -36,9 +36,16 @@ export interface KeyboardLayout {
   height: number;
 }
 
-function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
-  return {
-    keys: layout.keys.map((key) => ({
+/** ISO Enter 变体的备用键（VIA `3,12\n\n\n0,1`），真机 ANSI 布局没有它。 */
+const phantomMatrixCells = new Set([75]);
+
+export function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
+  // VIA 的 KLE 定义把 ISO Enter 变体也当成真键展开，它落在 x=22.75，
+  // 超出机身 22.5U，渲染出来就是最右边那颗孤立的黑键。真机是 ANSI 布局，
+  // 因此在显示层剔除；键码表里对应的 cell 仍保留，不改动固件数据口径。
+  const keys: KeyboardKey[] = layout.keys
+    .filter((key) => !phantomMatrixCells.has(key.matrix_cell))
+    .map((key) => ({
       keyIndex: key.key_index,
       matrixCell: key.matrix_cell,
       logicalLed: key.logical_led,
@@ -46,9 +53,28 @@ function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
       y: key.y,
       w: key.w,
       h: key.h,
-    })),
-    width: layout.width,
-    height: layout.height,
+    }));
+
+  // 固件灯表漏掉了 Esc（矩阵 0,0，physical LED 10 是孤儿灯），
+  // 布局里补一颗只用于显示/改键的键；补完后与 VIA 定义的 109 颗真键一致。
+  if (!keys.some((key) => key.matrixCell === 0)) {
+    keys.push({
+      // 用现有最大键序 +1，不能用 keys.length：剔除变体键后两者会撞号。
+      keyIndex: Math.max(...keys.map((key) => key.keyIndex)) + 1,
+      matrixCell: 0,
+      logicalLed: -1,
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+    });
+  }
+
+  return {
+    keys,
+    // 用实际键位重算尺寸，否则被剔除的变体键会把外壳右侧撑出一段空白。
+    width: Math.max(...keys.map((key) => key.x + key.w)),
+    height: Math.max(...keys.map((key) => key.y + key.h)),
   };
 }
 

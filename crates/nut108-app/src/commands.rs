@@ -698,6 +698,13 @@ fn write_backup(state: &AppState, profile: &Profile) -> ApiResult<std::path::Pat
     Ok(path)
 }
 
+/// `nut108-via-v3.json` 的 21 个 `customKeycodes` 的 shortName，顺序即 QK_KB 编号。
+const VIA_CUSTOM_KEYCODES: &[&str] = &[
+    "DEV BT1", "DEV BT2", "DEV BT3", "DEV 2.4G", "DEV USB", "BATQ", "LED_TOG", "DEB_TOG",
+    "KC_TESTW", "SYS_CUT", "RL_MOD", "RL_VAI", "RL_VAD", "MUS_CUT", "MUS_STA", "HS_DESK",
+    "RL1_MOD", "RL1_VAI", "NUM_TOG", "FREQU_T", "BT_TEST",
+];
+
 /// 键码目录：基础 + 扩展 + 参数化层/宏/自定义键。
 ///
 /// 同一个 raw 只保留一条：`EXTENDED_KEYCODES` 已含 `QK_MACRO`..`QK_MACRO_15`
@@ -754,7 +761,18 @@ fn catalog_entries() -> Vec<KeycodeEntry> {
             }
         }
     }
-    for index in 0..32u8 {
+    // VIA 定义（nut108-via-v3.json）里的 21 个 customKeycodes，按声明顺序
+    // 落到 QK_KB_0..20 = 0x7E00..0x7E14。用 shortName 显示，前面几项是设备
+    // 专有功能；前灯/拾音模式都在这一段，必须能在改键页分配给按键。
+    for (index, name) in VIA_CUSTOM_KEYCODES.iter().enumerate() {
+        let raw = 0x7E00u16 + index as u16;
+        entries.push(KeycodeEntry {
+            raw,
+            name: (*name).to_string(),
+            category: "custom",
+        });
+    }
+    for index in VIA_CUSTOM_KEYCODES.len()..32usize {
         let name = format!("KB({index})");
         if let Ok(keycode) = Keycode::parse(&name) {
             entries.push(KeycodeEntry {

@@ -1,6 +1,34 @@
 import type { KeycodeEntry } from "../api/types";
 
 /**
+ * `nut108-via-v3.json` 的 21 个 customKeycodes（shortName），顺序即 QK_KB 编号。
+ * raw = 0x7E00 + index。前灯模式 `RL1_MOD`、拾音模式 `MUS_CUT` 都在这一段。
+ */
+export const VIA_CUSTOM_KEYCODES = [
+  "DEV BT1",
+  "DEV BT2",
+  "DEV BT3",
+  "DEV 2.4G",
+  "DEV USB",
+  "BATQ",
+  "LED_TOG",
+  "DEB_TOG",
+  "KC_TESTW",
+  "SYS_CUT",
+  "RL_MOD",
+  "RL_VAI",
+  "RL_VAD",
+  "MUS_CUT",
+  "MUS_STA",
+  "HS_DESK",
+  "RL1_MOD",
+  "RL1_VAI",
+  "NUM_TOG",
+  "FREQU_T",
+  "BT_TEST",
+] as const;
+
+/**
  * 转成 Mantine Select 的选项。
  *
  * 同一个 raw 只保留第一次出现：Mantine 的 Select 对重复 value 会直接抛

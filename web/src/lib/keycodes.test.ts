@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { KeycodeEntry } from "../api/types";
-import { toKeycodeOptions } from "./keycodes";
+import { toKeycodeOptions, VIA_CUSTOM_KEYCODES } from "./keycodes";
 
 const entry = (raw: number, name: string, category: KeycodeEntry["category"]): KeycodeEntry => ({
   raw,
@@ -28,5 +28,17 @@ describe("键码选项", () => {
       entry(1, "KC_TRNS", "special"),
     ]);
     expect(options.map((option) => option.label)).toEqual(["KC_NO", "KC_TRNS"]);
+  });
+
+  it("VIA 自定义键码按声明顺序落到 QK_KB_0..20", () => {
+    expect(VIA_CUSTOM_KEYCODES).toHaveLength(21);
+    expect(VIA_CUSTOM_KEYCODES[10]).toBe("RL_MOD");
+    expect(VIA_CUSTOM_KEYCODES[13]).toBe("MUS_CUT");
+    expect(VIA_CUSTOM_KEYCODES[16]).toBe("RL1_MOD");
+    const options = toKeycodeOptions(
+      VIA_CUSTOM_KEYCODES.map((name, index) => entry(0x7e00 + index, name, "custom")),
+    );
+    expect(options[0]).toEqual({ value: String(0x7e00), label: "DEV BT1" });
+    expect(new Set(options.map((option) => option.value)).size).toBe(21);
   });
 });

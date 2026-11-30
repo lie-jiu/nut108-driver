@@ -5,7 +5,6 @@ import {
   Group,
   Modal,
   NumberInput,
-  Paper,
   Stack,
   Table,
   Text,
@@ -14,6 +13,8 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { WEBHID_WARNING, type ProfileSummary } from "../api/types";
+import { PaneShell } from "../components/PaneShell";
+import type { Page } from "../components/Shell";
 import { useApp, useConfirm } from "../store/app";
 
 interface PromptState {
@@ -30,7 +31,12 @@ const SOURCE_LABEL: Record<ProfileSummary["source"], string> = {
   duplicate: "副本",
 };
 
-export function ProfilesPage() {
+interface Props {
+  page: Page;
+  onPage: (page: Page) => void;
+}
+
+export function ProfilesPage({ page, onPage }: Props) {
   const profiles = useApp((state) => state.profiles);
   const broken = useApp((state) => state.brokenProfiles);
   const snapshot = useApp((state) => state.snapshot);
@@ -98,23 +104,43 @@ export function ProfilesPage() {
     }
   }
 
+  const submenu = (
+    <>
+      <div className="pane-menu" role="tablist" aria-label="方案列表">
+        {profiles.map((profile) => (
+          <button
+            key={profile.id}
+            type="button"
+            className={profile.id === selectedId ? "pane-menu-item is-active" : "pane-menu-item"}
+            onClick={() => {
+              setSelectedId(profile.id);
+            }}
+          >
+            <span className="pane-menu-name">{profile.name}</span>
+            {profile.partial ? <span className="pane-menu-dot" /> : null}
+          </button>
+        ))}
+        {profiles.length === 0 ? (
+          <span className="pane-submenu-note">还没有方案</span>
+        ) : null}
+      </div>
+      <div className="pane-submenu-foot">{profiles.length} / 10</div>
+    </>
+  );
+
   return (
-    <div className="page profiles-page">
-      <Group justify="space-between" mb="sm">
-        <Group gap="xs">
-          <Text size="sm" fw={600}>
-            配置方案
-          </Text>
+    <PaneShell page={page} onPage={onPage} submenu={submenu}>
+      <div className="pane-toolbar">
+        <div className="pane-toolbar-left">
+          <span className="pane-title">配置方案</span>
           <Badge variant="light">{profiles.length} / 10</Badge>
           {portable ? <Badge color="teal">便携模式</Badge> : null}
-        </Group>
-        <Group gap="xs">
-          <Button size="xs" variant="default" disabled={disabled} onClick={() => void saveCurrent()}>
-            保存当前为新方案
-          </Button>
+        </div>
+        <div className="pane-toolbar-right">
           <Button
-            size="xs"
-            variant="light"
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
             disabled={disabled}
             onClick={() => {
               ask({
@@ -132,12 +158,15 @@ export function ProfilesPage() {
           >
             导入
           </Button>
-        </Group>
-      </Group>
+          <Button size="compact-sm" disabled={disabled} onClick={() => void saveCurrent()}>
+            保存当前为新方案
+          </Button>
+        </div>
+      </div>
 
       <div className="profiles-body">
-        <Paper p={0} radius="sm" className="profiles-table">
-          <Table highlightOnHover striped>
+        <div className="profiles-table">
+          <Table highlightOnHover>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>名称</Table.Th>
@@ -180,9 +209,9 @@ export function ProfilesPage() {
               ) : null}
             </Table.Tbody>
           </Table>
-        </Paper>
+        </div>
 
-        <Paper className="profiles-actions" p="sm" radius="sm">
+        <div className="profiles-actions">
           <Stack gap="xs">
             <Text size="sm" fw={600}>
               选中方案
@@ -361,42 +390,38 @@ export function ProfilesPage() {
             <Text size="xs" c="dimmed">
               当前设备值：{sleep === null ? "—" : `${sleep} 分钟`}
             </Text>
-          </Stack>
-        </Paper>
-      </div>
 
-      <Group align="flex-start" mt="sm" gap="sm" grow>
-        <Paper p="sm" radius="sm">
-          <Text size="sm" fw={600} mb={4}>
-            设备信息
-          </Text>
-          {snapshot.device ? (
-            <Stack gap={2}>
-              <Text size="xs">产品：{snapshot.device.product_name || "NUT108"}</Text>
-              <Text size="xs">
-                VID:PID {snapshot.device.vendor_id.toString(16).toUpperCase()}:
-                {snapshot.device.product_id.toString(16).toUpperCase()}
-              </Text>
-              <Text size="xs">
-                VIA 协议 {snapshot.device.via_protocol} · 固件{" "}
-                {snapshot.device.firmware_version ?? "—"} · {snapshot.device.firmware_kind}
-              </Text>
-              <Text size="xs" c="dimmed">
-                路径 {snapshot.device.path}
-              </Text>
-            </Stack>
-          ) : (
-            <Text size="xs" c="dimmed">
-              未连接。厂商 0x21 在 SignalRGB 固件上是 GET_QMK_VERSION，v0.1 只做只读识别，不提供写开关。
+            <Divider my="xs" />
+
+            <Text size="sm" fw={600}>
+              设备信息
             </Text>
-          )}
-        </Paper>
+            {snapshot.device ? (
+              <Stack gap={2}>
+                <Text size="xs">产品：{snapshot.device.product_name || "NUT108"}</Text>
+                <Text size="xs">
+                  VID:PID {snapshot.device.vendor_id.toString(16).toUpperCase()}:
+                  {snapshot.device.product_id.toString(16).toUpperCase()}
+                </Text>
+                <Text size="xs">
+                  VIA 协议 {snapshot.device.via_protocol} · 固件{" "}
+                  {snapshot.device.firmware_version ?? "—"} · {snapshot.device.firmware_kind}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  路径 {snapshot.device.path}
+                </Text>
+              </Stack>
+            ) : (
+              <Text size="xs" c="dimmed">
+                未连接。厂商 0x21 在 SignalRGB 固件上是 GET_QMK_VERSION，v0.1 只做只读识别，不提供写开关。
+              </Text>
+            )}
 
-        <Paper p="sm" radius="sm">
-          <Text size="sm" fw={600} mb={4}>
-            数据与安全
-          </Text>
-          <Stack gap={2}>
+            <Divider my="xs" />
+
+            <Text size="sm" fw={600}>
+              数据与安全
+            </Text>
             <Text size="xs" c="dimmed">
               数据目录：{dataDir}
             </Text>
@@ -412,8 +437,8 @@ export function ProfilesPage() {
               </Text>
             ) : null}
           </Stack>
-        </Paper>
-      </Group>
+        </div>
+      </div>
 
       <Modal
         opened={prompt !== null}
@@ -457,6 +482,6 @@ export function ProfilesPage() {
           </Stack>
         ) : null}
       </Modal>
-    </div>
+    </PaneShell>
   );
 }

@@ -1,15 +1,5 @@
-import {
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Paper,
-  Select,
-  Slider,
-  Stack,
-  Text,
-} from "@mantine/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, Button, Select, Slider, Text } from "@mantine/core";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import {
   LIGHTING_EFFECTS,
@@ -19,11 +9,37 @@ import {
   type LightingState,
 } from "../api/types";
 import { KeyboardStage } from "../components/KeyboardStage";
-import { hsToCss, hsToHsl, MATRIX_CELLS } from "../lib/layout";
+import { PaneShell } from "../components/PaneShell";
+import type { Page } from "../components/Shell";
+import { hsToCss, hsToHsl, MATRIX_CELLS, shortKeyName } from "../lib/layout";
 import { useApp, useConfirm, type KeyboardKey } from "../store/app";
 
-export function LightingPage() {
+type Section = "effect" | "paint" | "read";
+
+interface Props {
+  page: Page;
+  onPage: (page: Page) => void;
+}
+
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="control-row">
+      <span className="control-label">{label}</span>
+      <div className="control-value">{children}</div>
+    </div>
+  );
+}
+
+export function LightingPage({ page, onPage }: Props) {
   const layout = useApp((state) => state.layout);
+  const keymap = useApp((state) => state.keymap);
+  const keycodes = useApp((state) => state.keycodes);
   const lighting = useApp((state) => state.lighting);
   const rgb = useApp((state) => state.rgb);
   const snapshot = useApp((state) => state.snapshot);
@@ -37,6 +53,8 @@ export function LightingPage() {
   const [rgbDraft, setRgbDraft] = useState<HsColor[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [paint, setPaint] = useState<HsColor>({ h: 0, s: 220 });
+  const [section, setSection] = useState<Section>("effect");
+  const [record, setRecord] = useState(0);
 
   useEffect(() => {
     setDraft(lighting);
@@ -59,6 +77,20 @@ export function LightingPage() {
     return options;
   }, [draft]);
 
+  const nameByRaw = useMemo(
+    () => new Map(keycodes.map((entry) => [entry.raw, entry.name])),
+    [keycodes],
+  );
+
+  const labelOf = useCallback(
+    (key: KeyboardKey): string => {
+      const raw = keymap?.keycodes[key.matrixCell] ?? 0;
+      const name = nameByRaw.get(raw) ?? "KC_NO";
+      return name === "KC_NO" ? "" : shortKeyName(name);
+    },
+    [keymap, nameByRaw],
+  );
+
   const colorOf = useCallback(
     (key: KeyboardKey): string => {
       const cell = rgbDraft?.[key.matrixCell];
@@ -74,6 +106,23 @@ export function LightingPage() {
     },
     [rgbDraft],
   );
+
+  // 前脸灯条：RGB 记录第 6 行的 21 个锚点（cell 126–146）。
+  // 固件把 99 颗侧灯从灯按 mirror_map 从这些锚点复制，所以它们就是灯条的颜色源。
+  const anchorColors = useMemo(() => {
+    if (!rgbDraft) {
+      return [];
+    }
+    return Array.from({ length: 21 }, (_, index) => {
+      const color = rgbDraft[126 + index];
+      if (!color || color.s === 0) {
+        return "#1a1a1a";
+      }
+      const hue = (color.h / 255) * 360;
+      const sat = Math.max(0.45, (color.s / 255) * 100);
+      return `hsl(${Math.round(hue)} ${Math.round(sat)}% 58%)`;
+    });
+  }, [rgbDraft]);
 
   async function writeLighting(): Promise<void> {
     if (!draft) {
@@ -111,7 +160,7 @@ export function LightingPage() {
     }
     const ok = await confirm({
       title: "写入逐键颜色（147 格）并保存？",
-      body: `${WEBHID_WARNING}\n\n将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用「配置」页的应用前备份恢复。\n\n记录 1/2/3 只读。`,
+      body: `${WEBHID_WARNING}\n\n将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用「配置」页的备份恢复。\n\n记录 1/2/3 只读。`,
       confirmLabel: "写入 147 格",
       danger: true,
     });
@@ -125,36 +174,124 @@ export function LightingPage() {
     return <Text c="dimmed">正在加载布局…</Text>;
   }
 
+  const stage = (
+    <>
+      <div className="stage-badges">
+        <span>通道 3 · 效果 {draft?.effect ?? "—"}</span>
+        <span>{rgbDraft ? `${rgbDraft.length} 格` : "未读取"}</span>
+      </div>
+
+      <KeyboardStage
+        layout={layout}
+        selected={selected}
+        onSelect={(keyIndex) => {
+          setSelected(keyIndex);
+          paintKey(keyIndex);
+        }}
+        colorOf={colorOf}
+        colorOfHsl={colorOfHsl}
+        labelOf={labelOf}
+        anchorColors={anchorColors}
+      />
+
+      <div className="stage-hint">
+        {section === "paint"
+          ? "点键帽即用当前颜色涂色；改完点「写入 147 格」才落盘"
+          : "3D 预览按设备当前 RGB 颜色渲染"}
+      </div>
+    </>
+  );
+
+  const submenu = (
+    <>
+      <div className="pane-menu" role="tablist" aria-label="灯效分区">
+        <button
+          type="button"
+          className={section === "effect" ? "pane-menu-item is-active" : "pane-menu-item"}
+          onClick={() => {
+            setSection("effect");
+          }}
+        >
+          灯效
+          <span className="pane-menu-count">{draft ? draft.effect : "—"}</span>
+        </button>
+        <button
+          type="button"
+          className={section === "paint" ? "pane-menu-item is-active" : "pane-menu-item"}
+          onClick={() => {
+            setSection("paint");
+          }}
+        >
+          逐键上色
+          <span className="pane-menu-count">147</span>
+        </button>
+        <button
+          type="button"
+          className={section === "read" ? "pane-menu-item is-active" : "pane-menu-item"}
+          onClick={() => {
+            setSection("read");
+          }}
+        >
+          只读记录
+          <span className="pane-menu-count">1–3</span>
+        </button>
+      </div>
+      <div className="pane-submenu-note">
+        通道 3 可写。前灯条独立模式（含拾音灯）由固件键码切换：改键页分配
+        RL1_MOD / MUS_CUT / RL1_VAI。此处改的是灯条锚点颜色。
+      </div>
+    </>
+  );
+
   return (
-    <div className="page lighting-page">
-      <div className="lighting-controls">
-        <Paper p="sm" radius="sm">
-          <Stack gap="sm">
-            <Group justify="space-between">
-              <Text size="sm" fw={600}>
-                灯效（通道 3）
-              </Text>
-              <Badge variant="light">{draft ? `效果 ${draft.effect}` : "未读取"}</Badge>
-            </Group>
-            <Select
-              size="xs"
-              label="效果"
-              data={effectOptions}
-              value={draft ? String(draft.effect) : null}
-              disabled={disabled || !draft}
-              onChange={(value) => {
-                if (value !== null) {
-                  setDraft((current) =>
-                    current ? { ...current, effect: Number(value) } : current,
-                  );
-                }
-              }}
-            />
-            <div>
-              <Text size="xs" c="dimmed">
-                亮度 {draft?.brightness ?? "—"}（官方范围 0–180，步进 36）
-              </Text>
+    <PaneShell page={page} onPage={onPage} stage={stage} submenu={submenu}>
+      <div className="pane-toolbar">
+        <div className="pane-toolbar-left">
+          <span className="pane-title">灯效</span>
+          <Badge variant="light">{draft ? `效果 ${draft.effect}` : "未读取"}</Badge>
+          {selected !== null ? (
+            <Badge color="gray" variant="light">
+              已选键 {selected}
+            </Badge>
+          ) : null}
+        </div>
+        <div className="pane-toolbar-right">
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            disabled={disabled}
+            onClick={() => {
+              void readRgb(0);
+            }}
+          >
+            重读记录 0
+          </Button>
+        </div>
+      </div>
+
+      <div className="control-panel">
+        {section === "effect" ? (
+          <>
+            <Row label="效果">
+              <Select
+                size="xs"
+                w={220}
+                data={effectOptions}
+                value={draft ? String(draft.effect) : null}
+                disabled={disabled || !draft}
+                onChange={(value) => {
+                  if (value !== null) {
+                    setDraft((current) =>
+                      current ? { ...current, effect: Number(value) } : current,
+                    );
+                  }
+                }}
+              />
+            </Row>
+            <Row label={`亮度 ${draft?.brightness ?? "—"}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={LIGHTING_RANGES.brightness.min}
                 max={LIGHTING_RANGES.brightness.max}
@@ -165,12 +302,10 @@ export function LightingPage() {
                   setDraft((current) => (current ? { ...current, brightness: value } : current));
                 }}
               />
-            </div>
-            <div>
-              <Text size="xs" c="dimmed">
-                速度 {draft?.speed ?? "—"}（官方范围 51–255，步进 51）
-              </Text>
+            </Row>
+            <Row label={`速度 ${draft?.speed ?? "—"}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={LIGHTING_RANGES.speed.min}
                 max={LIGHTING_RANGES.speed.max}
@@ -181,20 +316,10 @@ export function LightingPage() {
                   setDraft((current) => (current ? { ...current, speed: value } : current));
                 }}
               />
-            </div>
-            <div>
-              <Group justify="space-between">
-                <Text size="xs" c="dimmed">
-                  色相 H {draft?.color.h ?? "—"}
-                </Text>
-                <div
-                  className="swatch"
-                  style={{
-                    background: hsToCss({ h: draft?.color.h ?? 0, s: draft?.color.s ?? 0 }),
-                  }}
-                />
-              </Group>
+            </Row>
+            <Row label={`色相 H ${draft?.color.h ?? "—"}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={0}
                 max={255}
@@ -206,12 +331,16 @@ export function LightingPage() {
                   );
                 }}
               />
-            </div>
-            <div>
-              <Text size="xs" c="dimmed">
-                饱和度 S {draft?.color.s ?? "—"}
-              </Text>
+              <span
+                className="swatch"
+                style={{
+                  background: hsToCss({ h: draft?.color.h ?? 0, s: draft?.color.s ?? 0 }),
+                }}
+              />
+            </Row>
+            <Row label={`饱和度 S ${draft?.color.s ?? "—"}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={0}
                 max={255}
@@ -223,38 +352,27 @@ export function LightingPage() {
                   );
                 }}
               />
-            </div>
-            <Button
-              size="sm"
-              disabled={disabled || !draft}
-              onClick={() => {
-                void writeLighting();
-              }}
-            >
-              应用并保存
-            </Button>
-            <Text size="xs" c="dimmed">
-              滑条只改草稿；点「应用并保存」才写设备，避免高频 EEPROM 写。
-            </Text>
-          </Stack>
-        </Paper>
+            </Row>
+            <Row label="写入">
+              <Button
+                size="compact-sm"
+                disabled={disabled || !draft}
+                onClick={() => {
+                  void writeLighting();
+                }}
+              >
+                应用并保存
+              </Button>
+              <span className="control-hint">固件会量化亮度/S，读回容差 ±4</span>
+            </Row>
+          </>
+        ) : null}
 
-        <Paper p="sm" radius="sm">
-          <Stack gap="sm">
-            <Group justify="space-between">
-              <Text size="sm" fw={600}>
-                逐键上色（记录 0）
-              </Text>
-              <Badge variant="light">{rgbDraft ? `${rgbDraft.length} 格` : "未读取"}</Badge>
-            </Group>
-            <div>
-              <Group justify="space-between">
-                <Text size="xs" c="dimmed">
-                  色相 {paint.h}
-                </Text>
-                <div className="swatch" style={{ background: hsToCss(paint) }} />
-              </Group>
+        {section === "paint" ? (
+          <>
+            <Row label={`色相 ${paint.h}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={0}
                 max={255}
@@ -263,12 +381,11 @@ export function LightingPage() {
                   setPaint((current) => ({ ...current, h: value }));
                 }}
               />
-            </div>
-            <div>
-              <Text size="xs" c="dimmed">
-                饱和度 {paint.s}
-              </Text>
+              <span className="swatch" style={{ background: hsToCss(paint) }} />
+            </Row>
+            <Row label={`饱和度 ${paint.s}`}>
               <Slider
+                className="control-slider"
                 size="sm"
                 min={0}
                 max={255}
@@ -277,10 +394,10 @@ export function LightingPage() {
                   setPaint((current) => ({ ...current, s: value }));
                 }}
               />
-            </div>
-            <Group gap="xs">
+            </Row>
+            <Row label="涂色">
               <Button
-                size="compact-sm"
+                size="compact-xs"
                 variant="light"
                 disabled={selected === null}
                 onClick={() => {
@@ -292,7 +409,7 @@ export function LightingPage() {
                 应用到选中键
               </Button>
               <Button
-                size="compact-sm"
+                size="compact-xs"
                 variant="default"
                 disabled={disabled}
                 onClick={() => {
@@ -302,8 +419,9 @@ export function LightingPage() {
                 填充全部 147 格
               </Button>
               <Button
-                size="compact-sm"
+                size="compact-xs"
                 variant="subtle"
+                color="gray"
                 disabled={disabled}
                 onClick={() => {
                   setRgbDraft(new Array<HsColor>(MATRIX_CELLS).fill({ h: 0, s: 0 }));
@@ -311,47 +429,60 @@ export function LightingPage() {
               >
                 清空
               </Button>
-            </Group>
-            <Button
-              size="sm"
-              color="orange"
-              disabled={disabled || !rgbDraft}
-              onClick={() => {
-                void writeRgb();
-              }}
-            >
-              写入 147 格并保存
-            </Button>
-            <Divider />
-            <Button
-              size="compact-sm"
-              variant="subtle"
-              disabled={disabled}
-              onClick={() => {
-                void readRgb(0);
-              }}
-            >
-              从设备重读记录 0
-            </Button>
-            <Text size="xs" c="dimmed">
-              通道 0/1/2 只读：用于备份与偏移校验，不提供编辑入口。V（亮度）由全局亮度决定，逐键只能控制 H/S。
-            </Text>
-          </Stack>
-        </Paper>
-      </div>
+            </Row>
+            <Row label="写入">
+              <Button
+                size="compact-sm"
+                color="orange"
+                disabled={disabled || !rgbDraft}
+                onClick={() => {
+                  void writeRgb();
+                }}
+              >
+                写入 147 格并保存
+              </Button>
+              <span className="control-hint">
+                只写记录 0；V（亮度）由全局亮度决定
+              </span>
+            </Row>
+          </>
+        ) : null}
 
-      <div className="lighting-stage">
-        <KeyboardStage
-          layout={layout}
-          selected={selected}
-          onSelect={(keyIndex) => {
-            setSelected(keyIndex);
-            paintKey(keyIndex);
-          }}
-          colorOf={colorOf}
-          colorOfHsl={colorOfHsl}
-        />
+        {section === "read" ? (
+          <>
+            <Row label="读取记录">
+              <Select
+                size="xs"
+                w={160}
+                data={[
+                  { value: "0", label: "记录 0（渲染）" },
+                  { value: "1", label: "记录 1" },
+                  { value: "2", label: "记录 2" },
+                  { value: "3", label: "记录 3" },
+                ]}
+                value={String(record)}
+                onChange={(value) => {
+                  setRecord(value === null ? 0 : Number(value));
+                }}
+              />
+              <Button
+                size="compact-xs"
+                disabled={disabled}
+                onClick={() => {
+                  void readRgb(record);
+                }}
+              >
+                读取
+              </Button>
+            </Row>
+            <Row label="说明">
+              <Text size="xs" c="dimmed" className="control-note">
+                记录 1/2/3 只读：用于备份与偏移校验，不提供编辑入口。写入永远只针对记录 0。
+              </Text>
+            </Row>
+          </>
+        ) : null}
       </div>
-    </div>
+    </PaneShell>
   );
 }

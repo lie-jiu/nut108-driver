@@ -1,4 +1,4 @@
-import { Button, Group, SegmentedControl, Text } from "@mantine/core";
+import { Button, SegmentedControl, Text } from "@mantine/core";
 import {
   Component,
   Suspense,
@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
+import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import { Keyboard2D } from "./Keyboard2D";
 
@@ -57,12 +58,27 @@ interface Props {
   labelOf?: (key: KeyboardKey) => string;
   /** 3D 需要 HSL 三元组。 */
   colorOfHsl: (key: KeyboardKey) => [number, number, number];
+  /** 物理键帽配色（真机三视图）；灯效页不传，按 RGB 预览。 */
+  toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
+  markOf?: (key: KeyboardKey) => boolean;
+  /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
+  anchorColors?: string[];
 }
 
 const MODE_KEY = "nut108.viewMode";
 
 /** 3D/2D 主画布：3D 懒加载，失败或低性能自动退回 2D，功能不丢。 */
-export function KeyboardStage({ layout, selected, onSelect, colorOf, labelOf, colorOfHsl }: Props) {
+export function KeyboardStage({
+  layout,
+  selected,
+  onSelect,
+  colorOf,
+  labelOf,
+  colorOfHsl,
+  toneOf,
+  markOf,
+  anchorColors = [],
+}: Props) {
   const [webgl, setWebgl] = useState(false);
   const [mode, setMode] = useState<"3d" | "2d">("3d");
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
@@ -99,32 +115,6 @@ export function KeyboardStage({ layout, selected, onSelect, colorOf, labelOf, co
 
   return (
     <div className="stage">
-      <div className="stage-toolbar">
-        <Group gap="xs">
-          <SegmentedControl
-            size="xs"
-            value={effective}
-            onChange={(value) => {
-              switchMode(value === "2d" ? "2d" : "3d");
-            }}
-            data={[
-              { label: "3D", value: "3d", disabled: !webgl },
-              { label: "2D", value: "2d" },
-            ]}
-          />
-          {fallbackReason ? (
-            <Text size="xs" c="orange">
-              已回退到 2D：{fallbackReason}
-            </Text>
-          ) : null}
-        </Group>
-        {selected === null ? (
-          <Text size="xs" c="dimmed">
-            点一个键帽选中（精确赋值也能用下方键码搜索）
-          </Text>
-        ) : null}
-      </div>
-
       <div className="stage-canvas">
         {effective === "3d" ? (
           <StageBoundary onFail={() => fallBack("3D 渲染出错")}>
@@ -134,6 +124,10 @@ export function KeyboardStage({ layout, selected, onSelect, colorOf, labelOf, co
                 selected={selected}
                 onSelect={onSelect}
                 colorOf={colorOfHsl}
+                labelOf={labelOf ?? ((key) => String(key.keyIndex))}
+                {...(toneOf ? { toneOf } : {})}
+                {...(markOf ? { markOf } : {})}
+                anchorColors={anchorColors}
                 reducedMotion={reducedMotion}
               />
             </Suspense>
@@ -151,18 +145,37 @@ export function KeyboardStage({ layout, selected, onSelect, colorOf, labelOf, co
         )}
       </div>
 
-      {effective === "2d" && webgl ? (
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          onClick={() => {
-            setFallbackReason(null);
-            switchMode("3d");
+      <div className="stage-toolbar">
+        {fallbackReason ? (
+          <Text size="xs" c="orange">
+            已回退 2D：{fallbackReason}
+          </Text>
+        ) : null}
+        {effective === "2d" && webgl ? (
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            onClick={() => {
+              setFallbackReason(null);
+              switchMode("3d");
+            }}
+          >
+            切回 3D
+          </Button>
+        ) : null}
+        <SegmentedControl
+          size="xs"
+          value={effective}
+          onChange={(value) => {
+            switchMode(value === "2d" ? "2d" : "3d");
           }}
-        >
-          切回 3D
-        </Button>
-      ) : null}
+          data={[
+            { label: "3D", value: "3d", disabled: !webgl },
+            { label: "2D", value: "2d" },
+          ]}
+        />
+      </div>
     </div>
   );
 }

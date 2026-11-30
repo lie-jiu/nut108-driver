@@ -23,6 +23,7 @@ import type {
   ProfileSummary,
   Snapshot,
 } from "./types";
+import { VIA_CUSTOM_KEYCODES } from "../lib/keycodes";
 
 type Listener = (payload: unknown) => void;
 
@@ -208,6 +209,11 @@ const KEYCODES: KeycodeEntry[] = [
     raw: 0x7700 + index,
     name: `MACRO(${index})`,
     category: "macro" as const,
+  })),
+  ...VIA_CUSTOM_KEYCODES.map((name, index) => ({
+    raw: 0x7e00 + index,
+    name,
+    category: "custom" as const,
   })),
 ];
 
