@@ -401,10 +401,11 @@ pub async fn apply_rgb(
             ));
         }
         with_client(&app_state, |client| {
+            let record = nut108_core::rgb::WRITABLE_RECORD;
             let mut mismatched = 0usize;
             for (cell, color) in cells.iter().enumerate() {
                 let (row, col) = nut108_core::rgb::cell_to_row_col(cell as u16)?;
-                let readback = client.write_rgb_cell(3, row, col, *color, false)?;
+                let readback = client.write_rgb_cell(record, row, col, *color, false)?;
                 if readback != *color {
                     mismatched += 1;
                 }
@@ -414,7 +415,7 @@ pub async fn apply_rgb(
                 // 避免为「保存」把 147 格再重写一遍。
                 let last = cells.len() - 1;
                 let (row, col) = nut108_core::rgb::cell_to_row_col(last as u16)?;
-                client.write_rgb_cell(3, row, col, cells[last], true)?;
+                client.write_rgb_cell(record, row, col, cells[last], true)?;
             }
             Ok(mismatched)
         })

@@ -68,7 +68,7 @@ enum Command {
         #[command(subcommand)]
         action: LightAction,
     },
-    /// 逐键 RGB 记录（通道 0；只写记录 3）
+    /// 逐键 RGB 记录（通道 0；只写固件渲染用的记录 0）
     Rgb {
         #[command(subcommand)]
         action: RgbAction,
@@ -213,7 +213,7 @@ enum RgbAction {
         #[arg(long)]
         non_black: bool,
     },
-    /// 用同一颜色填满整个记录并读回（只允许记录 3）
+    /// 用同一颜色填满整个记录并读回（只允许固件渲染用的记录 0）
     Fill {
         /// 色相 0–255
         #[arg(long)]
@@ -225,10 +225,10 @@ enum RgbAction {
         #[arg(long)]
         save: bool,
     },
-    /// 写单格颜色（只允许记录 3）
+    /// 写单格颜色（只允许固件渲染用的记录 0）
     Set {
-        /// 记录号；只接受 3（0/1/2 只读）
-        #[arg(long, default_value_t = 3)]
+        /// 记录号；只接受 0（1/2/3 只读）
+        #[arg(long, default_value_t = 0)]
         record: u8,
         /// 行 0–6
         #[arg(long)]
@@ -1076,12 +1076,14 @@ fn rgb(action: RgbAction) -> Result<()> {
         RgbAction::Fill { hue, sat, save } => {
             let connection = connect()?;
             connection.client.probe()?;
-            let mismatched = connection
-                .client
-                .fill_rgb_record(3, HsColor::new(hue, sat), save)?;
+            let record = nut108_core::rgb::WRITABLE_RECORD;
+            let mismatched =
+                connection
+                    .client
+                    .fill_rgb_record(record, HsColor::new(hue, sat), save)?;
             connection.close();
             println!(
-                "记录 3 已写入 147 格{}；读回不一致 {mismatched} 格",
+                "记录 {record} 已写入 147 格{}；读回不一致 {mismatched} 格",
                 if save { "并保存" } else { "（未保存）" }
             );
             if mismatched == 0 {
@@ -1374,7 +1376,7 @@ fn print_profile(profile: &Profile) {
         None => println!("灯效        —"),
     }
     match &profile.rgb {
-        Some(cells) => println!("RGB         {} 格（记录 3）", cells.len()),
+        Some(cells) => println!("RGB         {} 格（记录 0）", cells.len()),
         None => println!("RGB         —"),
     }
     match profile.sleep_minutes {
@@ -1401,7 +1403,7 @@ fn print_plan(plan: &ApplyPlan) {
         );
     }
     if let Some(cells) = &plan.rgb {
-        println!("RGB         {} 格（记录 3）", cells.len());
+        println!("RGB         {} 格（记录 0）", cells.len());
     }
     if let Some(minutes) = plan.sleep_minutes {
         println!("休眠        {minutes} 分钟");
@@ -1565,7 +1567,7 @@ mod tests {
         };
         let rgb_set = Command::Rgb {
             action: RgbAction::Set {
-                record: 3,
+                record: nut108_core::rgb::WRITABLE_RECORD,
                 row: 0,
                 col: 0,
                 hue: 0,

@@ -23,8 +23,9 @@ pub const CELLS_PER_RECORD: u16 = 147;
 pub const MAX_CHUNK_BYTES: u8 = 26;
 /// 单包最多位置数（每位置 2 字节）。
 pub const MAX_CHUNK_CELLS: u8 = 13;
-/// 唯一允许写入的记录（v0.1 只写通道 3）。
-pub const WRITABLE_RECORD: u8 = 3;
+/// 固件渲染用的逐键颜色记录（官方 `setKeyColor = 07 00 03 00 ...` 写记录 0）。
+/// 早期误定为 3：写 3 读 3 自洽但物理不亮；2026-11-29 真机验证写记录 0 才驱动灯效。
+pub const WRITABLE_RECORD: u8 = 0;
 
 /// 校验记录号。
 pub fn check_record(record: u8) -> Result<()> {
@@ -44,12 +45,14 @@ pub fn check_cell(cell: u16) -> Result<()> {
     }
 }
 
-/// 只允许写记录 3。
+/// 只允许写固件渲染用的记录 0。
 pub fn check_writable(record: u8) -> Result<()> {
     if record == WRITABLE_RECORD {
         Ok(())
     } else {
-        Err(Error::Profile("只允许写入逐键记录 3；0/1/2 仅只读".into()))
+        Err(Error::Profile(
+            "只允许写入逐键记录 0（固件渲染用）；1/2/3 仅只读".into(),
+        ))
     }
 }
 
@@ -109,14 +112,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn writable_record_matches_official_set_key_color() {
+        // 官方 setKeyColor = 07 00 03 00 <row> <col> <S> <H>，第三字节是 record 0。
+        // 早期误定为 3：写 3 读 3 自洽但物理灯效不变；真机已验证只有记录 0 驱动灯光。
+        assert_eq!(WRITABLE_RECORD, 0);
+    }
+
+    #[test]
     fn records_and_cells_are_checked() {
         assert!(check_record(0).is_ok());
         assert!(check_record(3).is_ok());
         assert!(check_record(4).is_err());
         assert!(check_cell(146).is_ok());
         assert!(check_cell(147).is_err());
-        assert!(check_writable(3).is_ok());
-        for record in 0..3 {
+        // 固件渲染读记录 0（官方 setKeyColor），只有它可写。
+        assert!(check_writable(0).is_ok());
+        for record in 1..4 {
             assert!(check_writable(record).is_err(), "记录 {record} 不能写");
         }
     }

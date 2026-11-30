@@ -242,7 +242,7 @@ impl<T: HidTransport> Session<T> {
         Ok(cells)
     }
 
-    /// 写单格 HS（只允许记录 3）。
+    /// 写单格 HS（只允许固件渲染用的记录 0）。
     pub fn write_key_hs(&mut self, record: u8, row: u8, col: u8, color: HsColor) -> Result<()> {
         rgb::check_writable(record)?;
         self.transact(
@@ -284,7 +284,9 @@ impl<T: HidTransport> Session<T> {
             effect,
             brightness,
             speed,
-            color: HsColor::new(response[2], response[3]),
+            // 颜色帧回显三字节命令头（08 03 04），H/S 在 response[3]/[4]。
+            // 之前误读 response[2]/[3] 把命令号 04 当 H、真 H 当 S。
+            color: HsColor::new(response[3], response[4]),
         })
     }
 
@@ -591,6 +593,24 @@ mod tests {
         let mut session = Session::new(ScriptedTransport::new(script));
         let handshake = session.handshake().expect("超时不算致命");
         assert_eq!(handshake.info.firmware_kind, FirmwareKind::Stock);
+    }
+
+    #[test]
+    fn read_lighting_decodes_hs_from_response_3_and_4() {
+        // 通道 3 四帧：效果 02、亮度 01、速度 03、颜色 04。
+        // 颜色帧回显命令头 `08 03 04`，真 H/S 在 [3]/[4]，不是 [2]/[3]。
+        let script = vec![
+            Step::response(0x08, &[(3, 43)]),                         // effect
+            Step::response(0x08, &[(3, 117)]),                        // brightness
+            Step::response(0x08, &[(3, 175)]),                        // speed
+            Step::response(0x08, &[(2, 0x04), (3, 0x21), (4, 0xFF)]), // H=33 S=255
+        ];
+        let mut session = Session::new(ScriptedTransport::new(script));
+        let state = session.read_lighting().expect("灯效读取成功");
+        assert_eq!(state.effect, 43);
+        assert_eq!(state.brightness, 117);
+        assert_eq!(state.speed, 175);
+        assert_eq!((state.color.h, state.color.s), (33, 255));
     }
 
     #[test]

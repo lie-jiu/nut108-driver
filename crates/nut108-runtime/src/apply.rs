@@ -30,7 +30,7 @@ pub enum WriteStage {
     Macros,
     /// 灯效。
     Lighting,
-    /// 逐键 RGB（记录 3）。
+    /// 逐键 RGB（记录 0）。
     Rgb,
     /// 休眠。
     Sleep,
@@ -83,7 +83,7 @@ pub struct ApplyPlan {
     pub macros: Option<MacroBuffer>,
     /// 灯效。
     pub lighting: Option<LightingState>,
-    /// RGB 记录 3 的 147 格。
+    /// RGB 记录 0 的 147 格。
     pub rgb: Option<Vec<HsColor>>,
     /// 休眠分钟数。
     pub sleep_minutes: Option<u8>,
@@ -274,12 +274,13 @@ pub(crate) fn run<T: HidTransport>(
                     nut108_core::protocol::MATRIX_CELLS
                 )));
             }
+            let record = nut108_core::rgb::WRITABLE_RECORD;
             for (cell, color) in cells.iter().enumerate() {
                 let (row, col) = nut108_core::rgb::cell_to_row_col(cell as u16)?;
-                session.write_key_hs(3, row, col, *color)?;
+                session.write_key_hs(record, row, col, *color)?;
             }
             session.save_rgb_record()?;
-            let readback = session.read_rgb_record(3)?;
+            let readback = session.read_rgb_record(record)?;
             let mismatched = readback
                 .iter()
                 .zip(cells.iter())
@@ -390,7 +391,7 @@ pub fn capture_profile(client: &crate::actor::RuntimeClient, name: &str) -> Resu
         .collect::<Vec<_>>();
     let bytes = compact_macro_bytes(client.read_macros()?);
     let lighting = client.read_lighting()?;
-    let rgb = client.read_rgb_record(3)?;
+    let rgb = client.read_rgb_record(nut108_core::rgb::WRITABLE_RECORD)?;
     let sleep_minutes = client.read_sleep()?;
 
     let mut profile = Profile::new(name, ProfileSource::Capture, scope);

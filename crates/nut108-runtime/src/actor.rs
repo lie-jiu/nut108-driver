@@ -73,7 +73,7 @@ pub enum Request {
         /// 回执。
         reply: Sender<Result<Vec<HsColor>>>,
     },
-    /// 写单格 HS 并读回（只允许记录 3）。
+    /// 写单格 HS 并读回（只允许固件渲染用的记录 0）。
     WriteRgbCell {
         /// 记录号。
         record: u8,
@@ -88,7 +88,7 @@ pub enum Request {
         /// 回执：读回的颜色。
         reply: Sender<Result<HsColor>>,
     },
-    /// 用同一颜色填满一个记录（只允许记录 3），写后读回比对。
+    /// 用同一颜色填满一个记录（只允许固件渲染用的记录 0），写后读回比对。
     FillRgbRecord {
         /// 记录号。
         record: u8,
@@ -746,7 +746,7 @@ impl RuntimeClient {
             .map_err(|_| Error::Transport("actor 未回执".into()))?
     }
 
-    /// 写单格颜色并读回（只允许记录 3）。
+    /// 写单格颜色并读回（只允许固件渲染用的记录 0）。
     pub fn write_rgb_cell(
         &self,
         record: u8,

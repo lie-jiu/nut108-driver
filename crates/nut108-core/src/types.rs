@@ -194,7 +194,7 @@ pub struct DeviceCapabilities {
 }
 
 impl DeviceCapabilities {
-    /// v0.1 的默认能力：四通道只读，只写通道 3，`0x21` 不可写。
+    /// v0.1 的默认能力：四通道只读，逐键只写固件渲染用的记录 0，`0x21` 不可写。
     #[must_use]
     pub fn v0_1(firmware_kind: FirmwareKind, via_protocol: u16, layers: u8) -> Self {
         Self {

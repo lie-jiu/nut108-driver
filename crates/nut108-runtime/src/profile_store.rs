@@ -1,6 +1,6 @@
 //! 主机侧配置方案（Profile）存储。
 //!
-//! 一个 Profile 是「键位 + 宏 + 灯效 + RGB 记录 3 + 休眠」的快照，**不是固件槽位**。
+//! 一个 Profile 是「键位 + 宏 + 灯效 + RGB 记录 0 + 休眠」的快照，**不是固件槽位**。
 //! 官方 Web Driver 的方案只含键位（扁平 `{key}` 数组），导入时走降级路径
 //! （[`ProfileSource::OfficialImport`]），只还原键位，不覆盖宏/灯效/休眠。
 //!
@@ -144,7 +144,7 @@ pub struct Profile {
     /// 灯效状态。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting: Option<LightingState>,
-    /// RGB 记录 3 的 147 格颜色。
+    /// RGB 记录 0 的 147 格颜色。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rgb: Option<Vec<HsColor>>,
     /// 休眠时间（分钟）。
