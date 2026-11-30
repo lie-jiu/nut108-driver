@@ -834,6 +834,13 @@ textarea {
   z-index: 2;
 }
 
+/* 空格这类银色金属键：底色走真机配色，这里只补一点金属高光/暗边 */
+.kb2d-key.is-metal {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -3px 6px rgba(70, 66, 60, 0.45);
+}
+
 .kb2d-label {
   pointer-events: none;
   display: block;

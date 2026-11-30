@@ -13,8 +13,10 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { WEBHID_WARNING, type ProfileSummary } from "../api/types";
+import { isTauri } from "../api/client";
 import { PaneShell } from "../components/PaneShell";
 import type { Page } from "../components/Shell";
+import { pickOpenFile, pickSaveFile } from "../lib/files";
 import { useApp, useConfirm } from "../store/app";
 
 interface PromptState {
@@ -143,6 +145,15 @@ export function ProfilesPage({ page, onPage }: Props) {
             color="gray"
             disabled={disabled}
             onClick={() => {
+              if (isTauri) {
+                void (async () => {
+                  const picked = await pickOpenFile();
+                  if (picked) {
+                    await importProfile(picked);
+                  }
+                })();
+                return;
+              }
               ask({
                 title: "导入方案",
                 label: "文件路径（nut108.profile 或官方 keycode-profile.json）",
@@ -299,6 +310,15 @@ export function ProfilesPage({ page, onPage }: Props) {
                   variant="subtle"
                   disabled={disabled}
                   onClick={() => {
+                    if (isTauri) {
+                      void (async () => {
+                        const picked = await pickSaveFile(`${dataDir}\\${selected.name}.json`);
+                        if (picked) {
+                          await exportProfile(selected.id, picked);
+                        }
+                      })();
+                      return;
+                    }
                     ask({
                       title: "导出方案",
                       label: "目标文件路径",
@@ -327,13 +347,22 @@ export function ProfilesPage({ page, onPage }: Props) {
               恢复应用前备份
             </Text>
             <Text size="xs" c="dimmed">
-              每次应用方案前都会自动备份到数据目录的 backups/。填入备份文件路径即可恢复。
+              每次应用方案前都会自动备份到数据目录的 backups/。点按钮选备份文件恢复；浏览器预览下改为填路径。
             </Text>
             <Button
               size="compact-sm"
               variant="light"
               disabled={!deviceReady || disabled}
               onClick={() => {
+                if (isTauri) {
+                  void (async () => {
+                    const picked = await pickOpenFile();
+                    if (picked) {
+                      await restoreProfile(picked);
+                    }
+                  })();
+                  return;
+                }
                 ask({
                   title: "恢复备份",
                   label: "备份文件路径",

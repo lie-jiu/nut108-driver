@@ -11,7 +11,7 @@
  */
 import { PresentationControls, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
@@ -648,6 +648,11 @@ interface Props {
   /** RGB 锚点颜色（前灯条），空数组用默认彩虹。 */
   anchorColors?: string[];
   reducedMotion?: boolean;
+  /**
+   * WebGL 上下文丢失/创建失败时通知外层退回 2D。
+   * 回调里不要尝试恢复上下文：外层会卸载本组件再重挂载，比原地恢复更可靠。
+   */
+  onContextLost?: (reason: string) => void;
 }
 
 export function ViaKeyboard({
@@ -660,9 +665,15 @@ export function ViaKeyboard({
   markOf,
   anchorColors = [],
   reducedMotion = false,
+  onContextLost,
 }: Props) {
   const width = layout.width * UNIT + BEZEL_X * 2;
   const height = layout.height * UNIT + BEZEL_Y * 2;
+
+  const handleContextLost = useCallback(() => {
+    onContextLost?.("WebGL 上下文丢失");
+  }, [onContextLost]);
+
   return (
     <Canvas
       shadows
@@ -670,6 +681,11 @@ export function ViaKeyboard({
       camera={{ position: [0, 260, 380], fov: 30, near: 1, far: 8000 }}
       gl={{ antialias: true, alpha: true }}
       style={{ width: "100%", height: "100%" }}
+      onCreated={({ gl }) => {
+        // 上下文丢失后这个 canvas 会被外层整块卸载替换，监听随元素一起销毁，
+        // 不需要单独解绑；挂载期间只注册一次，避免重复回调。
+        gl.domElement.addEventListener("webglcontextlost", handleContextLost);
+      }}
     >
       <ambientLight intensity={0.5} />
       <directionalLight

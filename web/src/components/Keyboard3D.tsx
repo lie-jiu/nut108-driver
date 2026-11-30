@@ -18,6 +18,8 @@ interface Props {
   anchorColors?: string[];
   /** 关闭动效（reduced-motion）。 */
   reducedMotion?: boolean;
+  /** WebGL 上下文丢失时通知外层回退 2D。 */
+  onContextLost?: (reason: string) => void;
 }
 
 /** 3D 键盘：VIA 移植的挤出外壳 + GLB 键帽，按真机配色/灯效上色。 */
@@ -31,6 +33,7 @@ export function Keyboard3D({
   markOf,
   anchorColors = [],
   reducedMotion = false,
+  onContextLost,
 }: Props) {
   const toneMapper = toneOf
     ? (key: KeyboardKey, label: string) => {
@@ -54,6 +57,7 @@ export function Keyboard3D({
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}
       reducedMotion={reducedMotion}
+      {...(onContextLost ? { onContextLost } : {})}
     />
   );
 }

@@ -140,6 +140,7 @@ export function KeyboardStage({
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
                 reducedMotion={reducedMotion}
+                onContextLost={fallBack}
               />
             </Suspense>
           </StageBoundary>
@@ -151,6 +152,7 @@ export function KeyboardStage({
               onSelect={onSelect}
               colorOf={colorOf}
               {...(labelOf ? { labelOf } : {})}
+              {...(toneOf ? { toneOf } : {})}
             />
           </div>
         )}
