@@ -126,6 +126,31 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
 4. 用 `SegmentedControl` 从 2D 切 3D 也应走同一重试路径。
 5. **判据**：失败后按钮可见、点击确实重试；能力不可用时按钮隐藏。
 
+## 7b. WebGL 上下文丢失 / 关窗看门狗 / 原生对话框（2026-11-30 晚新增）
+
+**上下文丢失回退**（GUI 开着、CDP 9223 已连）：
+
+```js
+// tools/cdp.mjs 的 evaluate
+const gl = document.querySelector("canvas").getContext("webgl2") ?? document.querySelector("canvas").getContext("webgl");
+gl.getExtension("WEBGL_lose_context").loseContext();
+```
+
+期望：画面切 2D，toolbar 显示「已回退 2D：WebGL 上下文丢失」+「切回 3D」；点「切回 3D」能重新渲染（不能只显示按钮不重挂载）。
+
+**关窗看门狗**（actor 阻塞时也能退出）：
+
+1. 逐键上色写 147 格，写入过程中拔线，等错误 toast 出现。
+2. `taskkill //IM nut108-app.exe`（**不带 `//F`**）。
+3. 期望：**3 秒内**进程消失（任务管理器里 `nut108-app.exe` 与 CDP 9223 都应断开），随后 `nut108 probe` 能连上（租约已释放）。修复前这一步会一直挂住，只能 `//F` 强杀。
+
+**原生文件对话框**（Tauri 宿主，不是浏览器预览）：
+
+1. 配置方案页 →「导入」：应弹 Windows 打开文件对话框（默认过滤 `.json`），取消时什么都不发生。
+2. 选中方案 →「导出 JSON…」：应弹另存为对话框，默认文件名 `<方案名>.json`。
+3. 「从文件恢复…」：应弹打开对话框，选中备份后走 restore 流程。
+4. 浏览器预览（`localhost:1420`）里这三个按钮仍是弹窗填路径——mock 环境没有原生对话框，属预期。
+
 ## 8. 性能与事件冒烟（可选，release）
 
 - release 构建后再量 3D 首帧时间、p95 帧率、WebView2 进程树内存；纹理由 512² 降到 256²，理论省约 75% 显存。
@@ -137,9 +162,9 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
 | 项                            | 做法                             | 期望                       |
 | ---------------------------- | ------------------------------ | ------------------------ |
 | 官方页面占用时取消弹窗零写帧               | 真机 + 浏览器同时开，点写入弹窗选「取消」         | `nut108 keymap diff` 无变化 |
-| 1080p / 125% 缩放、键盘焦点与标签      | 人工过一遍 Tab/焦点环、`aria-label`     | 无错位、焦点可见                 |
+| 1080p / 125% 缩放、键盘焦点与标签      | 缩放已用 CDP 三视口采样（见 HANDOFF §6）；真机只补 Tab 焦点环、`aria-label`、125% 下 3D 清晰度 | 无错位、焦点可见                 |
 | release 占用与 5 分钟 CPU 曲线      | release 构建 + `typeperf` 采进程计数器 | 空闲回落、无句柄泄漏               |
-| M5 打包前 `tauri-plugin-dialog` | 待 M5 处理                        | —                        |
+| 安装包（msi/nsis）、SHA256、发布说明   | M5；本机尚无 tauri-cli，先 `pnpm add -D @tauri-apps/cli` 或 `cargo install tauri-cli` | —                        |
 
 ## 10. 记录模板（回填 m1b-results.md）
 

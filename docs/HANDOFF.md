@@ -89,6 +89,16 @@ cd web && pnpm build && pnpm dev &          # build 产物给编译用，dev 给
 cargo +stable-x86_64-pc-windows-msvc run -p nut108-app --features tauri
 ```
 
+**打包 release（嵌前端，脱离 dev server 可双击运行）**：必须带 `custom-protocol`，否则 `tauri::is_dev()` 恒为 true，二进制仍然去连 `localhost:1420`：
+
+```bash
+cd web && pnpm build
+cargo +stable-x86_64-pc-windows-msvc build --release -p nut108-app --features tauri,custom-protocol
+# 产物 target/release/nut108-app.exe（约 12.8 MiB）直接双击即可；启动后地址是 http://tauri.localhost/
+```
+
+验证是不是真的嵌入了：CDP 连上后 `location.href` 应为 `http://tauri.localhost/`；若仍是 `localhost:1420`，就是漏了 `custom-protocol`。
+
 **看真实窗口长什么样**（无需人工看屏）：
 
 ```bash
@@ -135,12 +145,12 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
-| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机**（正常路径） | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空。**例外**：写入中拔线后 WM_CLOSE 失效需强杀，见 §7 与 `m1b-results.md` §12 |
+| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机**（正常路径） | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空。**例外**：写入中拔线后 WM_CLOSE 失效需强杀，见 §7 与 `m1b-results.md` §12。2026-11-30 已加 3 秒退出看门狗（`std::process::exit`）兜底，**待真机复验「拔线后关窗」路径** |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
 | 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
 | 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ◐ 部分 | 键位索引错位已修复并真机复核关键边界键（73 为 ISO 变体剔除、74=Enter、phantom Esc=109），见 `m1b-results.md` §12；**109 键全量逐键对照 + 层切换/HS 上色与 2D 一致仍未验** |
-| WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退已实现、3D 渲染抛错由 `StageBoundary` 接住；**上下文丢失事件与低性能自动切换未做** |
-| 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ☐ 待验 | 键帽是 `<button>` + `aria-pressed`/`aria-label`；需人工过一遍 |
+| WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退、3D 渲染抛错由 `StageBoundary` 接住、**`webglcontextlost` 已监听并回退 2D**（提示「WebGL 上下文丢失」，「切回 3D」重挂载重试）；**低性能自动切换未做** |
+| 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ◐ 部分 | **缩放已采样**：CDP 模拟 1536×864@1.25（1080p@125%）、1100×720（最小窗口）、1280×800（默认）三种视口过五页，无滚动溢出、无越界元素、109 键最小 31×31、无 <9px 文字（脚本见 `.workbuddy/tmp/dpi-check.mjs`，截图 `.workbuddy/ui-shots/dpi/`）；**焦点顺序、aria 标签、reduced-motion 仍需真机人工过一遍** |
 | 3D 首帧、p95 帧率、WebView2 进程树内存 | ☐ 未记录 | release 构建后再量 |
 | 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
 | 写入中拔线 → `profile restore` 恢复 diff=0 | ☑ **真机** | 147 格写入中拔线 → 立即错误提示、半写只影响 RGB 记录 0；关窗后 `profile restore` 全阶段读回一致，keymap diff 5 层一致、RGB 与备份逐字节一致。见 `m1b-results.md` §12 |
@@ -156,6 +166,20 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
 
 **下一步建议顺序**：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵、缩放与焦点、release 占用；③ M5 打包前补 `tauri-plugin-dialog`；④ UI 移植的真机 GUI 复验（当前只经浏览器 mock 截图）。
+
+### 收尾补强（2026-11-30 晚）
+
+| 项 | 变更 | 状态 |
+|---|---|---|
+| 关窗卡死 | `lib.rs` 新增 `spawn_exit_watchdog()`：CloseRequested / 托盘「退出」都先起 3 秒看门狗，`app.exit(0)` 走不完就 `std::process::exit(0)`，避免 actor 阻塞在 HID 读写时进程残留、租约不放 | 已实现，待真机复验 |
+| WebGL 上下文丢失 | `ViaKeyboard` 监听 `webglcontextlost` → `KeyboardStage.fallBack("WebGL 上下文丢失")` → 2D + 「切回 3D」重试 | 已实现（CDP 可模拟，见 runbook） |
+| 2D 配色 | `Keyboard2D` 支持 `toneOf`，改键页 2D 与 3D 用同一套真机键帽配色（金属空格单独高光） | 已用 mock 截图核对 |
+| 文件对话框 | 接 `tauri-plugin-dialog 2.8.4`：导入/导出/恢复走系统原生对话框；浏览器预览仍回退「填路径」 | 已实现，待真机点一次 |
+| 视口采样 | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零溢出 | 已采样 |
+| 打包（真嵌入） | 发现 release 一直没嵌前端：`tauri` 的 `custom-protocol` feature 未开 → `is_dev()` 恒 true。新增同名 feature，release 改 `--features tauri,custom-protocol` | 已修，CDP 确认 `http://tauri.localhost/` |
+| release 体积 | `target/release/nut108-app.exe` **13.5 MB（12.8 MiB）**（嵌入前端 dist 2.8 MB：three 813 KB / 主包 555 KB / 3D 225 KB / GLB 1.05 MB），低于 25 MB 目标 | 已记录 |
+
+`tauri-plugin-dialog` 的坑：默认 feature 会开 `gtk3` → `rfd` 拉 `gtk-sys 0.18`，与 `tauri 2.13` 的 `gtk 0.19` 撞 `links = "gtk-3"`，`cargo check` 直接解析失败。v0.1 只发 Windows，固定 `default-features = false` 即可（Windows 后端不依赖 gtk）。
 
 ## 7. 坑清单（别重复踩）
 
@@ -188,7 +212,9 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 首次 `probe` 的 `product_name` 可能是空串（枚举瞬时抖动），UI 兜底显示 `NUT108`。
 - **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
-- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。**例外**：写入中拔线后 actor 阻塞在 HID 读，WM_CLOSE 连发两次都不退出、租约不释放（CLI `probe` 报 `os error 5`），此时只能用 `//F` 强杀再恢复；见 `m1b-results.md` §12。
+- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。**例外**：写入中拔线后 actor 阻塞在 HID 读，WM_CLOSE 连发两次都不退出、租约不释放（CLI `probe` 报 `os error 5`），此时只能用 `//F` 强杀再恢复；见 `m1b-results.md` §12。2026-11-30 已加 3 秒看门狗兜底（`spawn_exit_watchdog`），该例外应退化为「最多慢 3 秒退出」，待真机复验。
+- **`custom-protocol` feature 决定「真打包」还是「连 dev server」**：`tauri::is_dev()` 的实现就是 `!cfg!(feature = "custom-protocol")`；不开它时 `generate_context!` 固定用 `devUrl`、`tauri-build` 也跳过嵌入 `web/dist`，于是 `--release` 出来的 exe 双击后仍去连 `localhost:1420`（本机常驻 Vite 时看不出问题，换机器/关掉 dev server 就是白屏 + `asset not found: index.html`）。2026-11-30 实测踩到，现已在 app crate 加 `custom-protocol = ["tauri?/custom-protocol"]`，release 用 `--features tauri,custom-protocol`。CDP 查 `location.href` 是 `http://tauri.localhost/` 才算打包正确。
+- **`tauri-plugin-dialog` 默认 feature 会撞 gtk**：默认开 `gtk3` 让 `rfd` 依赖 `gtk-sys 0.18`，而 `tauri 2.13` 用 `gtk 0.19`，两者都声明 `links = "gtk-3"` → cargo 解析直接失败（报「only one package may specify the same links value」）。v0.1 只发 Windows，用 `default-features = false` 即可；真要在 Linux 用，再开 `xdg-portal`。
 - **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
 - **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
 - Bash 工具里**不能调 `powershell.exe`**（被安全策略拦），要 PowerShell 就用 PowerShell 工具；采进程计数器用系统自带 `typeperf` 即可，不需要 PowerShell。
