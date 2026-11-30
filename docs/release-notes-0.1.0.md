@@ -17,9 +17,9 @@
 
 | 文件 | 大小 | SHA256 |
 |---|---|---|
-| `NUT108-Driver_0.1.0_x64_en-US.msi` | 5,328,896 B（5.08 MiB） | `3612a8499c33d778f5450ec33a3bd8325bd9719e6778b8c459413f0860093e19` |
-| `nut108-app_0.1.0_x64.exe`（便携） | 13,457,408 B（12.83 MiB） | `bd80bbf31d7aa1c579dd36c750bfc620d17ef26ea3a165a4dc7de1e56c27f557` |
-| `SHA256SUMS.txt` | — | 上面两行 |
+| `NUT108-Driver_0.1.0_x64_en-US.msi` | 5,488,640 B（5.23 MiB） | `c5cf31f8416180085b46afc7512efd54ce83e567b3c8712eb27f2f7ca982a041` |
+| `nut108-app_0.1.0_x64.exe`（便携） | 13,616,640 B（12.98 MiB） | `2b4ae5058c4b639b336557e4af2c56bcb27dbbd7596477ea02200cd565481d2a` |
+| `SHA256SUMS.txt` | — | 上面两行（`sha256sum -c` 已验证） |
 
 本地产物目录：`release/0.1.0/`（`.gitignore` 已忽略 `release/`，不进仓库）。
 原始路径：MSI 在 `target/release/bundle/msi/`，便携 exe 在 `target/release/`。
@@ -33,6 +33,7 @@
 - `InstallScope="perMachine"` → 安装到 Program Files，需要管理员权限
 - 语言 `en-US`（WiX 默认语言包；中文界面需另加 `zh-CN` 语言包）
 - 快捷方式：桌面 + 开始菜单；图标来自 `crates/nut108-app/icons/icon.ico`（目前是占位图）
+- 可执行文件是 **Windows GUI 子系统**（`main.rs` 的 `windows_subsystem = "windows"`），双击不弹 cmd 窗口
 
 卸载：设置 → 应用 → NUT108 Driver，或用同一 MSI 的修复/卸载入口。用户方案在
 `%LOCALAPPDATA%\nut108\profiles`，卸载不会删除（换机/重装可保留）。
@@ -60,6 +61,27 @@ node -e "fetch('http://127.0.0.1:9223/json/list').then(r=>r.json()).then(l=>cons
 ```
 
 本机 2026-11-30 实测：`http://tauri.localhost/`，五个页面可渲染，关窗 474 ms 退出。
+
+### 5.1 打包版专属的三道 CSP 关卡（2026-11-30 踩过）
+
+dev 构建没有 CSP（`devUrl` 是 Vite 自己发响应，Tauri 注不进头），所以这些问题**只在打包版暴露**：
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 3D 一直「正在加载 3D 场景…」，最后提示 WebGL 上下文丢失 | drei 的 `useGLTF` 默认去 `https://www.gstatic.com/draco/...` 下载 Draco 解码器；`connect-src` 没列外网，下载失败，Suspense 永不 resolve；渲染器随后被销毁，`forceContextLoss()` 触发我们的监听，误报成上下文丢失 | 解码器改本地：`web/public/draco/`（来自 three 自带的 gltf 版），`useGLTF(MODEL_URL, "/draco/", false)` |
+| 同上（第一阶段） | `script-src` 缺 `'wasm-unsafe-eval'`，WASM 编译被拒 | CSP 加 `'wasm-unsafe-eval'` |
+| 同上（第二阶段） | 解码器在 **Blob Worker** 里跑，`worker-src` 缺 `blob:`，Worker 建不起来，解码永不完成 | CSP 加 `worker-src 'self' blob:` |
+| GLB 加载 `Failed to fetch` | 显式写了 `connect-src` 后它不再继承 `default-src 'self'`，同源取模型/资源被拦 | `connect-src` 里补 `'self'` |
+
+同类问题以后排查顺序：CDP 里看 `location.href` 是不是 `tauri.localhost` → 抓 console 的 CSP 报错 → 看 `performance.getEntriesByType('resource')` 里哪个资源没下来。
+
+### 5.2 首轮打包后修的三处（2026-11-30 19:00）
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| 双击先弹一个 cmd 黑窗 | Rust bin 默认按 console 子系统链接 | `main.rs` 加 `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`；PE 头 `Subsystem=2`（GUI）已验证 |
+| 3D 一直「正在加载」→ 提示 WebGL 上下文丢失 | 见 5.1：Draco 解码器外网下载被 CSP 拦 → Suspense 不 resolve → 渲染器销毁时 `forceContextLoss()` 触发监听误报 | 解码器本地化 + CSP 补 `'wasm-unsafe-eval'` / `worker-src blob:` / `connect-src 'self'`；同时给 `webglcontextlost` 加「canvas 是否已移除」判定，避免正常卸载误报 |
+| 键帽显示 `BACKS` / `LEFT_` / `APPLI` 这类半截词 | `shortKeyName` 5 字符硬截 | 加缩写表（BSPC / LSHFT / LCTRL / APP / PGUP / 符号键直接用 `[` `]` `;` 等），表外才截断且不留尾部下划线 |
 
 ## 6. 已知限制（发布前请看）
 
