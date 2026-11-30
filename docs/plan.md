@@ -7,6 +7,8 @@
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
 > 2026-11-29 开工前修订：MSRV 按 Tauri 2.13 提升到 Rust 1.92；前端切到 React 19 + R3F 9 兼容组并固定锁文件；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 只写 RGB 通道 3；实机验证不得整体推迟到 M5。
+>
+> 2026-11-30 修订：v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，**不自研 DFU 栈**；官方 `wb32-dfu-updater_cli` 留作交叉验证与回退路径（D7 / §5.1 / M8 同步）。
 
 ### 状态看板
 
@@ -30,7 +32,7 @@
 - v0.1：官方基础驱动原生版，四个主模块——改键、灯效、宏、配置/其他；改键与灯效使用 VIA 风格 3D 键盘。
 - GUI：Tauri 2.13 + React 19 + TypeScript 7 + React Three Fiber 9；Rust 负责 HID、协议、设备 actor 和配置安全，JavaScript 不直接访问 HID。
 - v0.2：音乐律动，复用已有设备 actor 和灯效状态机。
-- v0.3：DFU 刷写/回滚、开机自启与固件扩展。
+- v0.3：DFU 刷写/回滚、开机自启与固件扩展；DFU 协议层复用现成 crate `dfu-core`，不自行实现。
 - 在 M1b 实机 smoke 完成前，不承诺具体工期。
 
 ## 1. 产品目标与版本范围
@@ -59,7 +61,7 @@
 |---|---|
 | **v0.1 基础驱动** | Windows 11 x64、USB 有线；连接与设备信息；5 层改键；宏编辑；灯效模式/亮度/速度/颜色；4 通道读取、通道 3 逐键静态上色；休眠；配置方案导入导出；VIA 风格 3D 键盘；托盘与单实例 |
 | **v0.2 音乐律动** | 系统输出回环、2048 点 FFT、21 段分析、compact 推流、律动页 |
-| **v0.3 维护功能** | WB32 DFU 刷写/回滚、开机自启、固件读色/连接方式/电量扩展 |
+| **v0.3 维护功能** | WB32 DFU 刷写/回滚（DFU 协议层用现成 `dfu-core` 0.11.1）、开机自启、固件读色/连接方式/电量扩展 |
 
 ## 2. 官方功能对标矩阵
 
@@ -120,7 +122,7 @@
 | D4 | 配置位置 | 工程默认：`%LOCALAPPDATA%\nut108`（与 `connect::data_dir()` 一致，设备租约也在此目录）；显式 `--portable` 时放程序目录 |
 | D5 | EEPROM 重置 | 工程默认：默认隐藏；进入前强制备份、输入确认、写后全量校验 |
 | D6 | 音频回退 | v0.2 再定：无 compact 时每次询问，非交互默认中止 |
-| D7 | DFU | v0.3 单独里程碑；调用官方 `wb32-dfu-updater_cli`，不自动下载未知固件 |
+| D7 | DFU | v0.3 单独里程碑；**DFU 协议层复用现成 crate `dfu-core` 0.11.1，不自研协议栈**；WB32 入口/退出与固件包校验留在项目侧；官方 `wb32-dfu-updater_cli` 作为交叉验证与回退路径；不自动下载未知固件 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
 | D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.92 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
@@ -152,6 +154,7 @@
 | 窗口 + 托盘 | `tauri` 2.13 | M0 `cargo add tauri@2.13` | WebView2；不捆绑 Python/Electron |
 | 单实例 | `tauri-plugin-single-instance` 2.5 | M4 引入 | 二次启动唤起主窗口 |
 | 更新 | `tauri-plugin-updater` 2.14 | M5 引入 | 签名更新通道；与 Authenticode 分开 |
+| DFU 传输 | `dfu-core` 0.11.1 | M8 引入 | v0.3 复用现成 DFU 协议栈，不自研；WB32 设备特定逻辑留在项目侧；`wb32-dfu-updater_cli` 作交叉验证 |
 | 前后端类型 | `ts-rs` 12.0 | M0 引入 | Rust 类型生成 TS；CI 重新生成并 diff |
 | 测试 | `insta` 1.49 + `proptest` 1.12 | M0 dev-deps | 协议快照与 codec 往返；CI 用 `cargo-nextest` |
 | 许可/审计 | `cargo-deny` | CI | 挡 GPL-2.0-only 等不兼容许可证与 advisory |
@@ -674,7 +677,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **交付**
 
-- DFU 状态检测、固件哈希校验、备份/恢复、回滚。
+- DFU 状态检测、固件哈希校验、备份/恢复、回滚；DFU 协议层复用现成 `dfu-core`（M8 引入，不自行实现协议栈）。
 - 可选 `0x2A` 读色、`0x2B` 连接方式、电量调研。
 
 **验收**

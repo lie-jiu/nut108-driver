@@ -17,7 +17,7 @@
 
 ## 0.1 技术栈定案（2026-11-29）
 
-定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）+ `realfft` 3.5（v0.2）+ `tauri` 2.13；GUI 使用 React 19.3 + TypeScript 7 + Mantine 9.8 + React Three Fiber 9.8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。
+定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）+ `realfft` 3.5（v0.2）+ `tauri` 2.13；GUI 使用 React 19.3 + TypeScript 7 + Mantine 9.8 + React Three Fiber 9.8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，不自研 DFU 栈（见 plan.md D7 / §5.1）。
 
 工具链以 **Rust 1.92 / edition 2024** 为最低版本（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7 这一组兼容版本；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
 
@@ -77,7 +77,7 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 | 电量 | wls 只有 `HS_BAT_CABLE_PIN`（线缆检测），电量在无线模块 `md_*` 里 | 待验证，可能做不了 |
 | 有线 / 2.4G 识别 | 固件有 `wireless_get_current_devs()` | 是：加 `0x2B GET_LINK_MODE` |
 | 状态记忆 / 托盘 / 自启 | 纯主机侧 | 否 |
-| 固件升级 | WB32 DFU + WinUSB 驱动（`nut108_flash.py` 已跑通） | 否 |
+| 固件升级 | WB32 DFU + WinUSB 驱动（`nut108_flash.py` 已跑通），DFU 协议层复用现成 `dfu-core` 0.11.1 | 否 |
 
 > 结论：**先做"不用改固件"的 80%**，固件命令留到最后一批，避免协议和 UI 同时动。
 
