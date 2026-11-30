@@ -19,7 +19,7 @@
 | M1b 实机 smoke | ☑ 完成 | 真机：协议 12 / SignalRgb / 5 层 / 16 宏 / 1380 字节；键位读通 5×147，`--force` 写回读回 diff=0；官方 WebHID 对拍 16 个事务逐字节一致；真机租约、官方页面只读占用已验。**actor 内自动重连真机通过**：`nut108 watch` 下拔线 `Disconnected rev=2` → 插回 `Connecting rev=3` → `Ready rev=4`，等待期间不刷事件，见 `baseline/m1b-results.md` §8.2。页面写入冲突风险保留 |
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
-| M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**仍未验**：取消弹窗真机零写帧、3D 逐键拾取、WebGL 上下文丢失回退、1080p+125% 缩放、release 占用、写入中拔线后恢复。已知取舍：3D 键帽已绘键名文字但仍需真机逐键复核；导入导出用路径输入（文件对话框留 M5）。证据：`baseline/m1b-results.md` §10–§11 |
+| M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**2026-11-30 修复轮**：检查报告 10 项问题已修复（键位索引错位 / 写入错误提示 / RGB 记录草稿隔离等），三项 P0 真机通过：键位错位复核关键边界键（73 ISO 变体剔除、74=Enter、phantom=109）、RGB 记录 1–3 不污染草稿、147 格写入中拔线立即错误提示且 `profile restore` 全阶段读回一致（keymap 5 层 + RGB 逐字节）。**新增限制**：写入中拔线后 WM_CLOSE 失效需强杀（actor 阻塞在 HID 读），列 M5 排查项。**仍未验**：取消弹窗真机零写帧、WebGL 上下文丢失回退、1080p+125% 缩放、release 占用、109 键全量逐键对照（仅复核边界键）。已知取舍：导入导出用路径输入（文件对话框留 M5）。证据：`baseline/m1b-results.md` §10–§12、`verification-runbook.md` |
 | M5 v0.1 发布 | ☐ 未开始 | 完整实机矩阵与干净 Windows 验收 |
 | M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
 
@@ -161,6 +161,8 @@
 
 **版本策略**：上表是 2026-11-29 的实际解析目标；M0 用 `cargo add` 后提交 `Cargo.lock`，CI 同时跑 `cargo +1.92 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
 
+> **落地状态说明（2026-11-30 核对）**：上表「引入方式」列标 M6/M8 的（wasapi/rubato/realfft/flexaudio/dfu-core/tauri-plugin-updater）属 v0.2/v0.3 规划，尚未引入；标 M0 但 lock 里实际没有的 `directories`（改用 std 拼 `%LOCALAPPDATA%`）、`atomicwrites`（用 std 文件锁 + 原子替换）、`ts-rs`（TS 类型手工维护）、`insta`/`proptest`（用 vitest 与内置单测）、`tracing-subscriber`/`tracing-appender`（仅 `tracing`）、CI 的 `cargo-nextest`/`cargo-deny`（用 `cargo test`/手工审计）均为规划未落地，**当前 CI 门禁以 `.github/workflows/ci.yml` 为准**。已落地且版本匹配：hidapi 2.6.7、crossbeam-channel 0.5.17、clap 4.6.10、tauri 2.13.0、single-instance 2.5.5、tracing。
+
 MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+，`rust-toolchain.toml` 固定 stable 并声明组件）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
 
 便携 exe 目标 **≤25 MB（含 React 与 3D 资源）**，是优化目标而非删功能硬门禁；M5 必须记录实际体积、构成和超限原因。不捆绑语言运行时，但依赖系统 WebView2。
@@ -173,10 +175,10 @@ MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1
 | DOM 组件 | Mantine 9.8（peer React ^19.2） | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
 | 3D 渲染 | Three.js 0.187 + `@react-three/fiber` 9.8 | WebGL 场景、键帽、拾取、灯光；与 React 19 配套 |
 | 3D 工具 | `@react-three/drei` 10.7 | PresentationControls、RoundedBox、Html、Instances、加载与相机工具 |
-| 3D 动效 | `@react-spring/three` 10.1 | 悬浮、按压、选中与页面切换；尊重 reduced-motion |
-| 3D 后处理 | `@react-three/postprocessing` 3.2（可选） | Bloom 做键帽发光；低端 GPU 可关闭 |
+| 3D 动效 | 规划：`@react-spring/three` 10.1；**实际：R3F `useFrame` 插值 + drei `PresentationControls` damping** | 悬浮、按压、选中；`prefers-reduced-motion` 下关闭阻尼与插值。spring 依赖未引入，规划值仅作参考 |
+| 3D 后处理 | `@react-three/postprocessing` 3.2（可选，未引入） | Bloom 做键帽发光；低端 GPU 可关闭；当前未装此依赖 |
 | 前端状态 | Zustand 5.1 | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 快照/事件为准 |
-| 前后端桥接 | Tauri 2.13 commands / `Channel` / events | 使用 serde + ts-rs 类型；JS 不直接调用 hidapi 或读写 HID；30fps 预览走 Channel |
+| 前后端桥接 | Tauri 2.13 commands / `Channel` / events | 使用 serde 类型；JS 不直接调用 hidapi 或读写 HID；30fps 预览走 Channel。ts-rs 规划未引入，TS 类型在 `web/src/api/types.ts` 手工维护 |
 | 构建工具 | Node.js 24 LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
 
 **兼容组合是门禁**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 是一组，不得只升级其中一项；R3F 9.8 的 peer 是 React ≥19 <19.4，Mantine 9 要求 React ≥19.2，不要单独升到 React 19.4。M0 记录实际解析版本并跑 3D 验收；VIA 的 React 18/R3F 8 代码只能作为移植来源，不得直接接入主树。
@@ -192,7 +194,7 @@ VIA 3D 渲染层共 10 个文件、1,779 行（`src/components/three-fiber/`）�
 | `unit-key/keycap.tsx` | 488 | 移植；`useRef<T>()` 补初值、CanvasTexture 显式 sRGB、去掉无关键 props 透传 |
 | `case.tsx` | 423 | 移植；`useAppSelector` 换成 props/主题参数 |
 | `canvas-router.tsx` | 314 | **不移植**：wouter 路由、FontAwesome、WebHID reload 都是 VIA 应用层 |
-| `keyboard-canvas.tsx` | 133 | 移植；PresentationControls/spring 保留 |
+| `keyboard-canvas.tsx` | 133 | 移植；PresentationControls 保留，spring 改为 useFrame 插值（未引入 spring 依赖） |
 | `key-group.tsx` | 123 | 移植几何；Redux 选择器重写为 `KeyVisual[]` 入参 |
 | `matrix-lines.tsx` | 82 | 可移植；按需使用 |
 | `loader-cubey.tsx` | 64 | 可选；换成自己的 loading |
@@ -427,7 +429,9 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - R3F 场景懒加载，先显示 DOM 骨架；首版移植 VIA 的键帽/外壳几何与 UV（见 §5.2），或自写 `RoundedBox + CanvasTexture Atlas`；109 键合并几何/InstancedMesh，避免 109 个 draw call。
 - 键帽几何按尺寸分桶复用；文字与颜色绘制到图集，避免 109 个键帽各建一张 512×512 纹理。
+  **现状（2026-11-30）**：几何已按 GLB 网格名分桶复用，但纹理仍是每键一张 CanvasTexture；已从 512² 降到 256²（显存约省 75%），图集化仍未做，属后续优化项。
 - DPR 上限 1.5，阴影贴图 1024；空闲时 `frameloop="demand"`，交互动画使用 100–150ms spring；`prefers-reduced-motion` 时缩短或关闭 spring。
+  **现状（2026-11-30）**：实际 `dpr [1, 1.75]`、阴影贴图 2048²、未启用 `frameloop="demand"`；动效为 `useFrame` 插值 + `PresentationControls` damping（未引入 spring），`prefers-reduced-motion` 下关闭阻尼与插值（已真机代码验证）。上述上限/target 为优化目标，非当前实现。
 - 性能口径：1080p、100% 缩放、参考机配置写入测试报告；FPS 取交互期间 p95；CPU/内存统计 WebView2 **整棵进程树**，空闲指连接后静置 60 秒。目标为交互 p95 ≥60fps、空闲 CPU <1%、总内存 <150MB；不达标先降 DPR/阴影，不删功能。
 
 **交互与可访问性**
@@ -607,7 +611,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 **交付**
 
 - 改键、灯效、宏、配置/其他四个主页面。
-- VIA 风格 3D 键盘：层切换、悬停/选中、键码预览、HS 上色、spring 动效、2D 回退。
+- VIA 风格 3D 键盘：层切换、悬停/选中、键码预览、HS 上色、交互动效（useFrame 插值 + PresentationControls，非 spring）、2D 回退。
 - Profile 重命名/复制/删除/导入/导出/应用/手动恢复备份。
 - 设备信息、托盘、单实例、状态记忆、跨进程占用提示。
 - 空状态、错误态、断连、确认框、危险操作文案。

@@ -135,15 +135,15 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
-| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机** | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空 |
+| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机**（正常路径） | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空。**例外**：写入中拔线后 WM_CLOSE 失效需强杀，见 §7 与 `m1b-results.md` §12 |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
 | 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
-| 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ☐ 待验 | 需要人工逐键点选与 2D 对照；3D 键帽已绘制键名文字（改键页为物理配色，灯效页按 RGB 上色），仍需真机逐键复核 |
+| 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ◐ 部分 | 键位索引错位已修复并真机复核关键边界键（73 为 ISO 变体剔除、74=Enter、phantom Esc=109），见 `m1b-results.md` §12；**109 键全量逐键对照 + 层切换/HS 上色与 2D 一致仍未验** |
 | WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退已实现、3D 渲染抛错由 `StageBoundary` 接住；**上下文丢失事件与低性能自动切换未做** |
 | 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ☐ 待验 | 键帽是 `<button>` + `aria-pressed`/`aria-label`；需人工过一遍 |
 | 3D 首帧、p95 帧率、WebView2 进程树内存 | ☐ 未记录 | release 构建后再量 |
 | 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
-| 写入中拔线 → `profile restore` 恢复 diff=0 | ☐ 未做 | 会留下半应用状态，需要人在场 |
+| 写入中拔线 → `profile restore` 恢复 diff=0 | ☑ **真机** | 147 格写入中拔线 → 立即错误提示、半写只影响 RGB 记录 0；关窗后 `profile restore` 全阶段读回一致，keymap diff 5 层一致、RGB 与备份逐字节一致。见 `m1b-results.md` §12 |
 
 ### GUI 外观移植（2026-11-30）
 
