@@ -17,6 +17,13 @@ import * as THREE from "three";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
 
 const MODEL_URL = "/models/keyboard_components.glb";
+/**
+ * Draco 解码器走本地静态资源（`web/public/draco/`，来自 three 自带的 gltf 版解码器）。
+ * drei 默认去 `https://www.gstatic.com/draco/...` 下载，打包版 CSP 禁止外网请求，
+ * 结果 GLTFLoader 报「No DRACOLoader instance provided」、3D 直接回退 2D。
+ * 这个 GLB 确实是 Draco 压缩的，不能简单关掉解码器。
+ */
+const DRACO_PATH = "/draco/";
 
 /** 1U = 19.05 mm；GLB 与 VIA 都用这个口径，所以场景直接用毫米。 */
 const UNIT = 19.05;
@@ -547,7 +554,8 @@ function Board({
   anchorColors,
   reducedMotion,
 }: BoardProps) {
-  const gltf = useGLTF(MODEL_URL);
+  // 只保留 Draco（本地解码器），Meshopt 关掉：模型没用到 meshopt 扩展。
+  const gltf = useGLTF(MODEL_URL, DRACO_PATH, false);
   const rows = useMemo(() => buildRows(layout.keys), [layout.keys]);
 
   const width = layout.width * UNIT;
@@ -670,9 +678,21 @@ export function ViaKeyboard({
   const width = layout.width * UNIT + BEZEL_X * 2;
   const height = layout.height * UNIT + BEZEL_Y * 2;
 
-  const handleContextLost = useCallback(() => {
-    onContextLost?.("WebGL 上下文丢失");
-  }, [onContextLost]);
+  const handleContextLost = useCallback(
+    (event: Event) => {
+      const canvas = event.target;
+      // three 的 WebGLRenderer.dispose() 里会调 forceContextLoss()，卸载/切 2D 时
+      // 同样会触发这个事件。等一拍再看 canvas 还在不在文档里：已经移除就是正常卸载，
+      // 不能当成「上下文丢失」把人踢回 2D（2026-11-30 GLB 加载失败时就误报过一次）。
+      window.setTimeout(() => {
+        if (!(canvas instanceof HTMLCanvasElement) || !canvas.isConnected) {
+          return;
+        }
+        onContextLost?.("WebGL 上下文丢失");
+      }, 400);
+    },
+    [onContextLost],
+  );
 
   return (
     <Canvas
@@ -728,4 +748,4 @@ export function ViaKeyboard({
   );
 }
 
-useGLTF.preload(MODEL_URL);
+useGLTF.preload(MODEL_URL, DRACO_PATH, false);

@@ -59,11 +59,19 @@ describe("颜色口径", () => {
 });
 
 describe("键帽文字", () => {
-  it("去掉 KC_ 前缀并压到 5 个字符", () => {
+  it("去掉 KC_ 前缀；长键名走缩写表而不是硬截成半截词", () => {
     expect(shortKeyName("KC_A")).toBe("A");
     expect(shortKeyName("KC_ENTER")).toBe("ENTER");
-    expect(shortKeyName("KC_BACKSPACE")).toBe("BACKS");
+    expect(shortKeyName("KC_BACKSPACE")).toBe("BSPC");
+    expect(shortKeyName("KC_LEFT_SHIFT")).toBe("LSHFT");
+    expect(shortKeyName("KC_LEFT_BRACKET")).toBe("[");
+    expect(shortKeyName("KC_APPLICATION")).toBe("APP");
     expect(shortKeyName("MO(1)")).toBe("MO(1)");
+  });
+
+  it("缩写表外才截断，且不留下划线的尾巴", () => {
+    expect(shortKeyName("KC_LEFT_UNKNOWN")).toBe("LEFT");
+    expect(shortKeyName("KC_UNKNOWN_LONG_NAME")).toBe("UNKNO");
   });
 
   it("按码点截断，不切断 emoji 代理对", () => {

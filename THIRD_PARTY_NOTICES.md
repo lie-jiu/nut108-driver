@@ -51,6 +51,7 @@
 |---|---|---|---|
 | 3D 键帽与外壳渲染 | [the-via/app](https://github.com/the-via/app) @ `75a7275` | GPL-3.0 | `web/src/components/keyboard3d/via-keyboard.tsx`：移植 `three-fiber/{case,key-group,unit-key/keycap,update-uv-maps}.tsx` 的几何、材质、UV 与 CanvasTexture 键帽算法；去掉 Redux/路由/WebHID 接线，外壳按真机三视图改为银色铝 + 前脸灯条 |
 | 键帽 GLB 模型 | 同上 | GPL-3.0 | `web/public/models/keyboard_components.glb`（原 `assets/models/keyboard_components.glb`） |
+| Draco 解码器（`web/public/draco/`） | `three@0.187.0` 自带的 `examples/jsm/libs/draco/gltf/`，上游为 [google/draco](https://github.com/google/draco) | Apache-2.0 | 键帽 GLB 是 Draco 压缩的，解码器必须随包分发；drei 默认去 `gstatic.com` 下载，打包版 CSP 不允许，故改为本地静态资源（`via-keyboard.tsx` 的 `DRACO_PATH`） |
 | 配置器视觉基线 | 同上 | GPL-3.0 | `web/src/styles.css` 与 `Shell.tsx` 的配色/字体/面板结构参考 `app.global.css`、`panes/grid.tsx`、`configure-panes/keycode.tsx`、`layer-control.tsx` |
 
 上述文件保留来源与许可注释；发布时会在 Release 页面提供与本项目 tag 对应的完整源码归档，
