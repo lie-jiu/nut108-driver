@@ -32,8 +32,21 @@ export interface KeyboardKey {
 
 export interface KeyboardLayout {
   keys: KeyboardKey[];
+  /** 按 keyIndex 查找键。keys 数组因剔除变体键存在下标偏移，禁止用 keys[keyIndex] 取键。 */
+  keyByIndex: Map<number, KeyboardKey>;
   width: number;
   height: number;
+}
+
+/** 按 keyIndex 安全取键；keyIndex 与 keys 数组下标不是一回事。 */
+export function findKeyByIndex(
+  layout: KeyboardLayout | null,
+  keyIndex: number | null,
+): KeyboardKey | null {
+  if (!layout || keyIndex === null) {
+    return null;
+  }
+  return layout.keyByIndex.get(keyIndex) ?? null;
 }
 
 /** ISO Enter 变体的备用键（VIA `3,12\n\n\n0,1`），真机 ANSI 布局没有它。 */
@@ -72,6 +85,7 @@ export function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
 
   return {
     keys,
+    keyByIndex: new Map(keys.map((key) => [key.keyIndex, key])),
     // 用实际键位重算尺寸，否则被剔除的变体键会把外壳右侧撑出一段空白。
     width: Math.max(...keys.map((key) => key.x + key.w)),
     height: Math.max(...keys.map((key) => key.y + key.h)),
@@ -92,7 +106,10 @@ interface AppStore {
   keycodes: KeycodeEntry[];
   keymap: Keymap | null;
   lighting: LightingState | null;
+  /** 记录 0：唯一可写、可编辑的 RGB 数据。 */
   rgb: HsColor[] | null;
+  /** 记录 1-3：只读快照，绝不进入 rgbDraft / 写入路径。 */
+  rgbReadOnly: HsColor[] | null;
   macros: MacroView | null;
   sleep: number | null;
   profiles: ProfileSummary[];
@@ -110,7 +127,7 @@ interface AppStore {
   disconnect: () => Promise<void>;
   refreshDeviceData: () => Promise<void>;
   readKeymap: () => Promise<void>;
-  applyLayer: (layer: number, keys: number[]) => Promise<KeyDiff[]>;
+  applyLayer: (layer: number, keys: number[]) => Promise<KeyDiff[] | null>;
   applyLighting: (lighting: LightingState, save: boolean) => Promise<void>;
   readRgb: (record: number) => Promise<void>;
   applyRgb: (cells: HsColor[], save: boolean) => Promise<void>;
@@ -133,6 +150,7 @@ interface AppStore {
 const initialSnapshot: Snapshot = { device: null, state: "disconnected", revision: 0 };
 
 let subscribed = false;
+let subscribing = false;
 
 async function guard<T>(
   set: (partial: Partial<AppStore>) => void,
@@ -171,6 +189,7 @@ export const useApp = create<AppStore>((set, get) => {
     keymap: null,
     lighting: null,
     rgb: null,
+    rgbReadOnly: null,
     macros: null,
     sleep: null,
     profiles: [],
@@ -206,27 +225,48 @@ export const useApp = create<AppStore>((set, get) => {
           portable: payload.portable,
           lastError: payload.last_error,
         });
-        if (!subscribed) {
-          subscribed = true;
-          await subscribe<Snapshot>("device-state-changed", (snapshot) => {
-            if (snapshot.revision <= get().snapshot.revision) {
-              return;
+        if (!subscribed && !subscribing) {
+          subscribing = true;
+          const unsubs: Array<() => void> = [];
+          try {
+            unsubs.push(
+              await subscribe<Snapshot>("device-state-changed", (snapshot) => {
+                if (snapshot.revision <= get().snapshot.revision) {
+                  return;
+                }
+                set({ snapshot });
+                if (snapshot.state === "ready" && !get().keymap) {
+                  void get().refreshDeviceData();
+                }
+              }),
+            );
+            unsubs.push(
+              await subscribe<ApplyProgress>("write-progress", (progress) => {
+                set({ progress });
+              }),
+            );
+            unsubs.push(
+              await subscribe<WriteFailed>("write-failed", (failed) => {
+                set({ lastError: failed.message });
+                get().notify("error", failed.message);
+              }),
+            );
+            unsubs.push(
+              await subscribe<unknown>("keymap-updated", () => {
+                void get().readKeymap();
+              }),
+            );
+            // 全部监听成功后才置位：任一失败都保留 subscribed=false 供下次重试
+            subscribed = true;
+          } catch (error) {
+            // 退订已注册监听，避免半套订阅泄漏后重试造成重复回调
+            for (const unsubscribe of unsubs) {
+              unsubscribe();
             }
-            set({ snapshot });
-            if (snapshot.state === "ready" && !get().keymap) {
-              void get().refreshDeviceData();
-            }
-          });
-          await subscribe<ApplyProgress>("write-progress", (progress) => {
-            set({ progress });
-          });
-          await subscribe<WriteFailed>("write-failed", (failed) => {
-            set({ lastError: failed.message });
-            get().notify("error", failed.message);
-          });
-          await subscribe<unknown>("keymap-updated", () => {
-            void get().readKeymap();
-          });
+            throw error;
+          } finally {
+            subscribing = false;
+          }
         }
         if (payload.snapshot.state !== "ready") {
           // 启动时设备可能还没插好；主动试一次，失败留在空状态，不弹错
@@ -262,7 +302,15 @@ export const useApp = create<AppStore>((set, get) => {
         const snapshot = await guard(set, "正在断开…", () =>
           call<Snapshot>("disconnect_device"),
         );
-        set({ snapshot, keymap: null, lighting: null, rgb: null, macros: null, sleep: null });
+        set({
+          snapshot,
+          keymap: null,
+          lighting: null,
+          rgb: null,
+          rgbReadOnly: null,
+          macros: null,
+          sleep: null,
+        });
       } catch (error) {
         failure(error);
       }
@@ -296,43 +344,62 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     applyLayer: async (layer, keys) => {
-      const diffs = await guard(set, "正在写入键位…", () =>
-        call<KeyDiff[]>("apply_layer", { layer, keys }),
-      );
-      if (diffs.length === 0) {
-        notify("success", `第 ${layer + 1} 层写入并读回一致`);
-      } else {
-        notify("error", `第 ${layer + 1} 层读回有 ${diffs.length} 处差异`);
+      try {
+        const diffs = await guard(set, "正在写入键位…", () =>
+          call<KeyDiff[]>("apply_layer", { layer, keys }),
+        );
+        if (diffs.length === 0) {
+          notify("success", `第 ${layer + 1} 层写入并读回一致`);
+        } else {
+          notify("error", `第 ${layer + 1} 层读回有 ${diffs.length} 处差异`);
+        }
+        return diffs;
+      } catch (error) {
+        failure(error);
+        return null;
       }
-      return diffs;
     },
 
     applyLighting: async (lighting, save) => {
-      const readback = await guard(set, "正在写入灯效…", () =>
-        call<LightingState>("apply_lighting", { lighting, save }),
-      );
-      set({ lighting: readback });
-      notify("success", "灯效已写入并读回");
+      try {
+        const readback = await guard(set, "正在写入灯效…", () =>
+          call<LightingState>("apply_lighting", { lighting, save }),
+        );
+        set({ lighting: readback });
+        notify("success", "灯效已写入并读回");
+      } catch (error) {
+        failure(error);
+      }
     },
 
     readRgb: async (record) => {
       try {
         const rgb = await call<HsColor[]>("read_rgb", { record });
-        set({ rgb });
+        // 只有记录 0 可写，才允许进入 rgb / rgbDraft。记录 1-3 只读展示，
+        // 否则读一次只读记录就会覆盖草稿，后续写入会把只读内容写回记录 0。
+        if (record === 0) {
+          set({ rgb });
+        } else {
+          set({ rgbReadOnly: rgb });
+        }
       } catch (error) {
         failure(error);
       }
     },
 
     applyRgb: async (cells, save) => {
-      const result = await guard(set, "正在写入逐键颜色（147 格）…", () =>
-        call<{ mismatched: number }>("apply_rgb", { cells, save }),
-      );
-      set({ rgb: cells });
-      if (result.mismatched === 0) {
-        notify("success", `147 格已写入并读回一致${save ? "（已保存）" : ""}`);
-      } else {
-        notify("error", `${result.mismatched} 格读回不一致`);
+      try {
+        const result = await guard(set, "正在写入逐键颜色（147 格）…", () =>
+          call<{ mismatched: number }>("apply_rgb", { cells, save }),
+        );
+        set({ rgb: cells });
+        if (result.mismatched === 0) {
+          notify("success", `147 格已写入并读回一致${save ? "（已保存）" : ""}`);
+        } else {
+          notify("error", `${result.mismatched} 格读回不一致`);
+        }
+      } catch (error) {
+        failure(error);
       }
     },
 
@@ -346,23 +413,31 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     writeMacros: async (macros) => {
-      const result = await guard(set, "正在写入宏…", () =>
-        call<{ verified: boolean; bytes: number }>("write_macros", { macros }),
-      );
-      if (result.verified) {
-        notify("success", `宏已写入并读回一致（${result.bytes} 字节）`);
-      } else {
-        notify("error", "宏读回不一致");
+      try {
+        const result = await guard(set, "正在写入宏…", () =>
+          call<{ verified: boolean; bytes: number }>("write_macros", { macros }),
+        );
+        if (result.verified) {
+          notify("success", `宏已写入并读回一致（${result.bytes} 字节）`);
+        } else {
+          notify("error", "宏读回不一致");
+        }
+        await get().readMacros();
+      } catch (error) {
+        failure(error);
       }
-      await get().readMacros();
     },
 
     writeSleep: async (minutes) => {
-      const readback = await guard(set, "正在写入休眠…", () =>
-        call<number>("write_sleep", { minutes }),
-      );
-      set({ sleep: readback });
-      notify("success", `休眠时间已设为 ${readback} 分钟`);
+      try {
+        const readback = await guard(set, "正在写入休眠…", () =>
+          call<number>("write_sleep", { minutes }),
+        );
+        set({ sleep: readback });
+        notify("success", `休眠时间已设为 ${readback} 分钟`);
+      } catch (error) {
+        failure(error);
+      }
     },
 
     saveProfile: async (name) => {

@@ -209,9 +209,19 @@ impl DeviceCapabilities {
     }
 
     /// 通道是否可写。
+    ///
+    /// 可写通道是只读通道集合末尾的 `rgb_channels_write` 个：v0.1 可读 0..=3、
+    /// 可写数量 1，故只有通道 3 可写。必须同时夹紧上下界，
+    /// 否则 `channel >= 3` 会把 4..=255 也误判为可写。
     #[must_use]
     pub fn can_write_channel(&self, channel: u8) -> bool {
-        self.rgb_channels_write > 0 && channel >= 3
+        if self.rgb_channels_write == 0 || channel >= self.rgb_channels_read {
+            return false;
+        }
+        let first_writable = self
+            .rgb_channels_read
+            .saturating_sub(self.rgb_channels_write);
+        channel >= first_writable
     }
 }
 
@@ -265,6 +275,9 @@ mod tests {
         for channel in 0..3 {
             assert!(!caps.can_write_channel(channel));
         }
+        // 上界之外的通道不可写（原实现 channel >= 3 会误判为可写）
+        assert!(!caps.can_write_channel(4));
+        assert!(!caps.can_write_channel(255));
         assert_eq!(caps.rgb_channels_read, 4);
         assert!(!caps.vendor_0x21);
     }

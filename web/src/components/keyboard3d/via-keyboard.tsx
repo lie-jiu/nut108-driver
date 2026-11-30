@@ -117,7 +117,11 @@ function contrastText(hsl: [number, number, number]): string {
   return luminance > 0.6 ? "#141414" : "#f4f4f2";
 }
 
-const KEYCAP_TEXTURE_SIZE = 512;
+// 每颗键帽一张 CanvasTexture：512²×109 ≈ 100MB+ 显存。降到 256² 省约 75%，
+// 键帽标签在屏幕上很小，256px 足够清晰；字号按同一比例缩放保持视觉一致。
+const KEYCAP_TEXTURE_SIZE = 256;
+const KEYCAP_BASE_FONT_PX = 75;
+const KEYCAP_REF_TEXTURE_SIZE = 512;
 const KEYCAP_FONT =
   'bold {size}px "Fira Sans", "Segoe UI", "Microsoft YaHei", sans-serif';
 
@@ -168,12 +172,17 @@ function paintKeycap(
     context.textAlign = "left";
     context.textBaseline = "alphabetic";
 
-    let fontSize = 75;
+    let fontSize = Math.round(
+      (KEYCAP_BASE_FONT_PX * size) / KEYCAP_REF_TEXTURE_SIZE,
+    );
     context.font = KEYCAP_FONT.replace("{size}", String(fontSize));
     const maxWidth = (faceRect.tr.x - faceRect.bl.x - 0.02) * size;
     const measured = context.measureText(label).width;
     if (measured > maxWidth && measured > 0) {
-      fontSize = Math.max(18, Math.floor((fontSize * maxWidth) / measured));
+      fontSize = Math.max(
+        Math.round((18 * size) / KEYCAP_REF_TEXTURE_SIZE),
+        Math.floor((fontSize * maxWidth) / measured),
+      );
       context.font = KEYCAP_FONT.replace("{size}", String(fontSize));
     }
     const fontHeightTU = (0.75 * fontSize) / size;
@@ -235,6 +244,7 @@ interface KeycapProps {
   tone: Tone;
   marked: boolean;
   selected: boolean;
+  reducedMotion: boolean;
   onSelect: () => void;
 }
 
@@ -248,6 +258,7 @@ function Keycap({
   tone,
   marked,
   selected,
+  reducedMotion,
   onSelect,
 }: KeycapProps) {
   const mesh = useRef<THREE.Mesh>(null);
@@ -270,7 +281,10 @@ function Keycap({
   useFrame(() => {
     const target = selected ? 1.6 : hovered ? 0.9 : 0;
     if (mesh.current) {
-      mesh.current.position.z += (target - mesh.current.position.z) * 0.25;
+      // reduced-motion 下直接就位，不做逐帧插值动效
+      mesh.current.position.z = reducedMotion
+        ? target
+        : mesh.current.position.z + (target - mesh.current.position.z) * 0.25;
     }
   });
 
@@ -519,6 +533,7 @@ interface BoardProps {
   toneOf?: (key: KeyboardKey, label: string) => Tone;
   markOf?: (key: KeyboardKey) => boolean;
   anchorColors: string[];
+  reducedMotion: boolean;
 }
 
 function Board({
@@ -530,6 +545,7 @@ function Board({
   toneOf,
   markOf,
   anchorColors,
+  reducedMotion,
 }: BoardProps) {
   const gltf = useGLTF(MODEL_URL);
   const rows = useMemo(() => buildRows(layout.keys), [layout.keys]);
@@ -593,6 +609,7 @@ function Board({
             tone={entry.tone}
             marked={entry.marked}
             selected={entry.key.keyIndex === selected}
+            reducedMotion={reducedMotion}
             onSelect={() => {
               onSelect(entry.key.keyIndex);
             }}
@@ -642,6 +659,7 @@ export function ViaKeyboard({
   toneOf,
   markOf,
   anchorColors = [],
+  reducedMotion = false,
 }: Props) {
   const width = layout.width * UNIT + BEZEL_X * 2;
   const height = layout.height * UNIT + BEZEL_Y * 2;
@@ -671,12 +689,12 @@ export function ViaKeyboard({
       <FitCamera width={width} height={height} />
       <PresentationControls
         global
-        snap
+        snap={!reducedMotion}
         speed={1.2}
         zoom={0.9}
         polar={[-Math.PI / 12, Math.PI / 12]}
         azimuth={[-Math.PI / 18, Math.PI / 18]}
-        damping={0.18}
+        damping={reducedMotion ? 0 : 0.18}
       >
         <Board
           layout={layout}
@@ -687,6 +705,7 @@ export function ViaKeyboard({
           {...(toneOf ? { toneOf } : {})}
           {...(markOf ? { markOf } : {})}
           anchorColors={anchorColors}
+          reducedMotion={reducedMotion}
         />
       </PresentationControls>
     </Canvas>

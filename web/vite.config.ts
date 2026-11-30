@@ -16,5 +16,15 @@ export default defineConfig({
   build: {
     target: "chrome110",
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // three 体积大且稳定，单独成块便于浏览器缓存，避免和 3D 业务代码一起失效。
+        manualChunks(id) {
+          if (id.includes("node_modules/three")) {
+            return "three";
+          }
+        },
+      },
+    },
   },
 });

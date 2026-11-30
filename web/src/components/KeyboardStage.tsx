@@ -81,6 +81,9 @@ export function KeyboardStage({
 }: Props) {
   const [webgl, setWebgl] = useState(false);
   const [mode, setMode] = useState<"3d" | "2d">("3d");
+  // WebGL 能力（探测）与渲染失败（运行时）分开：失败后仍允许重试 3D。
+  const [renderFailed, setRenderFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const reducedMotion = useMemo(() => prefersReducedMotion(), []);
 
@@ -106,18 +109,26 @@ export function KeyboardStage({
   }
 
   function fallBack(reason: string): void {
-    setWebgl(false);
+    setRenderFailed(true);
     setMode("2d");
     setFallbackReason(reason);
   }
 
-  const effective = webgl ? mode : "2d";
+  // 切回 3D：复位失败态并递增 attempt，让 StageBoundary 重新挂载后真正重试渲染。
+  function retry3d(): void {
+    setFallbackReason(null);
+    setRenderFailed(false);
+    setAttempt((value) => value + 1);
+    switchMode("3d");
+  }
+
+  const effective = webgl && !renderFailed ? mode : "2d";
 
   return (
     <div className="stage">
       <div className="stage-canvas">
         {effective === "3d" ? (
-          <StageBoundary onFail={() => fallBack("3D 渲染出错")}>
+          <StageBoundary key={attempt} onFail={() => fallBack("3D 渲染出错")}>
             <Suspense fallback={<div className="stage-loading">正在加载 3D 场景…</div>}>
               <Keyboard3D
                 layout={layout}
@@ -156,10 +167,7 @@ export function KeyboardStage({
             size="compact-xs"
             variant="subtle"
             color="gray"
-            onClick={() => {
-              setFallbackReason(null);
-              switchMode("3d");
-            }}
+            onClick={retry3d}
           >
             切回 3D
           </Button>
@@ -168,7 +176,11 @@ export function KeyboardStage({
           size="xs"
           value={effective}
           onChange={(value) => {
-            switchMode(value === "2d" ? "2d" : "3d");
+            if (value === "3d") {
+              retry3d();
+            } else {
+              switchMode("2d");
+            }
           }}
           data={[
             { label: "3D", value: "3d", disabled: !webgl },

@@ -7,7 +7,7 @@ import { WEBHID_WARNING } from "../api/types";
 import { KeyboardStage } from "../components/KeyboardStage";
 import { PaneShell } from "../components/PaneShell";
 import type { Page } from "../components/Shell";
-import { useApp, useConfirm, type KeyboardKey } from "../store/app";
+import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
 
 const IDLE_COLOR = "#2b2e35";
 const IDLE_HSL: [number, number, number] = [0.58, 0.06, 0.18];
@@ -129,7 +129,7 @@ export function KeymapPage({ page, onPage }: Props) {
     });
   }, [keycodes, query, category]);
 
-  const selectedKey = selected === null ? null : (layout?.keys[selected] ?? null);
+  const selectedKey = findKeyByIndex(layout, selected);
   const selectedCell = selectedKey?.matrixCell ?? null;
   const selectedRaw =
     selectedCell === null ? null : (draft.get(selectedCell) ?? base[selectedCell] ?? null);
@@ -165,7 +165,8 @@ export function KeymapPage({ page, onPage }: Props) {
       return;
     }
     const diffs = await applyLayer(layer, keys);
-    if (diffs.length === 0) {
+    // 写入失败已由 store 弹错误 toast，保留草稿供重试
+    if (diffs !== null && diffs.length === 0) {
       setDraft(new Map());
     }
   }

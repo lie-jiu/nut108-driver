@@ -1,0 +1,170 @@
+# 真机验证流程（2026-11-30 修复轮）
+
+> 对象：`nut108-driver-check-report.md` 10 项修复的端到端复核，外加 HANDOFF §6 遗留真机项。  
+> 硬件：NUT108 **USB 有线模式**（`342D:E554`，VIA 12 / SignalRgb / 5 层 / 16 宏 / 1380 B）。  
+> 本轮代码**未提交**，验证前先确认工作区就是待验版本：`git status --short` 应有 14 个 M。  
+> 证据统一回填 `docs/baseline/m1b-results.md` 新章节，别只靠肉眼「看着对」。
+> **执行状态（2026-11-30）**：P0-1 / P0-3 / P0-2 三项已真机通过并恢复设备，详见 `m1b-results.md` §12。
+> 新发现：写入中拔线后 WM_CLOSE 失效（actor 阻塞），需 `//F` 强杀释放租约——见 §5 与 HANDOFF §7。
+
+## 0. 验证矩阵（先看清哪些不必真机）
+
+| #  | 修复项                  | 验证环境                        | 真机必要   |
+| -- | -------------------- | --------------------------- | ------ |
+| 1  | 键位选中错位               | **真机 GUI**，逐键对照 + 物理按键      | ✅ 关键   |
+| 2  | 写入失败无提示              | **真机**，写入中拔线                | ✅ 关键   |
+| 3  | RGB 记录草稿污染           | **真机**，切记录 + 写记录 0 看物理灯     | ✅ 关键   |
+| 4  | can_write_channel 边界 | 单测（已补 4/255）                | ❌ 无调用方 |
+| 5  | reducedMotion        | GUI + 系统减动效 / CDP 模拟        | ✅ 视觉   |
+| 6  | 3D 回退后重试             | GUI + 禁用 WebGL 启动           | ✅ 视觉   |
+| 7  | 纹理 / chunk           | 构建产物 + release 采样           | ◐ 性能   |
+| 8  | Unicode 截断           | vitest（已补 emoji 用例）         | ❌      |
+| 9  | 订阅失败重试               | 真机观察事件链正常                   | ◐ 冒烟   |
+| 10 | 未使用依赖                | `cargo check` 两种 feature 组合 | ❌      |
+
+## 1. 准备（GUI 启动前，CLI 独占窗口）
+
+```bash
+export PATH="/c/Users/liejiu/.workbuddy/binaries/PortableGit/versions/1.2.0/usr/bin:/c/Windows/System32:/c/Windows:$PATH"
+export PATH="$PATH:/c/Users/liejiu/.cargo/bin"
+cd /c/Users/liejiu/Documents/GitHub/nut108-driver
+
+# 1) 确认设备在线、未被占用
+cargo run --release -p nut108-cli -- probe
+
+# 2) 全量备份（GUI 一开，CLI 全部命令都会 device-busy，包括 profile save）
+cargo run --release -p nut108-cli -- profile save "pre-fix-20261130"
+cargo run --release -p nut108-cli -- keymap dump --out /tmp/keymap-pre.json
+cargo run --release -p nut108-cli -- rgb dump --record 0 --out /tmp/rgb0-pre.json
+
+# 3) 重新编译 GUI（Rust 改了 types.rs / Cargo.toml；前端由 dev server 热更新）
+cd web && pnpm build && pnpm dev &
+cd ..
+cargo +stable-x86_64-pc-windows-msvc build -p nut108-app --features tauri
+```
+
+> 起 dev server 不要往 PATH 前面插 `%APPDATA%\npm`（会命中坏 shim）；用原 PATH 里的 pnpm。  
+> 后台服务随 Bash 调用结束被杀——**起服务 + 后续操作要放在同一次调用**，或另开终端保持。
+
+## 2. 启动 GUI
+
+```bash
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/debug/nut108-app.exe &
+```
+
+debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗口空白先查 `pnpm dev` 是否在跑。  
+确认 GUI 已连上设备（状态栏 ready），之后**全程只用 GUI 写入**，CLI 只读命令在关窗前也别跑。
+
+## 3. P0-1 键位选中错位（最关键，逐键对照）
+
+修复前：`keys[keyIndex]` 因过滤 cell 75 整体偏移，选 74–108 全落到下一个键，选 108 落到 phantom Esc，选 109 返回 undefined。
+
+1. **改键页**：切到 2D 和 3D 两种视图，逐一点击下面边界键，核对 inspector 的「键 N · 矩阵槽位 M」与物理位置一致：
+
+
+   | 点选                 | 期望 keyIndex | 期望 matrixCell | 修复前现象            |
+   | ------------------ | ----------- | ------------- | ---------------- |
+   | 第 73 键后第一颗         | 74          | 74            | 落到 75            |
+   | 第 108 键            | 108         | 108           | 落到 phantom Esc   |
+   | phantom Esc（显示层补的） | 109         | 0             | undefined / 无法改键 |
+2. **端到端物理验证**：选一个边界键（如 keyIndex 74）改成 `KC_A` → 点「应用本层」→ 物理按该键，主机应收到 A；再用 2D 视图同样操作，结果一致。
+3. 验证完用左下「重读设备」确认回显是刚写入的键码，不是隔壁键。
+4. **判据**：3D 与 2D 对同一物理键的 keyIndex / matrixCell 完全相同；物理按键输出与改动一致；esc 可正常改键。
+
+## 4. P0-3 RGB 记录草稿隔离
+
+修复前：读记录 1/2/3 会把内容灌进 `rgbDraft`，随后「写入 147 格」把只读内容写回记录 0。
+
+1. **逐键上色**页：先用「填充全部 147 格」把所有格涂成**红色**，点「写入 147 格并保存」→ 物理整片应变红（动态灯效会覆盖，先切静态效果 2 单色常亮 / 45）。
+2. 保持草稿不动，切到「只读记录」页：依次选记录 1、2、3 并点「读取」。
+   - 预览区应显示「只读预览」+ 对应记录的颜色（记录 1-3 多为黑）；
+   - 切回「逐键上色」页，画布必须**仍是红色草稿**，没有被只读记录覆盖。
+3. 在只读预览状态点键帽：不应改草稿（hint 显示「正在预览只读记录 N（不会改动草稿，也不能写入）」）。
+4. 再点一次「写入 147 格并保存」→ 物理仍应是**红色**，不是只读记录的颜色。
+5. 关窗后用 CLI 交叉核对：`nut108 rgb dump --record 0 --non-black` 应全为红。
+6. **判据**：记录 1-3 的读取完全不影响记录 0 的草稿与物理灯效。
+
+## 5. P0-2 写入失败提示 + HANDOFF 遗留：写入中拔线 restore
+
+一次操作覆盖两项。修复前：写 action 无 catch，Promise 拒绝未处理，用户无感知。
+
+1. GUI「逐键上色」页点「写入 147 格并保存」（整记录写入数秒，适合抓时机）。
+2. **确认弹窗点「确定」后立刻拔掉 USB 线**。
+3. 期望：GUI 弹出**错误 toast**（如 transport/device 错误），不会静默卡死、不会误报「写入一致」；busy 状态解除。
+4. 插回设备，GUI 应能重连（actor 内自动重连已实现；若界面没刷新手动重开）。
+5. 关窗后用 CLI 恢复半应用状态：
+
+
+   ```bash
+   cargo run --release -p nut108-cli -- profile backups
+   cargo run --release -p nut108-cli -- profile restore <上一步的备份文件> --dry-run
+   cargo run --release -p nut108-cli -- profile restore <上一步的备份文件>
+   cargo run --release -p nut108-cli -- keymap diff /tmp/keymap-pre.json
+   ```
+6. **判据**：有错误 toast；restore 后 `keymap diff` 全部一致、RGB 与 `/tmp/rgb0-pre.json` 一致（灯效亮度可能被固件量化成 125，属已知副作用）。
+
+> 关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**），走 WM_CLOSE 正常退出；清后台进程一律按 PID，别用 `taskkill //IM chrome.exe //F` 杀掉烈酒开着的 Chrome。
+
+## 6. reducedMotion（视觉确认）
+
+系统开「减少动画」（Windows 设置 → 轻松使用 → 显示 → 动画效果关闭），或 CDP 模拟：  
+`Emulation.setEmulatedMedia` → `features: [{name: "prefers-reduced-motion", value: "reduce"}]`。
+
+1. 打开 3D 视图，拖动/松手：应**瞬间停位**，无阻尼回弹、无吸附动画。
+2. 点选键帽：键帽弹起应**瞬间就位**，无逐帧插值。
+3. 关掉减动效重启 GUI：阻尼和弹起插值应恢复。
+4. **判据**：同一操作在开/关减动效下表现可区分；链路 Keyboard3D → ViaKeyboard → Board → Keycap 已打通。
+
+## 7. 3D 回退后重试
+
+用禁用 WebGL 的 WebView2 参数启动可复现：  
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu --disable-webgl"` 启动 GUI。
+
+1. 若 WebGL 完全不可用：应回退 2D，hint 显示「WebGL 不可用」，此时**不应**出现「切回 3D」按钮（能力探测为 false）。
+2. 若 WebGL 可用但 3D 渲染抛错：应回退 2D 并显示「已回退 2D：3D 渲染出错」+「切回 3D」按钮。
+3. 点「切回 3D」：应重新挂载 3D 边界并尝试渲染（修复前按钮不显示，无从重试）。
+4. 用 `SegmentedControl` 从 2D 切 3D 也应走同一重试路径。
+5. **判据**：失败后按钮可见、点击确实重试；能力不可用时按钮隐藏。
+
+## 8. 性能与事件冒烟（可选，release）
+
+- release 构建后再量 3D 首帧时间、p95 帧率、WebView2 进程树内存；纹理由 512² 降到 256²，理论省约 75% 显存。
+- 观察 GUI 写进度 toast、`keymap-updated` 自动重读、`write-failed` 错误提示是否都正常到达（验证订阅链完整）。
+- chunk 体积属构建产物：`Keyboard3D` 应约 224 KB（原 1037 KB），three 独立块约 813 KB，看 `pnpm build` 输出即可，无需真机。
+
+## 9. HANDOFF 遗留真机项（未覆盖的另开一轮）
+
+| 项                            | 做法                             | 期望                       |
+| ---------------------------- | ------------------------------ | ------------------------ |
+| 官方页面占用时取消弹窗零写帧               | 真机 + 浏览器同时开，点写入弹窗选「取消」         | `nut108 keymap diff` 无变化 |
+| 1080p / 125% 缩放、键盘焦点与标签      | 人工过一遍 Tab/焦点环、`aria-label`     | 无错位、焦点可见                 |
+| release 占用与 5 分钟 CPU 曲线      | release 构建 + `typeperf` 采进程计数器 | 空闲回落、无句柄泄漏               |
+| M5 打包前 `tauri-plugin-dialog` | 待 M5 处理                        | —                        |
+
+## 10. 记录模板（回填 m1b-results.md）
+
+```markdown
+## 12. 2026-11-30 修复轮真机复核
+
+- 驱动工作区：14 文件未提交（HEAD `b5afdf6` + 本轮改动）
+- 日期 / 连接方式 / 固件版本：
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 键位选中（2D/3D 边界键 + 物理按键） | | inspector 截图 / 按键输出 |
+| RGB 记录隔离（读 1-3 后写记录 0） | | rgb dump --non-black |
+| 写入失败 toast + restore diff=0 | | toast 截图 / keymap diff |
+| reducedMotion 开关差异 | | 录屏或对照截图 |
+| 3D 回退后重试 | | 截图 |
+| 性能（release，若测） | | 数值 |
+```
+
+## 11. 坑速查
+
+- hidapi 写 **33 字节**（首字节 `00` 是 report id）；WebHID 按 `usagePage === 0xFF60` 选设备。
+- RGB 写 `[S,H]`；只有记录 0 物理生效；动态灯效会覆盖逐键颜色，验色先切静态效果。
+- GUI 独占设备时 CLI 全部命令都 `device-busy`——备份必须在开 GUI 前做，交叉核对必须在关 GUI 后做。
+- `generate_context!` 编译期要 `web/dist` 存在；debug 走 devUrl，验打包资源要 `--release`。
+- 方案会固化当时的错误：改错键要先恢复设备 → 重存方案 → 再应用。
+- 关窗正常退出用 `taskkill //IM nut108-app.exe`（不带 `//F`）；清进程按 PID。
+- Bash 每次调用先 `export PATH=...`；后台服务随调用结束被杀，起服务与验证放同一次调用。

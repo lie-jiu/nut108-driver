@@ -179,7 +179,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。
 - **Tauri debug 构建走 `devUrl`**（`http://localhost:1420/`），不是 `web/dist`：窗口空白先查 `pnpm dev` 是否在跑。要验证打包进二进制的资源必须 `--release`。
 - **`generate_context!` 编译期要 `web/dist` 存在**，CI 的 rust job 得先构建前端；`cargo check -p nut108-app --features tauri` 在没有 dist 时直接失败。
-- `tauri-build` 不能做成 optional build-dependency（Cargo 不支持）；`build.rs` 里用 `#[cfg(feature = "tauri")]` 守住调用。
+- `tauri-build` 的条件使用：`build.rs` 用 `#[cfg(feature = "tauri")]` 守住调用；Cargo 1.100 的 `unused_dependencies` manifest lint 不理解 cfg，会在默认 feature 下误报未使用。2026-11-30 起把它设为 optional build-dependency 并并入 `tauri` feature（`dep:tauri-build`），默认构建不编译它、无警告，`--features tauri` 下仍正常调用（两种组合均已验证）。旧笔记「Cargo 不支持 optional build-dependency」已过时。
 - `tauri-build` 每次生成 `crates/nut108-app/gen/schemas`，已加 `.gitignore`。
 - Tauri 的 `State<'_, T>` 不能跨 `await`：命令里先 `state.inner().clone()`（字段都是 `Arc`）再丢进 `spawn_blocking`。
 - actor 的事件接收器只能有一个消费者：GUI 用 `RuntimeClient::take_events()` 交给转发线程，CLI 仍用 `wait_event`。
@@ -188,7 +188,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 首次 `probe` 的 `product_name` 可能是空串（枚举瞬时抖动），UI 兜底显示 `NUT108`。
 - **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
-- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。
+- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。**例外**：写入中拔线后 actor 阻塞在 HID 读，WM_CLOSE 连发两次都不退出、租约不释放（CLI `probe` 报 `os error 5`），此时只能用 `//F` 强杀再恢复；见 `m1b-results.md` §12。
 - **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
 - **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
 - Bash 工具里**不能调 `powershell.exe`**（被安全策略拦），要 PowerShell 就用 PowerShell 工具；采进程计数器用系统自带 `typeperf` 即可，不需要 PowerShell。
@@ -205,4 +205,5 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/trace-format.md](baseline/trace-format.md) | trace 格式与对拍方法 |
 | [baseline/layout-derivation.md](baseline/layout-derivation.md) | 147/230/130/109/21 的推导 |
 | [baseline/m1b-runbook.md](baseline/m1b-runbook.md) | 新设备接入的操作手册 |
+| [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256 |

@@ -30,6 +30,7 @@ export function Keyboard3D({
   toneOf,
   markOf,
   anchorColors = [],
+  reducedMotion = false,
 }: Props) {
   const toneMapper = toneOf
     ? (key: KeyboardKey, label: string) => {
@@ -52,6 +53,7 @@ export function Keyboard3D({
       {...(toneMapper ? { toneOf: toneMapper } : {})}
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}
+      reducedMotion={reducedMotion}
     />
   );
 }

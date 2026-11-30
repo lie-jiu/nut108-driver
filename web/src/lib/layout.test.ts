@@ -65,4 +65,10 @@ describe("键帽文字", () => {
     expect(shortKeyName("KC_BACKSPACE")).toBe("BACKS");
     expect(shortKeyName("MO(1)")).toBe("MO(1)");
   });
+
+  it("按码点截断，不切断 emoji 代理对", () => {
+    // 😀 是代理对（2 个 UTF-16 码元，1 个码点）；slice(0,5) 会劈成半个乱码。
+    expect(shortKeyName("😀😀😀😀😀😀")).toBe("😀😀😀😀😀");
+    expect(shortKeyName("KC_😀ABCDEF")).toBe("😀ABCD");
+  });
 });

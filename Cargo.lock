@@ -2283,7 +2283,6 @@ name = "nut108-audio"
 version = "0.0.0"
 dependencies = [
  "nut108-core",
- "serde",
 ]
 
 [[package]]

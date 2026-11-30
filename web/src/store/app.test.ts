@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import fixture from "../../../fixtures/layout/nut108-layout.json";
-import { toKeyboardLayout } from "./app";
+import { findKeyByIndex, toKeyboardLayout } from "./app";
 
 const layout = () => ({
   keys: fixture.keys.map((key) => ({
@@ -31,5 +31,21 @@ describe("显示布局", () => {
     const result = toKeyboardLayout(layout());
     expect(result.width).toBe(22.5);
     expect(result.height).toBe(6.5);
+  });
+
+  it("按 keyIndex 取键不落在数组下标偏移上", () => {
+    const result = toKeyboardLayout(layout());
+    // 下标 >=73 因剔除 cell 75 而偏移一位；keys[keyIndex] 取到的是下一个键
+    expect(result.keys[73]?.keyIndex).toBe(74);
+    for (const key of result.keys) {
+      expect(findKeyByIndex(result, key.keyIndex)).toBe(key);
+    }
+    // phantom Esc keyIndex=109，落在下标 108；keys[109] 不存在
+    const phantom = findKeyByIndex(result, 109);
+    expect(phantom?.matrixCell).toBe(0);
+    expect(result.keys[109]).toBeUndefined();
+    expect(findKeyByIndex(result, 108)?.keyIndex).toBe(108);
+    expect(findKeyByIndex(result, null)).toBeNull();
+    expect(findKeyByIndex(null, 5)).toBeNull();
   });
 });

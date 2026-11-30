@@ -24,5 +24,7 @@ export function hsToHsl(hs: Hs): [number, number, number] {
 /** 键帽文字：去掉 `KC_` 前缀并压到 5 个字符。 */
 export function shortKeyName(name: string): string {
   const trimmed = name.replace(/^KC_/, "");
-  return trimmed.length > 5 ? trimmed.slice(0, 5) : trimmed;
+  // 按 Unicode 码点截取：slice(0,5) 按 UTF-16 码元切，会劈开 emoji/代理对产生乱码。
+  const points = Array.from(trimmed);
+  return points.length > 5 ? points.slice(0, 5).join("") : trimmed;
 }

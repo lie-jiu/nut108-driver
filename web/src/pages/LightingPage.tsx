@@ -12,7 +12,7 @@ import { KeyboardStage } from "../components/KeyboardStage";
 import { PaneShell } from "../components/PaneShell";
 import type { Page } from "../components/Shell";
 import { hsToCss, hsToHsl, MATRIX_CELLS, shortKeyName } from "../lib/layout";
-import { useApp, useConfirm, type KeyboardKey } from "../store/app";
+import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
 
 type Section = "effect" | "paint" | "read";
 
@@ -42,6 +42,7 @@ export function LightingPage({ page, onPage }: Props) {
   const keycodes = useApp((state) => state.keycodes);
   const lighting = useApp((state) => state.lighting);
   const rgb = useApp((state) => state.rgb);
+  const rgbReadOnly = useApp((state) => state.rgbReadOnly);
   const snapshot = useApp((state) => state.snapshot);
   const busy = useApp((state) => state.busy);
   const applyLighting = useApp((state) => state.applyLighting);
@@ -63,6 +64,10 @@ export function LightingPage({ page, onPage }: Props) {
   useEffect(() => {
     setRgbDraft(rgb);
   }, [rgb]);
+
+  // 只读分区查看记录 1-3 时，预览展示只读快照；涂色/写入始终指向记录 0 的 rgbDraft。
+  const viewingReadOnly = section === "read" && record !== 0;
+  const displayRgb = viewingReadOnly ? rgbReadOnly : rgbDraft;
 
   const disabled = snapshot.state !== "ready" || busy !== null;
 
@@ -93,28 +98,28 @@ export function LightingPage({ page, onPage }: Props) {
 
   const colorOf = useCallback(
     (key: KeyboardKey): string => {
-      const cell = rgbDraft?.[key.matrixCell];
+      const cell = displayRgb?.[key.matrixCell];
       return cell ? hsToCss(cell) : "#2b2e35";
     },
-    [rgbDraft],
+    [displayRgb],
   );
 
   const colorOfHsl = useCallback(
     (key: KeyboardKey): [number, number, number] => {
-      const cell = rgbDraft?.[key.matrixCell];
+      const cell = displayRgb?.[key.matrixCell];
       return cell ? hsToHsl(cell) : [0.58, 0.05, 0.18];
     },
-    [rgbDraft],
+    [displayRgb],
   );
 
   // 前脸灯条：RGB 记录第 6 行的 21 个锚点（cell 126–146）。
   // 固件把 99 颗侧灯从灯按 mirror_map 从这些锚点复制，所以它们就是灯条的颜色源。
   const anchorColors = useMemo(() => {
-    if (!rgbDraft) {
+    if (!displayRgb) {
       return [];
     }
     return Array.from({ length: 21 }, (_, index) => {
-      const color = rgbDraft[126 + index];
+      const color = displayRgb[126 + index];
       if (!color || color.s === 0) {
         return "#1a1a1a";
       }
@@ -122,7 +127,7 @@ export function LightingPage({ page, onPage }: Props) {
       const sat = Math.max(0.45, (color.s / 255) * 100);
       return `hsl(${Math.round(hue)} ${Math.round(sat)}% 58%)`;
     });
-  }, [rgbDraft]);
+  }, [displayRgb]);
 
   async function writeLighting(): Promise<void> {
     if (!draft) {
@@ -143,7 +148,7 @@ export function LightingPage({ page, onPage }: Props) {
     if (!layout) {
       return;
     }
-    const key = layout.keys[keyIndex];
+    const key = findKeyByIndex(layout, keyIndex);
     if (!key) {
       return;
     }
@@ -178,7 +183,10 @@ export function LightingPage({ page, onPage }: Props) {
     <>
       <div className="stage-badges">
         <span>通道 3 · 效果 {draft?.effect ?? "—"}</span>
-        <span>{rgbDraft ? `${rgbDraft.length} 格` : "未读取"}</span>
+        <span>
+          {viewingReadOnly ? "只读预览" : ""}
+          {displayRgb ? `${displayRgb.length} 格` : "未读取"}
+        </span>
       </div>
 
       <KeyboardStage
@@ -186,7 +194,10 @@ export function LightingPage({ page, onPage }: Props) {
         selected={selected}
         onSelect={(keyIndex) => {
           setSelected(keyIndex);
-          paintKey(keyIndex);
+          // 只读记录查看时点键帽不改草稿，避免误以为在编辑只读记录
+          if (section === "paint") {
+            paintKey(keyIndex);
+          }
         }}
         colorOf={colorOf}
         colorOfHsl={colorOfHsl}
@@ -195,9 +206,11 @@ export function LightingPage({ page, onPage }: Props) {
       />
 
       <div className="stage-hint">
-        {section === "paint"
-          ? "点键帽即用当前颜色涂色；改完点「写入 147 格」才落盘"
-          : "3D 预览按设备当前 RGB 颜色渲染"}
+        {viewingReadOnly
+          ? `正在预览只读记录 ${record}（不会改动草稿，也不能写入）`
+          : section === "paint"
+            ? "点键帽即用当前颜色涂色；改完点「写入 147 格」才落盘"
+            : "3D 预览按记录 0 的 RGB 颜色渲染"}
       </div>
     </>
   );
@@ -477,7 +490,8 @@ export function LightingPage({ page, onPage }: Props) {
             </Row>
             <Row label="说明">
               <Text size="xs" c="dimmed" className="control-note">
-                记录 1/2/3 只读：用于备份与偏移校验，不提供编辑入口。写入永远只针对记录 0。
+                记录 1/2/3 只读：用于备份与偏移校验，读取仅切换预览，不会覆盖记录 0
+                的涂色草稿。写入永远只针对记录 0。
               </Text>
             </Row>
           </>

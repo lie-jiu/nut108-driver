@@ -19,12 +19,13 @@ tauri = { version = "2.13", optional = true, features = ["tray-icon", "image-png
 tauri-plugin-single-instance = { version = "2", optional = true }
 
 [build-dependencies]
-# build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译
-tauri-build = "2"
+# build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
+# 设为 optional 并并入 tauri feature：默认构建不编译它，也不会触发 unused 误报。
+tauri-build = { version = "2", optional = true }
 
 [features]
 default = []
-tauri = ["dep:tauri", "dep:tauri-plugin-single-instance"]
+tauri = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build"]
 
 [lints]
 workspace = true

@@ -372,3 +372,26 @@ release 构建的占用与帧率；写入中拔线后 `profile restore`。
 
 **验证**：`cargo test -p nut108-app --features tauri` 5 passed、前端 `vitest run` 13 passed；
 用户真机复测宏页与宏写入可用。
+
+## 12. 2026-11-30 修复轮 P0 真机复核（17:44–18:00）
+
+- 驱动：14 文件未提交（HEAD `b5afdf6` + 本轮 10 项修复），GUI 17:44 重编（`--features tauri`）
+- 设备：`342D:E554` VIA 12 / SignalRgb / 5 层 / 16 宏 / 1380 B，USB 有线
+- 备份：`pre-fix-20261130`（`p-1796031853931`），`/tmp/keymap-pre.json`、`/tmp/rgb0-pre.json`
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| P0-1 键位选中错位 | ✅ 通过 | 真机看不到 keyIndex 73（ISO Enter 变体 cell75，显示层刻意剔除）；**74 = Enter**（cell76，w=2.25）即修复后正确结果——修复前 `keys[74]` 取到 keyIndex 75。CDP 读 inspector「键 99 · 矩阵槽位 94」与修复后映射吻合 |
+| P0-3 RGB 草稿隔离 | ✅ 通过 | 记录 0 涂红写入 → 读 1/2/3 → 草稿不被覆盖；再写记录 0 物理仍红 |
+| P0-2 写入失败提示 | ✅ 通过 | 147 格写入途中拔线，**立即弹出错误提示**（用户确认）；GUI 显示 `传输错误: 读失败: hidapi error: hid_read_timeout/GetOverlappedResult ... 设备没有连接`；重连成功。中断留下部分写入：键位 5 层未受影响，RGB 记录 0 被部分改写成红色（h=99） |
+
+**恢复**：关 GUI 后 `profile restore p-1796031853931` 全阶段读回一致；`keymap diff` 5 层一致；
+`rgb dump --record 0` 与备份逐字节一致（diff exit 0）。设备已回到验证前状态。
+
+### 本轮新发现：拔线后正常关窗失效
+
+- 拔线写入中断后，`taskkill //IM nut108-app.exe`（不带 `//F`，WM_CLOSE）连发两次进程都不退出，
+  WebView/CDP（9223）仍响应，租约文件不释放导致 CLI `probe` 报 `os error 5`（拒绝访问）。
+- 只能用 `//F` 强杀释放。推测拔线后 actor 线程阻塞在 HID 读，`CloseRequested` 处理被卡住。
+- 影响：HANDOFF §7「正常关窗用不带 //F」的口径在**写入中拔线**这一特定场景下不成立；
+  半写恢复流程需在强杀后做，属已知限制，待 M5 排查 actor 退出路径。
