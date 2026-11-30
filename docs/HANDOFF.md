@@ -4,7 +4,7 @@
 
 ## 1. 现状一句话
 
-**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机已验到「CLI 方案应用全量读回」，差 GUI 点击写入验收**。
+**M0 / M1a / M1b / M2 / M3 全部完成**；**M4（ProfileStore + Tauri 四模块 GUI）代码已落地，真机 GUI 点击写入 4/5 通过**（改键 / 灯效 / 逐键 RGB / 方案应用通过，宏页「+ 动作」黑屏待查）。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
@@ -34,11 +34,11 @@ M4 的工作区改动见第 6 节「本次落地」，是否已提交以 `git lo
 | 抓包 | 官方 WebHID 与 hidapi 的 16 个事务逐字节一致 |
 | 收尾 smoke | 拔插、真机双进程租约、官方页面占用（只读）均通过；**actor 内自动重连已实现并真机通过**（rev=2→3→4），见 `baseline/m1b-results.md` §8.2 |
 | 宏 | 控制码必须带 `0x01` 前缀（`01 01` tap / `01 04` delay）；播放验证通过，中文 IME 会吞 Enter |
-| 灯效 | 通道 3：效果 45 / 亮度 127 / 速度 175 / H4 S0；固件量化，读回校验容差 ±4 |
+| 灯效 | 通道 3：效果 / 亮度 / 速度 / 颜色帧 `08 03 04` → `[cmd,03,04,H,S]`，**H/S 在 response[3]/[4]**（2026-11-29 修复，旧记录 `H4 Sx` 中的 `x` 其实是真 H）；固件量化亮度（127→125），读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
-| RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；写入只允许记录 3，字节序 `[S,H]` |
-| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**GUI 点击写入尚未在真机做过**；灯效被固件量化成 125 / H4 S4 |
-| 副作用 | 灯效测试把亮度 127→125、S0→4（固件量化），肉眼无差别 |
+| RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；**只有记录 0 是固件渲染用的（官方 `setKeyColor = 07 00 03 00 ...`），写入只允许记录 0**，字节序 `[S,H]`。写记录 3 读回自洽但物理不亮，2026-11-29 已修 |
+| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**2026-11-30 GUI 点击写入 4/5 通过**：改键、灯效、逐键 RGB、方案应用真机通过并经 CLI 交叉核对（键位 5 层一致、RGB 147 格 0 差异），仅宏页「+ 动作」黑屏，见 §11 |
+| 副作用 | 灯效测试把亮度 127→125（固件量化）。旧记录「S0→4 是量化」是读取 bug 造成的误判，已更正 |
 
 ## 4. CLI 速查
 
@@ -54,7 +54,7 @@ nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/�
 
 # 配置方案（M4）。`<方案>` 可以是 id 或唯一名称
 nut108 profile list [--json] | show <方案> [--json]
-nut108 profile save "<名字>"                        # 读全设备 → 新方案（键位/宏/灯效/RGB 记录 3/休眠）
+nut108 profile save "<名字>"                        # 读全设备 → 新方案（键位/宏/灯效/RGB 记录 0/休眠）
 nut108 profile apply <方案> [--dry-run]             # 自动备份 → 键位→宏→灯效→RGB→休眠，逐阶段读回
 nut108 profile rename <方案> "<新名>" | copy <方案> "<新名>" | delete <方案> --yes
 nut108 profile export <方案> <文件> | import <文件>  # import 认自有格式与官方 keycode-profile.json
@@ -131,13 +131,13 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 |---|---|---|
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
-| Profile 应用后全量读回 + 真机回归整层改键与通道 3 RGB | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：灯效被固件量化成 125 / H4 S4（见 m1b-results §10.5） |
+| Profile 应用后全量读回 + 真机回归整层改键与通道 3 RGB | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
 | GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口无残留进程或 HID 句柄 | ☑ **真机** | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空 |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
-| 官方四模块真机逐项通过（GUI 点击写入） | ☐ **未做** | runtime 各写路径已分别真机验证（M1b/M2/M3 + 本次方案应用）；GUI 层的参数序列化未经真机写入检验。每项写后用 CLI `keymap diff` / `macro dump` / `light status` / `rgb dump --record 3` 交叉核对 |
+| 官方四模块真机逐项通过（GUI 点击写入） | ◐ **4/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、方案应用（读回逐项一致）均真机通过；**宏页点「+ 动作」黑屏**，动作未写入、宏仍 0 条，原因是瞬时渲染问题、页面随后自行恢复，新会话定位。证据 `baseline/m1b-results.md` §11 |
 | 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ☐ 待验 | 需要人工逐键点选与 2D 对照；3D 无键名文字，靠选中信息栏 |
 | WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退已实现、3D 渲染抛错由 `StageBoundary` 接住；**上下文丢失事件与低性能自动切换未做** |
 | 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ☐ 待验 | 键帽是 `<button>` + `aria-pressed`/`aria-label`；需人工过一遍 |
@@ -145,7 +145,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
 | 写入中拔线 → `profile restore` 恢复 diff=0 | ☐ 未做 | 会留下半应用状态，需要人在场 |
 
-**下一步建议顺序**：① 烈酒本人在 GUI 里逐模块写一次并用 CLI 交叉核对（改键 1 个键 → 灯效 → RGB 一键 → 宏 → 方案应用）；② 写入中拔线后 `profile restore` 验证 diff=0；③ WebGL 失败矩阵、缩放与焦点、release 占用；④ M5 打包前补 `tauri-plugin-dialog`。
+**下一步建议顺序**：① 新会话定位宏页「+ 动作」黑屏；② 写入中拔线后 `profile restore` 验证 diff=0；③ WebGL 失败矩阵、缩放与焦点、release 占用；④ M5 打包前补 `tauri-plugin-dialog`。
 
 ## 7. 坑清单（别重复踩）
 
@@ -153,7 +153,11 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 抓包 `cmd` 字段：tx 取 `hex[1]`，rx 取 `hex[0]`。
 - 宏缺 `SS_QMK_PREFIX` 时输出 `120|`；IME 中文状态吞 Enter，不是字节错。
 - RGB 写 `[H,S]` 会读回互换，必须 `[S,H]`；设备原样存储。
-- 灯效读回量化（127→125、S0→4），严格相等会误报。
+- **写哪个记录才是关键坑**：官方 `setKeyColor = 07 00 03 00 <row> <col> <S> <H>` 写记录 **0**，固件渲染读记录 0。早期把 `WRITABLE_RECORD` 定为 3，写 3 读 3 自洽（读回 0 差异）但物理灯效永远不变——「读回一致」不等于「物理生效」。2026-11-29 真机验证后改为 0，写全 147 格红物理整片变红。
+- 动态灯效（如效果 6 红尘滚滚）会覆盖逐键颜色；验逐键上色先切静态效果（2 单色常亮 / 45）。GUI 逐键区有两个 H/S 滑条（上半区全局灯效、下半区逐键 paint），点键帽即用当前 paint 涂色、「清空」会把 147 格全设黑。
+- 灯效颜色帧 `08 03 04` 响应是 `[cmd,03,04,H,S]`，H/S 在 **[3]/[4]**；旧代码读 `[2]/[3]` 把命令号 04 当 H、真 H 当 S，2026-11-29 已修（含回归测试）。历史文档里所有 `H4 Sx` 都要按「真 H=x、S 未知」解读。
+- 灯效亮度固件量化（127→125），严格相等会误报；饱和度**没有**量化证据（旧「S0→4」是上面那个读取 bug 的误判）。
+- Vite 默认只绑 IPv6 `::1`，`127.0.0.1` 连不上导致白屏；`web/vite.config.ts` 已加 `host: "::"` 双栈监听。
 - `File::try_lock()` 命中 Rust 1.89+ std 固有方法，fs4 trait 被遮蔽 → 直接用 std。
 - 设备租约 identity 必须用 `VID:PID`，不能用 HID 路径：路径随拔插/换口变化，按路径加锁会让两个进程各持一把锁、同时打开同一台键盘。
 - 心跳只在 `Error::Transport` 时判掉线；超时可能只是官方页面把响应读走，误判会让 GUI 反复闪断。
@@ -171,9 +175,11 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 3D 相机必须按画布宽高比自适应（`FitCamera`）：固定机位在灯效页的窄画布上会把键盘左右裁掉。
 - Rust 下发的布局/快照是 snake_case，前端类型沿用 snake_case；只把 `KeyLayout` 转成 camelCase 的 `KeyboardLayout` 给 3D/2D 组件。
 - 首次 `probe` 的 `product_name` 可能是空串（枚举瞬时抖动），UI 兜底显示 `NUT108`。
-- **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127 / S0），写回后固件再量化成 125 / S4。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。
+- **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
 - 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。
+- **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
+- **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
 - Bash 工具里**不能调 `powershell.exe`**（被安全策略拦），要 PowerShell 就用 PowerShell 工具；采进程计数器用系统自带 `typeperf` 即可，不需要 PowerShell。
 - **清理后台进程一律按 PID**（`cmd & PID=$!; …; kill $PID`）。`taskkill //IM chrome.exe //F` 会把用户开着的 Chrome 一起杀掉——2026-11-29 收尾冒烟时犯过一次。
 - 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有；后台进程随调用结束被杀，起服务 + 截图/冒烟要在同一次调用里完成。
