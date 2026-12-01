@@ -382,6 +382,45 @@ const BAR_SEGMENT_BOUNDS: ReadonlyArray<readonly [number, number]> = [
 /** 四段宽度占可用灯条长度的比例，对应真机断点 23%/46%/70%。 */
 const BAR_SEGMENT_WIDTHS = [0.23, 0.23, 0.24, 0.3] as const;
 
+/**
+ * 方向键区的装饰灯。真机在方向键上方那块深色面板的「上、左、下」三边
+ * 埋了一段「⊐」形导光条（右侧朝数字键盘方向开口）。
+ *
+ * 上沿不是一条直线：NUT108 铭牌压在面板上沿，导光条从铭牌左端沉下去、
+ * 贴着铭牌下沿横着走、到铭牌右端再抬回面板上沿，于是上沿中间凹进一块。
+ *
+ * 尺寸全部按方向键组反推（1U = 19.05 mm，对照真机照片量取）：
+ * - 上沿在键区上方 0.62U，铭牌下沿比它低 0.26U，铭牌宽 1.38U；
+ * - 左段塞在主键区（x=15.0 收边）与左箭头键之间那条 0.25U 的缝里；
+ * - 下段与左/下/右箭头那一排的上沿平齐，右端顶到数字键盘左边。
+ */
+const ARROW_LIGHT_BAND = 0.09;
+/** 中心线转角半径；真机是小圆角，不是直角。 */
+const ARROW_LIGHT_RADIUS = 0.12;
+/** 没有 RGB 数据时（改键页/宏页）用真机的青色，和照片一致。 */
+const ARROW_LIGHT_FALLBACK = "#3ad9ef";
+/**
+ * 灯条贴在外壳顶面上方 0.15 mm（看上去仍是嵌进壳面的一条平灯，不做凸起）。
+ *
+ * 外壳顶面不是截面里的 TOP=-5：挤出时 bevelSize 2.4 会把轮廓整体往外撑，
+ * 实际最高点在 -5 + 2.4 = -2.6（顺带一提，深色内胆顶面 -4.0 整块埋在外壳里，
+ * 根本看不见）。0.15 mm 足够躲开 24 位深度缓冲在这个机位上的精度（约 0.03 mm），
+ * 之前试过 -3.92 那种「贴着内胆」的坐标，整条埋在壳体里，怎么调都看不见。
+ */
+const ARROW_LIGHT_Z = -2.45;
+/** 本体 + 两层光晕：宽度倍数、透明度、相对本体平面的抬升。 */
+const ARROW_LIGHT_LAYERS: ReadonlyArray<{
+  band: number;
+  opacity: number;
+  lift: number;
+}> = [
+  { band: ARROW_LIGHT_BAND, opacity: 1, lift: 0 },
+  // 光晕别铺太宽：绕铭牌那道凹口只有 0.26U 深，晕到 3 倍带宽以上，
+  // 上下两段就会糊成一条，凹口看不出来了
+  { band: ARROW_LIGHT_BAND * 1.6, opacity: 0.24, lift: 0.1 },
+  { band: ARROW_LIGHT_BAND * 2.6, opacity: 0.07, lift: 0.2 },
+];
+
 /** 桌面接触阴影：径向渐变，边缘完全透明。 */
 function makeShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -401,13 +440,441 @@ function makeShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** 方向键组在布局里的包围盒（单位 U，y 向下）。 */
+interface ArrowCluster {
+  left: number;
+  right: number;
+  top: number;
+  /** 上箭头键右沿，用来定上段的收尾。 */
+  upRight: number;
+}
+
+/** 平面上的一个点（Shape 空间或布局空间，看调用处）。 */
+interface PathPoint {
+  x: number;
+  y: number;
+}
+
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.01;
+}
+
+/**
+ * 从布局里认出方向键组：一颗左右都没有邻居的 1U 键（上箭头），
+ * 正下方一排三颗 1U（左/下/右）。
+ *
+ * 只按「3×2 都是 1U」找会先撞上 Insert/Home/PgUp + Delete/End/PgDn 那块
+ * 导航键区（它同样是个 3×2 方块），灯就画到键区中间去了。上箭头键左右留空
+ * 才是方向键组独有的特征。认不出就返回 null、不画灯——宁可不画，也不要把灯画到别处去。
+ */
+function findArrowCluster(keys: KeyboardKey[]): ArrowCluster | null {
+  const hasKey = (x: number, y: number): boolean =>
+    keys.some((key) => key.w === 1 && key.h === 1 && near(key.x, x) && near(key.y, y));
+  for (const key of keys) {
+    if (key.w !== 1 || key.h !== 1) {
+      continue;
+    }
+    if (hasKey(key.x - 1, key.y) || hasKey(key.x + 1, key.y)) {
+      continue;
+    }
+    if (
+      hasKey(key.x - 1, key.y + 1) &&
+      hasKey(key.x, key.y + 1) &&
+      hasKey(key.x + 1, key.y + 1)
+    ) {
+      return { left: key.x - 1, right: key.x + 2, top: key.y, upRight: key.x + 1 };
+    }
+  }
+  return null;
+}
+
+/**
+ * 导光条中心线（布局 U，y 向下），返回两段：
+ *
+ * 1. 主段：上沿右端 → 铭牌右端 → 铭牌下沿右端 → 铭牌下沿左端 → 铭牌左端
+ *    → 面板左上角 → 左下角 → 下段（走到上箭头键左边为止）。中间那四处折返
+ *    就是绕铭牌的那道凹槽。
+ * 2. 下段右半：从上箭头键右边一直走到数字键盘左沿。
+ *
+ * 下段被上箭头键的键帽框截成两段——真机上灯条从上箭头键底下穿过，键帽把
+ * 中间那一截挡掉了，所以两段各自平头收口，中间留出键帽的宽度。
+ */
+function arrowLightPaths(keys: KeyboardKey[]): PathPoint[][] | null {
+  const cluster = findArrowCluster(keys);
+  if (!cluster) {
+    return null;
+  }
+  const top = cluster.top - 0.62;
+  const badge = cluster.top - 0.36;
+  const badgeLeft = cluster.left + 0.3;
+  const badgeRight = cluster.left + 1.68;
+  const left = cluster.left - 0.06;
+  const bottom = cluster.top + 1 - 0.03;
+  // 断口取上箭头键的 1U 占位，两侧再各让 0.06U，免得灯条贴到键帽侧壁上
+  const gapLeft = cluster.left + 1 - 0.06;
+  const gapRight = cluster.left + 2 + 0.06;
+  return [
+    [
+      { x: cluster.upRight - 0.21, y: top },
+      { x: badgeRight, y: top },
+      { x: badgeRight, y: badge },
+      { x: badgeLeft, y: badge },
+      { x: badgeLeft, y: top },
+      { x: left, y: top },
+      { x: left, y: bottom },
+      { x: gapLeft, y: bottom },
+    ],
+    [
+      { x: gapRight, y: bottom },
+      { x: cluster.right + 0.07, y: bottom },
+    ],
+  ];
+}
+
+/**
+ * 折线倒圆角，并沿圆弧采样成点列（直线段只留端点，拐角处加密）。
+ *
+ * 切线长按「两侧段长的一半」夹一次：绕铭牌那几段很短，不夹的话圆角会把
+ * 相邻两段吃穿，偏移出来的轮廓会自己咬自己。
+ */
+function filletPath(points: PathPoint[], radius: number, step: number): PathPoint[] {
+  const first = points[0];
+  if (!first) {
+    return [];
+  }
+  const result: PathPoint[] = [first];
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const prev = points[index - 1];
+    const corner = points[index];
+    const next = points[index + 1];
+    if (!prev || !corner || !next) {
+      continue;
+    }
+    const inLength = Math.hypot(corner.x - prev.x, corner.y - prev.y);
+    const outLength = Math.hypot(next.x - corner.x, next.y - corner.y);
+    if (inLength < 1e-6 || outLength < 1e-6) {
+      result.push(corner);
+      continue;
+    }
+    const inDir = { x: (corner.x - prev.x) / inLength, y: (corner.y - prev.y) / inLength };
+    const outDir = { x: (next.x - corner.x) / outLength, y: (next.y - corner.y) / outLength };
+    const turn = Math.atan2(
+      inDir.x * outDir.y - inDir.y * outDir.x,
+      Math.max(-1, Math.min(1, inDir.x * outDir.x + inDir.y * outDir.y)),
+    );
+    if (Math.abs(turn) < 1e-3) {
+      result.push(corner);
+      continue;
+    }
+    const tangent = Math.min(
+      radius * Math.tan(Math.abs(turn) / 2),
+      inLength / 2,
+      outLength / 2,
+    );
+    const arcRadius = tangent / Math.tan(Math.abs(turn) / 2);
+    const start = { x: corner.x - inDir.x * tangent, y: corner.y - inDir.y * tangent };
+    const sign = turn > 0 ? 1 : -1;
+    const center = {
+      x: start.x - sign * inDir.y * arcRadius,
+      y: start.y + sign * inDir.x * arcRadius,
+    };
+    const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
+    const segments = Math.max(2, Math.ceil(Math.abs(turn) / (step / arcRadius)));
+    for (let stepIndex = 0; stepIndex <= segments; stepIndex += 1) {
+      const angle = startAngle + (turn * stepIndex) / segments;
+      result.push({
+        x: center.x + Math.cos(angle) * arcRadius,
+        y: center.y + Math.sin(angle) * arcRadius,
+      });
+    }
+  }
+  const last = points[points.length - 1];
+  if (last) {
+    result.push(last);
+  }
+  return result;
+}
+
+/**
+ * 把中心线按 ±half 向两侧偏移，围成一条有宽度的闭合带。
+ * 两端是平头（首末点的法线方向），正好对上真机灯条的收口。
+ */
+function bandShape(path: PathPoint[], half: number): THREE.Shape {
+  const left: PathPoint[] = [];
+  const right: PathPoint[] = [];
+  path.forEach((point, index) => {
+    const prev = path[index - 1] ?? point;
+    const next = path[index + 1] ?? point;
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    left.push({ x: point.x + nx * half, y: point.y + ny * half });
+    right.push({ x: point.x - nx * half, y: point.y - ny * half });
+  });
+  const outline = [...left, ...[...right].reverse()].map(
+    (point) => new THREE.Vector2(point.x, point.y),
+  );
+  // 中心线走向决定轮廓是顺时针还是逆时针；逆时针才能让正面朝 +Z（从上往下看）。
+  let signedArea = 0;
+  outline.forEach((point, index) => {
+    const next = outline[(index + 1) % outline.length] ?? point;
+    signedArea += point.x * next.y - next.x * point.y;
+  });
+  return new THREE.Shape(signedArea < 0 ? outline.reverse() : outline);
+}
+
+/** 布局 U（y 向下）→ Shape 空间（y 向上）。 */
+function toShapeSpace(path: PathPoint[]): PathPoint[] {
+  return path.map((point) => ({ x: point.x, y: -point.y }));
+}
+
+/** 按 U 建模的导光条截面：中心线倒圆角 → 两侧偏移成带 → 交给挤出/贴面几何用。 */
+function arrowLightShape(path: PathPoint[], band: number, radius: number): THREE.Shape {
+  return bandShape(
+    filletPath(toShapeSpace(path), radius, Math.max(band / 3, 0.02)),
+    band / 2,
+  );
+}
+
+interface ArrowLightProps {
+  keys: KeyboardKey[];
+  /** 机身尺寸（mm），用来把布局 U 坐标换算到板面中心坐标系。 */
+  width: number;
+  height: number;
+  color: string;
+}
+
+/**
+ * `hsl(353 78% 58%)` 是 CSS 写法，three 的 Color 只认逗号分隔的 hsl()，
+ * 直接喂进去会解析失败、退回白色（灯条整条发白）。这里自己转成 Color。
+ */
+const CSS_HSL = /^hsla?\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/i;
+
+function toThreeColor(css: string): THREE.Color {
+  const match = CSS_HSL.exec(css.trim());
+  if (!match) {
+    return new THREE.Color(css);
+  }
+  return new THREE.Color().setHSL(
+    Number(match[1]) / 360,
+    Number(match[2]) / 100,
+    Number(match[3]) / 100,
+  );
+}
+
+/**
+ * 方向键区装饰灯：导光条本体 + 两层加法混合光晕。
+ *
+ * 和键帽同一套坐标（板面 XY，z 朝上），所以直接挂在 Board 组里，
+ * 不用管外壳那套「挤出截面」的旋转。Shape 按 U 建模，靠 group 的 scale
+ * 一次缩放到 mm。
+ *
+ * 灯条是平贴在外壳顶面上的一条面片（见 ARROW_LIGHT_Z），不做凸起；
+ * 中心线有两段（下段被上箭头键截断），每段单独出一份几何。
+ */
+function ArrowAreaLight({ keys, width, height, color }: ArrowLightProps) {
+  const paths = useMemo(() => arrowLightPaths(keys), [keys]);
+  const lightColor = useMemo(() => toThreeColor(color), [color]);
+
+  const layers = useMemo(() => {
+    if (!paths) {
+      return null;
+    }
+    return ARROW_LIGHT_LAYERS.map((layer) => ({
+      layer,
+      geometries: paths.map(
+        (path) =>
+          new THREE.ShapeGeometry(arrowLightShape(path, layer.band, ARROW_LIGHT_RADIUS)),
+      ),
+    }));
+  }, [paths]);
+
+  useEffect(
+    () => () => {
+      for (const item of layers ?? []) {
+        for (const geometry of item.geometries) {
+          geometry.dispose();
+        }
+      }
+    },
+    [layers],
+  );
+
+  if (!layers) {
+    return null;
+  }
+
+  return (
+    <group position={[-width / 2, height / 2, ARROW_LIGHT_Z]} scale={[UNIT, UNIT, 1]}>
+      {layers.map(({ layer, geometries }, layerIndex) =>
+        geometries.map((geometry, pieceIndex) => {
+          const glow = layer.opacity < 1;
+          return (
+            <mesh
+              key={`${layer.band}-${pieceIndex}`}
+              geometry={geometry}
+              position={[0, 0, layer.lift]}
+              renderOrder={2 + layerIndex}
+            >
+              <meshBasicMaterial
+                color={lightColor}
+                toneMapped={false}
+                side={THREE.DoubleSide}
+                transparent={glow}
+                opacity={layer.opacity}
+                depthWrite={!glow}
+                blending={glow ? THREE.AdditiveBlending : THREE.NormalBlending}
+              />
+            </mesh>
+          );
+        }),
+      )}
+    </group>
+  );
+}
+
+/**
+ * 方向键面板右上角的方形装饰灯。真机是一块金色方牌：中间一个深底圆盘，
+ * 盘里是点阵排布的小灯；四角各一块扇形灯；盘外压着六角星形的暗金细线。
+ *
+ * 边长按面板宽度反推：面板（左段 15.19U → 右端 18.32U）在照片上占 3.13U，
+ * 方牌约占其 1/5，取 0.58U ≈ 11 mm；右沿与面板右沿对齐，顶边在面板上沿下 0.5U。
+ */
+const SQUARE_LIGHT_SIZE = 0.55;
+
+function arrowSquareLightRect(
+  keys: KeyboardKey[],
+): { x: number; y: number; size: number } | null {
+  const cluster = findArrowCluster(keys);
+  if (!cluster) {
+    return null;
+  }
+  const size = SQUARE_LIGHT_SIZE;
+  return {
+    x: cluster.right + 0.07 - size,
+    y: cluster.top - 0.5,
+    size,
+  };
+}
+
+/** 方牌的贴图：金色底 + 暗金星形线 + 四角扇形 + 中央点阵圆，亮的部分用灯色。 */
+function makeSquareLightTexture(color: string): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const center = size / 2;
+
+    // 金色方牌
+    const gold = context.createLinearGradient(0, 0, size, size);
+    gold.addColorStop(0, "#c6ae76");
+    gold.addColorStop(0.45, "#e3d5a8");
+    gold.addColorStop(1, "#b39a63");
+    context.beginPath();
+    context.roundRect(4, 4, size - 8, size - 8, 26);
+    context.fillStyle = gold;
+    context.fill();
+    context.strokeStyle = "rgba(74, 58, 26, 0.65)";
+    context.lineWidth = 3;
+    context.stroke();
+
+    // 四角扇形灯
+    context.fillStyle = color;
+    const wedge = size * 0.27;
+    const corners: ReadonlyArray<readonly [number, number, number]> = [
+      [10, 10, 0],
+      [size - 10, 10, Math.PI / 2],
+      [size - 10, size - 10, Math.PI],
+      [10, size - 10, -Math.PI / 2],
+    ];
+    for (const [cx, cy, start] of corners) {
+      context.beginPath();
+      context.moveTo(cx, cy);
+      context.arc(cx, cy, wedge, start, start + Math.PI / 2);
+      context.closePath();
+      context.fill();
+    }
+
+    // 六角星暗线
+    context.strokeStyle = "rgba(84, 66, 30, 0.5)";
+    context.lineWidth = size * 0.011;
+    for (const rotation of [0, Math.PI / 3]) {
+      context.beginPath();
+      for (let corner = 0; corner < 3; corner += 1) {
+        const angle = rotation + (corner * 2 * Math.PI) / 3 - Math.PI / 2;
+        const px = center + Math.cos(angle) * size * 0.4;
+        const py = center + Math.sin(angle) * size * 0.4;
+        if (corner === 0) {
+          context.moveTo(px, py);
+        } else {
+          context.lineTo(px, py);
+        }
+      }
+      context.closePath();
+      context.stroke();
+    }
+
+    // 中央点阵圆
+    context.beginPath();
+    context.arc(center, center, size * 0.245, 0, Math.PI * 2);
+    context.fillStyle = "#0c2b33";
+    context.fill();
+    context.fillStyle = color;
+    const step = size * 0.055;
+    const dotRadius = size * 0.0185;
+    for (let row = -4; row <= 4; row += 1) {
+      for (let column = -4; column <= 4; column += 1) {
+        const px = center + column * step;
+        const py = center + row * step;
+        if (Math.hypot(px - center, py - center) > size * 0.235) {
+          continue;
+        }
+        context.beginPath();
+        context.arc(px, py, dotRadius, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** 方形装饰灯：一张贴图平面，贴在面板右上角。 */
+function ArrowSquareLight({ keys, width, height, color }: ArrowLightProps) {
+  const rect = useMemo(() => arrowSquareLightRect(keys), [keys]);
+  const texture = useMemo(
+    () => (rect ? makeSquareLightTexture(color) : null),
+    [rect, color],
+  );
+  useEffect(() => () => texture?.dispose(), [texture]);
+
+  if (!rect || !texture) {
+    return null;
+  }
+
+  const centerX = (rect.x + rect.size / 2) * UNIT - width / 2;
+  const centerY = height / 2 - (rect.y + rect.size / 2) * UNIT;
+  return (
+    <mesh position={[centerX, centerY, ARROW_LIGHT_Z + 0.01]} renderOrder={6}>
+      <planeGeometry args={[rect.size * UNIT, rect.size * UNIT]} />
+      <meshBasicMaterial map={texture} toneMapped={false} transparent />
+    </mesh>
+  );
+}
+
 interface CaseProps {
   width: number;
   height: number;
   /** RGB 记录第 6 行的 21 个锚点；空数组时用默认彩虹。 */
   anchorColors: string[];
 }
-
 /**
  * 外壳：沿用 VIA case.tsx 的「侧面截面 + 沿宽度挤出」做法。
  * 截面是一块楔形（后高前低），真机是银色阳极铝 + 前脸导光条。
@@ -561,8 +1028,6 @@ function Board({
   const width = layout.width * UNIT;
   const height = layout.height * UNIT;
 
-  const fRowOffset = 0;
-
   const entries = useMemo(
     () =>
       layout.keys.map((key) => {
@@ -575,7 +1040,7 @@ function Board({
         ];
         const center: [number, number, number] = [
           (key.x + key.w / 2) * UNIT - width / 2,
-          -((key.y + key.h / 2 + (0)) * UNIT - height / 2),
+          -((key.y + key.h / 2) * UNIT - height / 2),
           0,
         ];
         const label = labelOf(key);
@@ -603,9 +1068,30 @@ function Board({
     [layout.keys, rows, gltf.scene, colorOf, labelOf, toneOf, markOf, width, height],
   );
 
+  // 方向键区装饰灯的颜色：真机上这段导光条由右侧那几颗侧灯驱动，
+  // 取灯条右端锚点（第 19 个）最接近；没有 RGB 数据时用真机青色。
+  const arrowLightColor = useMemo(() => {
+    if (anchorColors.length === 0) {
+      return ARROW_LIGHT_FALLBACK;
+    }
+    return anchorColors[Math.min(anchorColors.length - 1, 18)] ?? ARROW_LIGHT_FALLBACK;
+  }, [anchorColors]);
+
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>
       <Case width={width} height={height} anchorColors={anchorColors} />
+      <ArrowAreaLight
+        keys={layout.keys}
+        width={width}
+        height={height}
+        color={arrowLightColor}
+      />
+      <ArrowSquareLight
+        keys={layout.keys}
+        width={width}
+        height={height}
+        color={arrowLightColor}
+      />
       {entries.map((entry) =>
         entry.geometry ? (
           <Keycap
