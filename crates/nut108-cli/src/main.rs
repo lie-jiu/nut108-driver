@@ -21,7 +21,7 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
-use nut108_core::types::{HsColor, LightingState, MacroBuffer};
+use nut108_core::types::{ArrowLightAction, HsColor, LightingState, MacroBuffer};
 use nut108_runtime::apply::{ApplyPlan, StageStatus, capture_profile};
 use nut108_runtime::connect::{connect, connect_reconnecting, data_dir};
 use nut108_runtime::profile_store::{DeviceScope, Profile, ProfileStore};
@@ -216,6 +216,19 @@ enum LightAction {
         #[arg(long)]
         save: bool,
     },
+    /// 方向键装饰灯：给外部灯控芯片发 D2 脉冲（固件 69.0.3 起）
+    Arrow {
+        #[command(subcommand)]
+        action: ArrowAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ArrowAction {
+    /// 切下一档预设（50 ms 脉冲）
+    Mode,
+    /// 亮度 +1（100 ms 脉冲）
+    Brightness,
 }
 
 #[derive(Debug, Subcommand)]
@@ -735,6 +748,7 @@ fn probe(json: bool) -> Result<()> {
             "律动能力    compact {} / 0x2A {} / 0x2B {}",
             caps.supports_compact, caps.supports_frame_commit, caps.supports_levels
         );
+        println!("装饰灯      0x2C {}", caps.supports_arrow_light);
         println!("层数        {}", caps.layers);
         println!(
             "宏          {} 条 / {} 字节",
@@ -1245,6 +1259,31 @@ fn light(action: LightAction) -> Result<()> {
                 readback.speed,
                 readback.color.h,
                 readback.color.s
+            );
+            Ok(())
+        }
+        LightAction::Arrow { action } => {
+            let pulse = match action {
+                ArrowAction::Mode => ArrowLightAction::Mode,
+                ArrowAction::Brightness => ArrowLightAction::Brightness,
+            };
+            let connection = connect()?;
+            let handshake = connection.client.probe()?;
+            if !handshake.capabilities.supports_arrow_light {
+                return Err(Error::Protocol(format!(
+                    "当前固件 {} 不支持 0x2C（需要 69.0.3 起）；先在改键页把 RL1_MOD / RL1_VAI 分到顺手键",
+                    handshake.info.firmware_version.as_deref().unwrap_or("未知")
+                )));
+            }
+            connection.client.pulse_arrow_light(pulse)?;
+            connection.close();
+            println!(
+                "已发送方向键装饰灯脉冲：{}（{} ms）",
+                pulse.label(),
+                match pulse {
+                    ArrowLightAction::Mode => 50,
+                    ArrowLightAction::Brightness => 100,
+                }
             );
             Ok(())
         }

@@ -42,6 +42,8 @@ pub fn run() {
             commands::apply_layer,
             commands::read_lighting,
             commands::apply_lighting,
+            commands::pulse_arrow_light,
+            commands::device_capabilities,
             commands::read_rgb,
             commands::apply_rgb,
             commands::read_macros,

@@ -24,7 +24,8 @@
 | M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**2026-11-30 修复轮**：检查报告 10 项问题已修复（键位索引错位 / 写入错误提示 / RGB 记录草稿隔离等），三项 P0 真机通过：键位错位复核关键边界键（73 ISO 变体剔除、74=Enter、phantom=109）、RGB 记录 1–3 不污染草稿、147 格写入中拔线立即错误提示且 `profile restore` 全阶段读回一致（keymap 5 层 + RGB 逐字节）。**新增限制**：写入中拔线后 WM_CLOSE 失效需强杀（actor 阻塞在 HID 读），列 M5 排查项。**仍未验**：取消弹窗真机零写帧、低性能自动降级、1080p+125% 真机上的人工焦点/aria 过审、109 键全量逐键对照（仅复核边界键）。**2026-11-30 收尾补强**：关窗加 3 秒退出看门狗（actor 阻塞在 HID 读也能退出）、监听 `webglcontextlost` 自动回退 2D、2D 视图套真机键帽配色、导入/导出/恢复接 `tauri-plugin-dialog` 原生对话框（浏览器预览回退填路径）、三种视口×五页零溢出采样。**打包修正**：release 一直没嵌前端（`tauri` 未开 `custom-protocol`，`is_dev()` 恒 true → 仍连 `localhost:1420`），已加同名 feature 并用 `--features tauri,custom-protocol` 构建，release 体积 13.5 MB（12.8 MiB）。证据：`baseline/m1b-results.md` §10–§12、`verification-runbook.md` |
 | M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.08 MiB）、便携 exe 12.83 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
 | M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；GUI 灯效页「音乐律动」开关（后台线程 + 1 s 状态事件，关窗/断开先停）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
-| M7–M8 | ☐ 未开始 | v0.2 律动页 / v0.3 DFU。固件侧 69.0.2 已就绪 |
+| M6.5 方向键装饰灯控制（2026-12-01 追加） | ◐ 代码完成 / 真机未验 | 固件 69.0.3 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。**未验**：真机刷 69.0.3 后按钮是否真的切模式/加亮度、D2 是否不卡高 |
+| M7–M8 | ☐ 未开始 | v0.2 律动页 / v0.3 DFU。固件侧 69.0.3 已就绪 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
@@ -327,6 +328,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | `0x29` | SET_SIGNALRGB_COMPACT | v0.2 compact 开关，`[0x29,on]` |
 | `0x2A` | SIGNALRGB_FRAME_COMMIT（69.0.1 起） | v0.2 compact 一帧发完后提交，消除帧撕裂；无响应 |
 | `0x2B` | SET_SIGNALRGB_LEVELS（69.0.2 起） | v0.2 推 21 段电平 `[0x2B,lvl0..20]`，从下往上亮；无响应 |
+| `0x2C` | SET_ARROW_LIGHT（69.0.3 起） | 方向键装饰灯 D2 脉冲 `[0x2C,action]` → `[0x2C,action,status]`；action 0 = 切下一档 50 ms / 1 = 加亮度 100 ms。只能「下一档」，无读回、无「亮度 −」 |
 
 ### 6.3 改键
 

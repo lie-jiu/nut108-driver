@@ -121,7 +121,7 @@ impl ViaCommand {
     }
 }
 
-/// SignalRGB 固件的自定义命令（`0x21`–`0x29`）。
+/// SignalRGB 固件的自定义命令（`0x21`–`0x2C`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum SrgbCommand {
@@ -147,6 +147,8 @@ pub enum SrgbCommand {
     FrameCommit = 0x2A,
     /// 21 段电平：键区从下往上亮的高度（69.0.2 起，无成功响应）。
     SetLevels = 0x2B,
+    /// 方向键装饰灯脉冲：`[0x2C, action]` → `[0x2C, action, status]`（69.0.3 起）。
+    SetArrowLight = 0x2C,
 }
 
 impl SrgbCommand {
@@ -171,6 +173,7 @@ impl SrgbCommand {
             0x29 => Self::SetCompact,
             0x2A => Self::FrameCommit,
             0x2B => Self::SetLevels,
+            0x2C => Self::SetArrowLight,
             _ => return None,
         })
     }
@@ -202,6 +205,34 @@ impl SrgbStreamError {
 pub const MAX_LEDS_PER_PACKET: usize = 9;
 /// 单包颜色负载上限。
 pub const MAX_STREAM_PAYLOAD: usize = MAX_LEDS_PER_PACKET * 3;
+
+/// `0x2C` 的响应状态（`response[2]`）。
+///
+/// 方向键装饰灯挂在一颗外部灯控芯片上，固件只能靠 D2 的脉冲宽度发命令，
+/// 没有读回通道 —— 所以成功只代表「脉冲发出去了」，不代表档位已知。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ArrowLightStatus {
+    /// 脉冲已发出，D2 已回到低电平。
+    Ok = 0,
+    /// 固件不认识这个 action，未发脉冲。
+    UnknownAction = 1,
+    /// 该键盘没有 `HS_SIDE_LIGHT_MODE_PIN`，未发脉冲。
+    Unsupported = 2,
+}
+
+impl ArrowLightStatus {
+    /// 由响应字节反查；未知状态返回 `None`。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Ok),
+            1 => Some(Self::UnknownAction),
+            2 => Some(Self::Unsupported),
+            _ => None,
+        }
+    }
+}
 
 /// 把命令 + 负载编码成 33 字节写帧：首字节 `0x00`，其余补零。
 pub fn encode_write(payload: &[u8]) -> Result<[u8; WRITE_SIZE]> {
@@ -270,6 +301,15 @@ pub fn encode_frame_commit() -> [u8; 1] {
     [SrgbCommand::FrameCommit.code()]
 }
 
+/// 编码 `0x2C` 方向键装饰灯脉冲：`[0x2C, action]`。
+///
+/// `action` 只有 0（切下一档，50 ms）和 1（加亮度，100 ms）两个合法值，
+/// 取值校验由调用方（[`crate::types::ArrowLightAction`]）保证。
+#[must_use]
+pub fn encode_arrow_light(action: u8) -> [u8; 2] {
+    [SrgbCommand::SetArrowLight.code(), action]
+}
+
 /// 推流包的最小校验：`led_count ≤ 9`，且不越界。
 pub fn validate_stream_packet(start: u16, count: u16, limit: u16) -> Result<()> {
     if count as usize > MAX_LEDS_PER_PACKET {
@@ -318,10 +358,11 @@ mod tests {
 
     #[test]
     fn srgb_command_round_trips() {
-        for code in 0x21u8..=0x2B {
+        for code in 0x21u8..=0x2C {
             let cmd = SrgbCommand::from_code(code).expect("已知命令");
             assert_eq!(cmd.code(), code);
         }
+        assert!(SrgbCommand::from_code(0x2D).is_none());
     }
 
     #[test]
@@ -398,5 +439,21 @@ mod tests {
             Some(SrgbStreamError::LedCount)
         );
         assert_eq!(SrgbStreamError::from_code(255), None);
+    }
+
+    #[test]
+    fn arrow_light_frame_and_status_codes() {
+        assert_eq!(encode_arrow_light(0), [0x2C, 0]);
+        assert_eq!(encode_arrow_light(1), [0x2C, 1]);
+        assert_eq!(ArrowLightStatus::from_code(0), Some(ArrowLightStatus::Ok));
+        assert_eq!(
+            ArrowLightStatus::from_code(1),
+            Some(ArrowLightStatus::UnknownAction)
+        );
+        assert_eq!(
+            ArrowLightStatus::from_code(2),
+            Some(ArrowLightStatus::Unsupported)
+        );
+        assert_eq!(ArrowLightStatus::from_code(3), None);
     }
 }

@@ -8,14 +8,15 @@ use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
-    ANCHOR_COUNT, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET, REPORT_SIZE,
-    SrgbCommand, ViaCommand, encode_frame_commit, encode_levels, encode_stream_packet,
-    encode_write, validate_response,
+    ANCHOR_COUNT, ArrowLightStatus, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET,
+    REPORT_SIZE, SrgbCommand, ViaCommand, encode_arrow_light, encode_frame_commit, encode_levels,
+    encode_stream_packet, encode_write, validate_response,
 };
 use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
 use nut108_core::types::{
-    DeviceCapabilities, DeviceInfo, FirmwareKind, FirmwareVersion, HsColor, Keymap, LightingState,
+    ArrowLightAction, DeviceCapabilities, DeviceInfo, FirmwareKind, FirmwareVersion, HsColor,
+    Keymap, LightingState,
 };
 
 /// 握手结果。
@@ -450,6 +451,30 @@ impl<T: HidTransport> Session<T> {
         LOGICAL_LED_COUNT
     }
 
+    /// 发一次方向键装饰灯脉冲（`0x2C`）。
+    ///
+    /// 固件同步等到脉冲结束才回响应（50 ms / 100 ms），所以这一来一回比普通
+    /// 查询慢，但仍在默认超时之内。成功只代表「脉冲发出去了」：外部灯控芯片
+    /// 没有读回通道，当前档位依旧未知。
+    pub fn pulse_arrow_light(&mut self, action: ArrowLightAction) -> Result<()> {
+        let response = self.transact(&encode_arrow_light(action.code()), DEFAULT_TIMEOUT_MS)?;
+        match ArrowLightStatus::from_code(response[2]) {
+            Some(ArrowLightStatus::Ok) => Ok(()),
+            Some(ArrowLightStatus::UnknownAction) => Err(Error::Protocol(format!(
+                "固件不认识方向键装饰灯动作 {}（{}）",
+                action.code(),
+                action.label()
+            ))),
+            Some(ArrowLightStatus::Unsupported) => Err(Error::Protocol(
+                "该键盘没有方向键装饰灯控制脚，0x2C 不适用".into(),
+            )),
+            None => Err(Error::Protocol(format!(
+                "0x2C 响应状态 {} 未知",
+                response[2]
+            ))),
+        }
+    }
+
     /// VIA 协议版本；`>= 8` 才能用批量 keymap 命令。
     #[must_use]
     pub fn via_protocol(&self) -> u16 {
@@ -701,6 +726,10 @@ mod tests {
         assert!(handshake.capabilities.supports_compact);
         assert!(handshake.capabilities.supports_frame_commit);
         assert!(handshake.capabilities.supports_levels);
+        assert!(
+            !handshake.capabilities.supports_arrow_light,
+            "69.0.2 没有 0x2C"
+        );
         assert!(session.is_alive());
     }
 
@@ -860,6 +889,38 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code(), "protocol");
         assert!(error.to_string().contains("253"));
+    }
+
+    #[test]
+    fn arrow_light_pulse_sends_action_and_checks_status() {
+        let mut session = Session::new(ScriptedTransport::new([Step::response(
+            0x2C,
+            &[(1, 1), (2, 0)],
+        )]));
+        session
+            .pulse_arrow_light(ArrowLightAction::Brightness)
+            .expect("status 0 应成功");
+        // 写帧是 `00 2C <action> 00 …`
+        assert_eq!(&session.transport.written()[0][1..3], &[0x2C, 1]);
+    }
+
+    #[test]
+    fn arrow_light_pulse_surfaces_unsupported_and_unknown_action() {
+        let mut session = Session::new(ScriptedTransport::new([Step::response(
+            0x2C,
+            &[(1, 0), (2, 2)],
+        )]));
+        let error = session
+            .pulse_arrow_light(ArrowLightAction::Mode)
+            .unwrap_err();
+        assert_eq!(error.code(), "protocol");
+        assert!(error.to_string().contains("控制脚"));
+
+        let mut session = Session::new(ScriptedTransport::new([Step::response(0x2C, &[(2, 1)])]));
+        let error = session
+            .pulse_arrow_light(ArrowLightAction::Mode)
+            .unwrap_err();
+        assert!(error.to_string().contains("不认识"));
     }
 
     #[test]

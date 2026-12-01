@@ -55,6 +55,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 逐键上色（厂商 `rgb_record`）：可读 4 通道，v0.1 只写固件渲染用的记录 0 | **本仓库 v0.1** |
 | 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
 | 音乐律动（实时推流） | **本仓库 v0.2 / M6：`nut108 rhythm` 已可用**（compact 30 fps / full 10 fps；GUI 律动页属 M7） |
+| 方向键装饰灯（「⊐」导光条 + 方灯）：切下一档 / 加亮度 | **需固件 69.0.3+**（`0x2C` D2 脉冲）。灯效页「方向键装饰」分区或 `nut108 light arrow mode\|brightness`；芯片无读回，不能直接选第 N 档 |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
 
 基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、`profile apply|restore`、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖。GUI 的每个写设备动作都先弹窗说明同一风险，用户确认后才下发写命令；取消时零写命令（`tools/ui-smoke.mjs` 自动验证）。
@@ -66,9 +67,9 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 仓库 | 内容 |
 |---|---|
 | [nut108-via](https://github.com/lie-jiu/nut108-via) | VIA 键盘定义（109 键 row/col + 坐标 + 灯效菜单 + 21 个自定义键码） |
-| [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) | QMK 固件补丁：`0x21`–`0x2B` 流式灯效通道（`0x2A` 帧提交 / `0x2B` 频段电平）+ 预编译固件（含原厂回滚包）；当前 69.0.2-rc1，律动键区从下往上亮已实机生效 |
+| [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) | QMK 固件补丁：`0x21`–`0x2C` 流式灯效通道（`0x2A` 帧提交 / `0x2B` 频段电平 / `0x2C` 方向键装饰灯脉冲）+ 预编译固件（含原厂回滚包）；已发版 69.0.2-rc1，`0x2C` 在 69.0.3（未发版） |
 
-**仅音乐律动需要先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件**（建议 69.0.2+，`0x21` 回 `[0x21,69,0,2]`；旧固件可回退全量推流、从颜色亮度反推电平）；v0.1 的改键、宏、灯效和逐键上色应直接兼容原厂固件。
+**音乐律动与方向键装饰灯需要先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件**：律动建议 69.0.2+（`0x21` 回 `[0x21,69,0,2]`；旧固件可回退全量推流、从颜色亮度反推电平），装饰灯要 69.0.3+（`0x2C`，否则该分区按能力位置灰）；v0.1 的改键、宏、灯效和逐键上色应直接兼容原厂固件。
 
 ## 文档
 

@@ -11,6 +11,7 @@ import type {
   ApplyOutcome,
   ApplyReport,
   Bootstrap,
+  DeviceCapabilities,
   DeviceInfo,
   HsColor,
   KeyLayout,
@@ -98,6 +99,8 @@ const state = {
     device: null,
     error: null,
   } as RhythmStatus,
+  /** 方向键装饰灯：外部芯片没有读回通道，这里只记「按了几次」便于肉眼核对。 */
+  arrowLight: { mode: 0, brightness: 0 },
   profiles: [] as MockProfile[],
 };
 
@@ -108,8 +111,25 @@ const device: DeviceInfo = {
   product_id: 0xe554,
   serial: "MOCK",
   via_protocol: 12,
-  firmware_version: "1.0.0",
+  // 跟当前固件对齐（69.0.3 起才有 0x2C），否则预览里装饰灯分区会被能力位隐藏
+  firmware_version: "69.0.3",
   firmware_kind: "signal-rgb",
+};
+
+/** 假能力集合：数值与 69.0.3 真机握手结果一致。 */
+const capabilities: DeviceCapabilities = {
+  firmware_kind: "signal-rgb",
+  via_protocol: 12,
+  layers: LAYERS,
+  macro_capacity: 1380,
+  rgb_channels_read: 4,
+  rgb_channels_write: 1,
+  vendor_0x21: false,
+  firmware_version: [69, 0, 3],
+  supports_compact: true,
+  supports_frame_commit: true,
+  supports_levels: true,
+  supports_arrow_light: true,
 };
 
 function snapshot(): Snapshot {
@@ -360,6 +380,19 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case "read_lighting":
       return state.lighting as T;
+    case "device_capabilities":
+      return (state.connected ? capabilities : null) as T;
+    case "pulse_arrow_light": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      const action = args?.["action"];
+      if (action !== "mode" && action !== "brightness") {
+        fail("protocol", `未知的方向键装饰灯动作 ${String(action)}`);
+      }
+      state.arrowLight[action] += 1;
+      return null as T;
+    }
     case "apply_lighting": {
       const lighting = args?.["lighting"] as LightingState | undefined;
       if (!lighting) {

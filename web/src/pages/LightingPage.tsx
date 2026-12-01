@@ -14,7 +14,7 @@ import type { Page } from "../components/Shell";
 import { hsToCss, hsToHsl, MATRIX_CELLS, shortKeyName } from "../lib/layout";
 import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
 
-type Section = "effect" | "paint" | "rhythm" | "read";
+type Section = "effect" | "paint" | "rhythm" | "arrow" | "read";
 
 interface Props {
   page: Page;
@@ -50,6 +50,8 @@ export function LightingPage({ page, onPage }: Props) {
   const readRgb = useApp((state) => state.readRgb);
   const rhythm = useApp((state) => state.rhythm);
   const setRhythm = useApp((state) => state.setRhythm);
+  const capabilities = useApp((state) => state.capabilities);
+  const pulseArrowLight = useApp((state) => state.pulseArrowLight);
   const confirm = useConfirm((state) => state.confirm);
 
   const [draft, setDraft] = useState<LightingState | null>(null);
@@ -72,6 +74,9 @@ export function LightingPage({ page, onPage }: Props) {
   const displayRgb = viewingReadOnly ? rgbReadOnly : rgbDraft;
 
   const disabled = snapshot.state !== "ready" || busy !== null;
+  // 方向键装饰灯要固件 69.0.3+ 的 0x2C；老固件只提示，不假装成功
+  const arrowSupported = capabilities?.supports_arrow_light === true;
+  const arrowDisabled = disabled || !arrowSupported;
 
   const effectOptions = useMemo(() => {
     const options = LIGHTING_EFFECTS.map((item) => ({
@@ -266,6 +271,16 @@ export function LightingPage({ page, onPage }: Props) {
         </button>
         <button
           type="button"
+          className={section === "arrow" ? "pane-menu-item is-active" : "pane-menu-item"}
+          onClick={() => {
+            setSection("arrow");
+          }}
+        >
+          方向键装饰
+          <span className="pane-menu-count">{arrowSupported ? "2" : "—"}</span>
+        </button>
+        <button
+          type="button"
           className={section === "read" ? "pane-menu-item is-active" : "pane-menu-item"}
           onClick={() => {
             setSection("read");
@@ -276,8 +291,8 @@ export function LightingPage({ page, onPage }: Props) {
         </button>
       </div>
       <div className="pane-submenu-note">
-        通道 3 可写。前灯条独立模式（含拾音灯）由固件键码切换：改键页分配
-        RL1_MOD / MUS_CUT / RL1_VAI。此处改的是灯条锚点颜色。
+        通道 3 可写。方向键装饰灯由外部灯控芯片驱动，只能「切下一档 / 加亮度」（固件
+        69.0.3 起）。改键页仍可把 RL1_MOD / RL1_VAI 分到顺手键。
       </div>
     </>
   );
@@ -525,6 +540,45 @@ export function LightingPage({ page, onPage }: Props) {
                 compact 模式只推 21 个锚点（3 包 + 电平 + 提交），键区由固件按列从下往上点亮；
                 运行期间灯效写入会被禁用，停止后自动交还固件灯效。律动页的完整调参
                 （gain / tilt / peak / 设备选择）属 M7。
+              </Text>
+            </Row>
+          </>
+        ) : null}
+
+        {section === "arrow" ? (
+          <>
+            <Row label="预设">
+              <Button
+                size="compact-sm"
+                disabled={arrowDisabled}
+                onClick={() => {
+                  void pulseArrowLight("mode");
+                }}
+              >
+                切到下一档
+              </Button>
+              <span className="control-hint">50 ms 脉冲，与按 Fn+[ 等价</span>
+            </Row>
+            <Row label="亮度">
+              <Button
+                size="compact-sm"
+                disabled={arrowDisabled}
+                onClick={() => {
+                  void pulseArrowLight("brightness");
+                }}
+              >
+                亮度 +
+              </Button>
+              <span className="control-hint">100 ms 脉冲，与按 Fn+] 等价</span>
+            </Row>
+            <Row label="说明">
+              <Text size="xs" c="dimmed" className="control-note">
+                方向键区的「⊐」形导光条与右上角方灯由外部灯控芯片驱动：固件只有一根
+                D2，靠脉冲宽度下命令，所以只能「切下一档」和「加亮度」，不能直接选第
+                N 档，也没有「亮度 −」。它们不在 130 颗逻辑灯里，推流与逐键上色都改不到。
+                {arrowSupported
+                  ? ""
+                  : ` 当前固件${capabilities?.firmware_version ? ` ${capabilities.firmware_version.join(".")}` : ""}不支持 0x2C，刷 69.0.3+ 后可用。`}
               </Text>
             </Row>
           </>

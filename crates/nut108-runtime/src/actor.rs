@@ -15,7 +15,7 @@ use nut108_core::protocol::ANCHOR_COUNT;
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS, ViaCommand};
 use nut108_core::transport::{HidTransport, TransportProvider};
 use nut108_core::types::{
-    DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
+    ArrowLightAction, DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
 };
 
 use crate::apply::{ApplyContext, ApplyPlan, ApplyProgress, ApplyReport};
@@ -152,6 +152,15 @@ pub enum Request {
     },
     /// 停止推流并交还固件灯效。
     StopStream(Sender<Result<()>>),
+    /// 发一次方向键装饰灯脉冲（`0x2C`，固件 69.0.3 起）。
+    PulseArrowLight {
+        /// 切下一档 / 加亮度。
+        action: ArrowLightAction,
+        /// 回执。
+        reply: Sender<Result<()>>,
+    },
+    /// 取当前能力集合；未握手时为 `None`。
+    Capabilities(Sender<Result<Option<DeviceCapabilities>>>),
     /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
     ///
     /// 自动重连由轮询驱动；这个命令给 UI「重试连接」按钮和测试用同步入口。
@@ -523,6 +532,25 @@ impl<T: HidTransport> Actor<T> {
         result
     }
 
+    /// 方向键装饰灯脉冲（`0x2C`）。
+    ///
+    /// 不进 `Servicing`：它不改 EEPROM、不动灯效模式，只给外部灯控芯片发一个
+    /// 50/100 ms 的 D2 脉冲 —— 与用户按住 `Fn+[` / `Fn+]` 等价。固件在脉冲
+    /// 结束后才回响应，所以这条命令本身就要几十到一百毫秒。
+    fn pulse_arrow_light(&mut self, action: ArrowLightAction) -> Result<()> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能发方向键装饰灯脉冲",
+                self.state
+            )));
+        }
+        let result = self.session.pulse_arrow_light(action);
+        if !self.session.is_alive() {
+            self.set_state(DeviceState::Disconnected);
+        }
+        result
+    }
+
     /// 写事务唯一出口。
     fn end_transaction(&mut self) {
         let next = if self.session.is_alive() {
@@ -701,6 +729,12 @@ impl<T: HidTransport> Actor<T> {
             }
             Request::StopStream(reply) => {
                 let _ = reply.send(self.stop_stream());
+            }
+            Request::PulseArrowLight { action, reply } => {
+                let _ = reply.send(self.pulse_arrow_light(action));
+            }
+            Request::Capabilities(reply) => {
+                let _ = reply.send(Ok(self.capabilities.clone()));
             }
             Request::Reconnect(reply) => {
                 let _ = reply.send(self.try_reconnect());
@@ -981,6 +1015,18 @@ impl RuntimeClient {
     /// 停止推流并交还固件灯效。
     pub fn stop_stream(&self) -> Result<()> {
         self.call(Request::StopStream)
+    }
+
+    /// 发一次方向键装饰灯脉冲（固件 69.0.3 起支持）。
+    pub fn pulse_arrow_light(&self, action: ArrowLightAction) -> Result<()> {
+        self.call(|reply| Request::PulseArrowLight { action, reply })
+    }
+
+    /// 取当前能力集合；未握手或已断开时为 `None`。
+    ///
+    /// 不重新握手：直接读 actor 里握手时缓存的那一份，UI 的开关据此渲染。
+    pub fn capabilities(&self) -> Result<Option<DeviceCapabilities>> {
+        self.call(Request::Capabilities)
     }
 
     /// 非阻塞取一条状态事件。

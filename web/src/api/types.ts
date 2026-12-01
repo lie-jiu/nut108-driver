@@ -84,6 +84,33 @@ export interface LightingState {
   color: HsColor;
 }
 
+/**
+ * 方向键装饰灯动作。
+ *
+ * 那两组灯（「⊐」形导光条 + 右上角方灯）挂在一颗外部灯控芯片上，固件只有一根
+ * D2，靠脉冲宽度区分命令：`mode` = 50 ms 切下一档，`brightness` = 100 ms 加亮度。
+ * 芯片没有读回通道，所以没有「选第 N 档」，也没有「亮度 −」。
+ */
+export type ArrowLightAction = "mode" | "brightness";
+
+/** 设备能力集合（Rust `DeviceCapabilities` 原样序列化，snake_case）。 */
+export interface DeviceCapabilities {
+  firmware_kind: FirmwareKind;
+  via_protocol: number;
+  layers: number;
+  macro_capacity: number;
+  rgb_channels_read: number;
+  rgb_channels_write: number;
+  vendor_0x21: boolean;
+  /** 固件自有版本，序列化成 `[major, minor, patch]`。 */
+  firmware_version: number[] | null;
+  supports_compact: boolean;
+  supports_frame_commit: boolean;
+  supports_levels: boolean;
+  /** 69.0.3 起：`0x2C` 方向键装饰灯脉冲。 */
+  supports_arrow_light: boolean;
+}
+
 export interface Keymap {
   layers: number;
   rows: number;

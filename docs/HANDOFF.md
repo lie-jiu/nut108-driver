@@ -17,6 +17,23 @@
 - **M6 代码（2026-12-01）**：`nut108-audio` 已实现 `wasapi::WasapiLoopback`、`Processor`、2048 FFT 与第六版 21 段；`core::protocol` 已补 `0x2A`/`0x2B`；runtime actor 增加 `StartStream/StreamFrame/StopStream`；CLI 增加 `nut108 rhythm`。离线 fixture 在 `fixtures/audio/`，生成脚本 `scripts/gen_audio_fixture.py` 用 numpy 独立实现参考值；**不要用运行时输出回填 fixture**。
 - 固件现场未决：电流声已定位为灯珠电流 di/dt 型（静态全亮 30 s 无声、`--peak 0.03` 无声），固件「锚点错峰刷出」是下轮候选；`v69.0.2` 正式 tag 未打（当前 rc1）。
 
+## 0.1 方向键装饰灯控制（2026-12-01 追加，真机未验）
+
+方向键区那两组装饰灯（「⊐」形导光条 + 右上角方灯）不在 `rgb_matrix` 里，由 D2 所接的外部灯控芯片驱动。固件 **69.0.3** 新增 `0x2C` 把 `Fn+[` / `Fn+]` 的硬件动作搬到主机侧；驱动已全链路接好，**只差刷机后真机点两下**。
+
+| 层 | 落点 |
+|---|---|
+| 固件（nut108-signalrgb） | `signalrgb.h` 版本 69.0.3、`SET_ARROW_LIGHT = 0x2C`；`signalrgb.c` 的 `arrow_light_pulse()` 复用键盘 `HS_SIDE_LIGHT_DEFAULT_TIMER`(50 ms) / `HS_SIDE_LIGHT_VAI_TIMER`(100 ms)，同步等到点再拉低 D2 |
+| core | `SrgbCommand::SetArrowLight`、`ArrowLightStatus`、`encode_arrow_light`；`types::ArrowLightAction{Mode,Brightness}`、`DeviceCapabilities.supports_arrow_light`（≥69.0.3） |
+| runtime | `Session::pulse_arrow_light`（校验 `response[2]` 状态字节）、`Request::PulseArrowLight` / `Request::Capabilities` |
+| app | Tauri `pulse_arrow_light(action)`、`device_capabilities()`（读 actor 缓存，不重新握手） |
+| CLI | `nut108 light arrow mode\|brightness`；`probe` 多打一行 `装饰灯 0x2C true/false` |
+| web | 灯效页「方向键装饰」分区两个按钮；`store.capabilities` 在 `refreshDeviceData` 里取，老固件置灰并提示刷 69.0.3+ |
+
+**限制（硬件决定，不是没写）**：只能「切下一档」和「加亮度」，没有「选第 N 档」也没有「亮度 −」（外部芯片无读回协议）；这两组灯不在 130 颗逻辑灯里，`0x24` 推流和逐键上色都改不到；脉冲期间主循环阻塞 50–100 ms，**不要**放进律动路径。
+
+**待验**：刷 `v69.0.3-rc1` 后 `nut108 light arrow mode` 连点几次确认预设在换、`brightness` 确认亮度在加、之后按 `Fn+[` 仍正常（D2 没卡高）。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
@@ -76,6 +93,7 @@ nut108 probe [--json]
 nut108 keymap dump --out <file> | apply <file> [--layer N] [--dry-run] [--force] | diff <file>
 nut108 macro dump [--out <file>] [--raw] | apply <file> [--dry-run] [--force] | reset --yes
 nut108 light status | set [--effect] [--brightness] [--speed] [--hue] [--sat] [--save]
+nut108 light arrow mode | arrow brightness            # 方向键装饰灯：切下一档 / 亮度 +（固件 69.0.3 起）
 nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --sat [--save] | fill --hue --sat --save
 nut108 sleep get | set <minutes>
 nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
@@ -251,6 +269,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。**69 前缀固件回 `[0x21,69,0,2]`**（旧 0.1.0 回全 0），用它判 `0x2A`/`0x2B` 支持；SignalRGB 兼容性判定另走 `0x22=1.0.6`，两者互不影响。
 - **律动三坑（2026-12-01 固件定案，M6 必读）**：① 断灯真凶不是带宽——1000 包/s 实测零丢包，旧「200 包/s 墙」是肉眼数灯误判；真凶是 16 ms flush 快照落在半成品帧缓冲 + 凹陷填补在平滑之前。② `0x24` 颜色、`0x2B` 电平、`0x2A` 提交必须按序发；`0x24`/`0x2A`/`0x2B` 都无成功响应，错误帧异步回。③ 柱子高度取 `smoothed` 与 `--peak` 无关，`--peak` 只压发光亮度；`--floor` 默认 0 是产品语义。
 - **M8 的 `0x2A`/`0x2B` 已作废**：这两个命令号已被固件律动占用（帧提交 / 频段电平），读色/连接方式/电量调研必须重新分配命令号。
+- **`0x2C` 方向键装饰灯三坑**：① 只能「下一档 / 加亮度」，固件和外部芯片都没有读回通道，UI 不要做「当前第几档」；② 固件是**同步**发脉冲（50/100 ms 阻塞），响应在脉冲结束后才回，别把它塞进 30 fps 推流；③ 能力位是 `supports_arrow_light`（69.0.3 起），老固件必须置灰并提示刷机，不要靠「发一帧试试」探测——老固件对未知命令回 `0xFE`/不回包，会被当成协议错误弹窗。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
 - **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。

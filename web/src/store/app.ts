@@ -4,7 +4,9 @@ import { asApiError, call, subscribe } from "../api/client";
 import type {
   ApplyOutcome,
   ApplyProgress,
+  ArrowLightAction,
   Bootstrap,
+  DeviceCapabilities,
   HsColor,
   ImportOutcome,
   KeyDiff,
@@ -107,6 +109,8 @@ interface AppStore {
   keycodes: KeycodeEntry[];
   keymap: Keymap | null;
   lighting: LightingState | null;
+  /** 设备能力集合；未连接为 null。UI 的开关按它渲染，不靠猜。 */
+  capabilities: DeviceCapabilities | null;
   /** 记录 0：唯一可写、可编辑的 RGB 数据。 */
   rgb: HsColor[] | null;
   /** 记录 1-3：只读快照，绝不进入 rgbDraft / 写入路径。 */
@@ -131,6 +135,7 @@ interface AppStore {
   readKeymap: () => Promise<void>;
   applyLayer: (layer: number, keys: number[]) => Promise<KeyDiff[] | null>;
   applyLighting: (lighting: LightingState, save: boolean) => Promise<void>;
+  pulseArrowLight: (action: ArrowLightAction) => Promise<boolean>;
   readRgb: (record: number) => Promise<void>;
   applyRgb: (cells: HsColor[], save: boolean) => Promise<void>;
   readMacros: () => Promise<void>;
@@ -191,6 +196,7 @@ export const useApp = create<AppStore>((set, get) => {
     keycodes: [],
     keymap: null,
     lighting: null,
+    capabilities: null,
     rgb: null,
     rgbReadOnly: null,
     macros: null,
@@ -328,6 +334,7 @@ export const useApp = create<AppStore>((set, get) => {
           snapshot,
           keymap: null,
           lighting: null,
+          capabilities: null,
           rgb: null,
           rgbReadOnly: null,
           macros: null,
@@ -352,13 +359,14 @@ export const useApp = create<AppStore>((set, get) => {
       }
       await get().readKeymap();
       try {
-        const [lighting, rgb, macros, sleep] = await Promise.all([
+        const [lighting, rgb, macros, sleep, capabilities] = await Promise.all([
           call<LightingState>("read_lighting"),
           call<HsColor[]>("read_rgb", { record: 0 }),
           call<MacroView>("read_macros"),
           call<number>("read_sleep"),
+          call<DeviceCapabilities | null>("device_capabilities"),
         ]);
-        set({ lighting, rgb, macros, sleep });
+        set({ lighting, rgb, macros, sleep, capabilities });
       } catch (error) {
         failure(error);
       }
@@ -399,6 +407,25 @@ export const useApp = create<AppStore>((set, get) => {
         notify("success", "灯效已写入并读回");
       } catch (error) {
         failure(error);
+      }
+    },
+
+    /**
+     * 方向键装饰灯：给固件发一次 D2 脉冲。
+     *
+     * 不走确认框：它不写 EEPROM、不改灯效模式，等价于用户按一下 `Fn+[` /
+     * `Fn+]`。成功只代表脉冲发出去了——外部灯控芯片没有读回通道，档位未知。
+     */
+    pulseArrowLight: async (action) => {
+      try {
+        await guard(set, action === "mode" ? "正在切换装饰灯预设…" : "正在调高装饰灯亮度…", () =>
+          call<null>("pulse_arrow_light", { action }),
+        );
+        notify("success", action === "mode" ? "已切到下一档预设" : "装饰灯亮度 +1");
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
       }
     },
 

@@ -20,7 +20,7 @@ use nut108_core::keycode_table::{BASIC_KEYCODES, EXTENDED_KEYCODES};
 use nut108_core::keymap::KeyDiff;
 use nut108_core::layout::KeyLayout;
 use nut108_core::macros::{MacroAction, MacroSet};
-use nut108_core::types::{HsColor, Keymap, LightingState};
+use nut108_core::types::{ArrowLightAction, DeviceCapabilities, HsColor, Keymap, LightingState};
 use nut108_runtime::Snapshot;
 use nut108_runtime::actor::RuntimeClient;
 use nut108_runtime::apply::{
@@ -368,6 +368,31 @@ pub async fn apply_lighting(
     .await?;
     let _ = app.emit("lighting-updated", &readback);
     Ok(readback)
+}
+
+/// 发一次方向键装饰灯脉冲（`0x2C`，固件 69.0.3 起）。
+///
+/// 不弹确认框、不进写事务：它不写 EEPROM，也不改灯效模式，只是让固件给外部
+/// 灯控芯片发一个 50/100 ms 的 D2 脉冲（等价于用户按 `Fn+[` / `Fn+]`）。
+/// 固件在脉冲结束后才回响应，所以这条命令本身要几十到一百毫秒。
+#[tauri::command]
+pub async fn pulse_arrow_light(
+    state: State<'_, AppState>,
+    action: ArrowLightAction,
+) -> ApiResult<()> {
+    let app_state = state.inner().clone();
+    run_blocking(move || with_client(&app_state, |client| client.pulse_arrow_light(action))).await
+}
+
+/// 当前设备能力集合；未连接时为 `null`。
+///
+/// 不重新握手，直接读 actor 里握手时缓存的那份 —— UI 的开关按它渲染，不靠猜。
+#[tauri::command]
+pub async fn device_capabilities(
+    state: State<'_, AppState>,
+) -> ApiResult<Option<DeviceCapabilities>> {
+    let app_state = state.inner().clone();
+    run_blocking(move || with_client(&app_state, RuntimeClient::capabilities)).await
 }
 
 #[tauri::command]

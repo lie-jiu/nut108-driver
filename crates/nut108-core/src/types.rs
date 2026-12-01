@@ -141,6 +141,40 @@ pub struct LightingState {
     pub color: HsColor,
 }
 
+/// 方向键装饰灯的动作。
+///
+/// 那两组灯（「⊐」形导光条 + 右上角方灯）挂在一颗外部灯控芯片上，固件只有
+/// 一根 D2，靠脉冲宽度区分命令：50 ms 切下一档、100 ms 加亮度。芯片没有读回
+/// 通道，所以这里只有「下一档」，没有「选第 N 档」，也没有「亮度 −」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArrowLightAction {
+    /// 切下一档预设（50 ms 脉冲）。
+    Mode,
+    /// 亮度 +1（100 ms 脉冲）。
+    Brightness,
+}
+
+impl ArrowLightAction {
+    /// 固件 `0x2C` 的 action 字节。
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Mode => 0,
+            Self::Brightness => 1,
+        }
+    }
+
+    /// 给 UI/CLI 的中文名。
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Mode => "切下一档预设",
+            Self::Brightness => "亮度 +",
+        }
+    }
+}
+
 /// 固件分支。`0x21` 的语义取决于它。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -219,6 +253,8 @@ pub struct DeviceCapabilities {
     pub supports_frame_commit: bool,
     /// 是否支持 `0x2B` 21 段电平（69.0.2 起）。
     pub supports_levels: bool,
+    /// 是否支持 `0x2C` 方向键装饰灯脉冲（69.0.3 起）。
+    pub supports_arrow_light: bool,
 }
 
 impl DeviceCapabilities {
@@ -237,18 +273,21 @@ impl DeviceCapabilities {
             supports_compact: false,
             supports_frame_commit: false,
             supports_levels: false,
+            supports_arrow_light: false,
         }
     }
 
     /// 按 SignalRGB 固件版本更新流式能力。
     ///
     /// 判定口径与固件 `docs/protocol.md` 一致：`0x29` 是否存在只能实际试，
-    /// 这里只按版本给出 `0x2A`（69.0.1）与 `0x2B`（69.0.2）的确定结论。
+    /// 这里只按版本给出 `0x2A`（69.0.1）、`0x2B`（69.0.2）与 `0x2C`（69.0.3）
+    /// 的确定结论。
     pub fn apply_signalrgb_version(&mut self, version: FirmwareVersion) {
         self.firmware_version = Some(version);
         self.supports_compact = self.firmware_kind == FirmwareKind::SignalRgb && version.0 >= 69;
         self.supports_frame_commit = version >= FirmwareVersion(69, 0, 1);
         self.supports_levels = version >= FirmwareVersion(69, 0, 2);
+        self.supports_arrow_light = version >= FirmwareVersion(69, 0, 3);
     }
 
     /// 通道是否可写。
@@ -323,6 +362,30 @@ mod tests {
         assert!(!caps.can_write_channel(255));
         assert_eq!(caps.rgb_channels_read, 4);
         assert!(!caps.vendor_0x21);
+    }
+
+    #[test]
+    fn arrow_light_action_codes() {
+        assert_eq!(ArrowLightAction::Mode.code(), 0);
+        assert_eq!(ArrowLightAction::Brightness.code(), 1);
+        assert_eq!(ArrowLightAction::Mode.label(), "切下一档预设");
+        // serde 用 kebab-case，前端直接发字符串
+        assert_eq!(
+            serde_json::to_string(&ArrowLightAction::Brightness).unwrap(),
+            "\"brightness\""
+        );
+    }
+
+    #[test]
+    fn arrow_light_requires_firmware_69_0_3() {
+        let mut caps = DeviceCapabilities::v0_1(FirmwareKind::SignalRgb, 12, 5);
+        assert!(!caps.supports_arrow_light);
+        caps.apply_signalrgb_version(FirmwareVersion(69, 0, 2));
+        assert!(!caps.supports_arrow_light, "69.0.2 没有 0x2C");
+        caps.apply_signalrgb_version(FirmwareVersion(69, 0, 3));
+        assert!(caps.supports_arrow_light);
+        caps.apply_signalrgb_version(FirmwareVersion(69, 1, 0));
+        assert!(caps.supports_arrow_light);
     }
 
     #[test]
