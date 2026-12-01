@@ -38,6 +38,10 @@ pub enum Error {
     /// 文件系统错误（租约文件、配置落盘）。
     #[error("文件错误: {0}")]
     Io(String),
+
+    /// 音频采集/分析错误。
+    #[error("音频错误: {0}")]
+    Audio(String),
 }
 
 /// 便捷别名。
@@ -63,6 +67,7 @@ impl Error {
             Self::Profile(_) => "profile",
             Self::Serde(_) => "serde",
             Self::Io(_) => "io",
+            Self::Audio(_) => "audio",
         }
     }
 }

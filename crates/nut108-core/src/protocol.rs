@@ -143,6 +143,10 @@ pub enum SrgbCommand {
     GetFirmwareType = 0x28,
     /// 精简推流开关，本项目扩展。
     SetCompact = 0x29,
+    /// 整帧提交：compact 下 shadow → active（69.0.1 起，无成功响应）。
+    FrameCommit = 0x2A,
+    /// 21 段电平：键区从下往上亮的高度（69.0.2 起，无成功响应）。
+    SetLevels = 0x2B,
 }
 
 impl SrgbCommand {
@@ -165,6 +169,8 @@ impl SrgbCommand {
             0x27 => Self::GetTotalLeds,
             0x28 => Self::GetFirmwareType,
             0x29 => Self::SetCompact,
+            0x2A => Self::FrameCommit,
+            0x2B => Self::SetLevels,
             _ => return None,
         })
     }
@@ -231,6 +237,39 @@ pub fn validate_response(cmd: u8, response: &[u8]) -> Result<()> {
     }
 }
 
+/// 编码一个 `0x24` 推流包：`[0x24, start, count, r0,g0,b0, ...]`。
+///
+/// 固件单包上限 9 颗灯；颜色数必须与 `count` 一致。
+pub fn encode_stream_packet(start: u16, colors: &[[u8; 3]]) -> Result<Vec<u8>> {
+    let count =
+        u16::try_from(colors.len()).map_err(|_| Error::Protocol("推流颜色数超出 u16".into()))?;
+    validate_stream_packet(start, count, LOGICAL_LED_COUNT)?;
+    if colors.is_empty() {
+        return Err(Error::Protocol("推流包不能为空".into()));
+    }
+    let mut payload = Vec::with_capacity(3 + colors.len() * 3);
+    payload.extend_from_slice(&[SrgbCommand::StreamRgbData.code(), start as u8, count as u8]);
+    for color in colors {
+        payload.extend_from_slice(color);
+    }
+    Ok(payload)
+}
+
+/// 编码 `0x2B` 的 21 段电平。
+#[must_use]
+pub fn encode_levels(levels: &[u8; ANCHOR_COUNT as usize]) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(1 + levels.len());
+    payload.push(SrgbCommand::SetLevels.code());
+    payload.extend_from_slice(levels);
+    payload
+}
+
+/// 编码 `0x2A` 整帧提交。
+#[must_use]
+pub fn encode_frame_commit() -> [u8; 1] {
+    [SrgbCommand::FrameCommit.code()]
+}
+
 /// 推流包的最小校验：`led_count ≤ 9`，且不越界。
 pub fn validate_stream_packet(start: u16, count: u16, limit: u16) -> Result<()> {
     if count as usize > MAX_LEDS_PER_PACKET {
@@ -279,7 +318,7 @@ mod tests {
 
     #[test]
     fn srgb_command_round_trips() {
-        for code in 0x21u8..=0x29 {
+        for code in 0x21u8..=0x2B {
             let cmd = SrgbCommand::from_code(code).expect("已知命令");
             assert_eq!(cmd.code(), code);
         }
@@ -329,6 +368,23 @@ mod tests {
         assert!(validate_stream_packet(122, 9, LOGICAL_LED_COUNT).is_err());
         assert!(validate_stream_packet(0, 9, ANCHOR_COUNT).is_ok());
         assert!(validate_stream_packet(13, 9, ANCHOR_COUNT).is_err());
+    }
+
+    #[test]
+    fn stream_frame_encoders_match_wire_format() {
+        let colors = [[1, 2, 3], [4, 5, 6]];
+        assert_eq!(
+            encode_stream_packet(7, &colors).unwrap(),
+            vec![0x24, 7, 2, 1, 2, 3, 4, 5, 6]
+        );
+        assert!(encode_stream_packet(129, &colors).is_err());
+        assert!(encode_stream_packet(0, &[[0; 3]; 10]).is_err());
+
+        let levels = [7u8; ANCHOR_COUNT as usize];
+        let encoded = encode_levels(&levels);
+        assert_eq!(encoded.len(), 22);
+        assert_eq!((encoded[0], encoded[21]), (0x2B, 7));
+        assert_eq!(encode_frame_commit(), [0x2A]);
     }
 
     #[test]

@@ -13,7 +13,8 @@ pub use state::AppState;
 
 /// 桌面应用入口：单实例 → 托盘 → 命令注册 → 事件循环。
 ///
-/// 关闭主窗口即退出（D15：默认不常驻、不自启）；托盘只提供「显示 / 退出」。
+/// 关闭主窗口默认隐藏到托盘并保持设备/律动；托盘提供「显示 / 退出」。
+/// 只有托盘「退出」才结束进程，并先停律动、发 `0x26` 交还灯效。
 #[cfg(feature = "tauri")]
 pub fn run() {
     use tauri::Manager;
@@ -47,6 +48,9 @@ pub fn run() {
             commands::write_macros,
             commands::read_sleep,
             commands::write_sleep,
+            commands::start_rhythm,
+            commands::stop_rhythm,
+            commands::rhythm_status,
             commands::profile_list,
             commands::profile_show,
             commands::profile_save,
@@ -65,20 +69,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
-                // 默认不常驻：关闭窗口就退出，避免残留进程占着 HID 租约。
-                // 正常路径由事件循环清理后退出；但 actor 可能阻塞在 HID 读写
-                // （典型是写入中拔线），清理走不完，先前的 `exit(0)` 会一直挂着。
-                // 这里配一个看门狗兜底：超时仍未退出就直接结束进程。
-                spawn_exit_watchdog();
-                window.app_handle().exit(0);
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // 关闭窗口默认留存到托盘：律动与设备会话继续跑，不在后台偷偷退出。
+                // 真正结束进程只走托盘「退出」（会先停律动、发 0x26）。
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .run(tauri::generate_context!())
         .expect("Tauri 启动失败");
 }
 
-/// 关窗退出的兜底看门狗。
+/// 托盘退出时的兜底看门狗。
 ///
 /// `app.exit(0)` 只是给事件循环投一条退出请求：一旦主线程或 actor 线程卡在
 /// 阻塞式 HID 调用上（写入中拔线实测会出现），请求可能永远处理不到，
@@ -116,6 +118,9 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 }
             }
             "quit" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.stop_rhythm();
+                }
                 spawn_exit_watchdog();
                 app.exit(0);
             }

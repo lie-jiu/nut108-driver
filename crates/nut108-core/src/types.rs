@@ -153,6 +153,26 @@ pub enum FirmwareKind {
     Unknown,
 }
 
+/// 固件自有版本（`0x21` 返回的三个字节）。
+///
+/// SignalRGB 生态版本（`0x22`）与它是两套编号，不能混用。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct FirmwareVersion(pub u8, pub u8, pub u8);
+
+impl FirmwareVersion {
+    /// 从 `0x21` 响应字节构造。
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 3]) -> Self {
+        Self(bytes[0], bytes[1], bytes[2])
+    }
+}
+
+impl std::fmt::Display for FirmwareVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
 /// 设备信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceInfo {
@@ -191,6 +211,14 @@ pub struct DeviceCapabilities {
     pub rgb_channels_write: u8,
     /// 厂商 `0x21` 是否可用；未确认语义时必须为 `false`。
     pub vendor_0x21: bool,
+    /// SignalRGB 固件自有版本；原厂固件为 `None`。
+    pub firmware_version: Option<FirmwareVersion>,
+    /// 是否支持 `0x29` 精简推流（需在推流开始时实际握手确认）。
+    pub supports_compact: bool,
+    /// 是否支持 `0x2A` 整帧提交（69.0.1 起）。
+    pub supports_frame_commit: bool,
+    /// 是否支持 `0x2B` 21 段电平（69.0.2 起）。
+    pub supports_levels: bool,
 }
 
 impl DeviceCapabilities {
@@ -205,7 +233,22 @@ impl DeviceCapabilities {
             rgb_channels_read: 4,
             rgb_channels_write: 1,
             vendor_0x21: false,
+            firmware_version: None,
+            supports_compact: false,
+            supports_frame_commit: false,
+            supports_levels: false,
         }
+    }
+
+    /// 按 SignalRGB 固件版本更新流式能力。
+    ///
+    /// 判定口径与固件 `docs/protocol.md` 一致：`0x29` 是否存在只能实际试，
+    /// 这里只按版本给出 `0x2A`（69.0.1）与 `0x2B`（69.0.2）的确定结论。
+    pub fn apply_signalrgb_version(&mut self, version: FirmwareVersion) {
+        self.firmware_version = Some(version);
+        self.supports_compact = self.firmware_kind == FirmwareKind::SignalRgb && version.0 >= 69;
+        self.supports_frame_commit = version >= FirmwareVersion(69, 0, 1);
+        self.supports_levels = version >= FirmwareVersion(69, 0, 2);
     }
 
     /// 通道是否可写。

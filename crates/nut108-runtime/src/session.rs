@@ -8,12 +8,14 @@ use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
-    DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, SrgbCommand, ViaCommand, encode_write, validate_response,
+    ANCHOR_COUNT, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET, REPORT_SIZE,
+    SrgbCommand, ViaCommand, encode_frame_commit, encode_levels, encode_stream_packet,
+    encode_write, validate_response,
 };
 use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
 use nut108_core::types::{
-    DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
+    DeviceCapabilities, DeviceInfo, FirmwareKind, FirmwareVersion, HsColor, Keymap, LightingState,
 };
 
 /// 握手结果。
@@ -123,6 +125,15 @@ impl<T: HidTransport> Session<T> {
             DeviceCapabilities::v0_1(self.firmware_kind, self.via_protocol, layers);
         capabilities.macro_capacity = macro_capacity;
 
+        let firmware_version = if self.firmware_kind == FirmwareKind::SignalRgb {
+            self.read_firmware_version()?
+        } else {
+            None
+        };
+        if let Some(version) = firmware_version {
+            capabilities.apply_signalrgb_version(version);
+        }
+
         Ok(Handshake {
             info: DeviceInfo {
                 path: transport.path,
@@ -131,12 +142,28 @@ impl<T: HidTransport> Session<T> {
                 product_id: transport.product_id,
                 serial: transport.serial,
                 via_protocol: self.via_protocol,
-                firmware_version: None,
+                firmware_version: firmware_version.map(|version| version.to_string()),
                 firmware_kind: self.firmware_kind,
             },
             capabilities,
             macro_count,
         })
+    }
+
+    /// 读 SignalRGB 固件自有版本（`0x21`）。
+    ///
+    /// 只有 `0x28` 已确认 SignalRGB 分支时才调用：`0x21` 在原厂固件里是
+    /// 语义未确认的厂商命令。超时/协议错误返回 `None`，传输错误仍然上报。
+    fn read_firmware_version(&mut self) -> Result<Option<FirmwareVersion>> {
+        match self.transact(&[SrgbCommand::GetQmkVersion.code()], DEFAULT_TIMEOUT_MS) {
+            Ok(response) => Ok(Some(FirmwareVersion::from_bytes([
+                response[1],
+                response[2],
+                response[3],
+            ]))),
+            Err(Error::Timeout(_) | Error::Protocol(_)) => Ok(None),
+            Err(other) => Err(other),
+        }
     }
 
     /// 识别固件分支。
@@ -315,6 +342,107 @@ impl<T: HidTransport> Session<T> {
             )?;
         }
         Ok(())
+    }
+
+    /// 接管灯效（`0x25`）。
+    pub fn enable_stream(&mut self) -> Result<()> {
+        self.transact(&[SrgbCommand::SetModeEnable.code()], DEFAULT_TIMEOUT_MS)?;
+        Ok(())
+    }
+
+    /// 交还固件灯效（`0x26`）。
+    pub fn disable_stream(&mut self) -> Result<()> {
+        self.transact(&[SrgbCommand::SetModeDisable.code()], DEFAULT_TIMEOUT_MS)?;
+        Ok(())
+    }
+
+    /// 开关 compact；返回固件是否确认。
+    pub fn set_compact(&mut self, on: bool) -> Result<bool> {
+        let response = self.transact(
+            &[SrgbCommand::SetCompact.code(), u8::from(on)],
+            DEFAULT_TIMEOUT_MS,
+        )?;
+        Ok(response[0] == SrgbCommand::SetCompact.code())
+    }
+
+    /// 写一整帧：`0x24`×N →（可选）`0x2B` →（可选）`0x2A`。
+    ///
+    /// 三个命令都没有成功响应，错误帧异步返回 `[0x24, code, ...]`。写完立刻
+    /// 非阻塞排空一次，把本帧的错误尽早暴露给调用方；actor 串行持有传输，
+    /// 不会和普通查询的响应混淆。
+    pub fn write_stream_frame(
+        &mut self,
+        colors: &[[u8; 3]],
+        levels: Option<&[u8; ANCHOR_COUNT as usize]>,
+        commit: bool,
+    ) -> Result<usize> {
+        if colors.is_empty() || colors.len() > LOGICAL_LED_COUNT as usize {
+            return Err(Error::Protocol(format!(
+                "推流颜色数 {} 不在 1..={LOGICAL_LED_COUNT}",
+                colors.len()
+            )));
+        }
+        let mut writes = 0;
+        for (index, chunk) in colors.chunks(MAX_LEDS_PER_PACKET).enumerate() {
+            let start = index * MAX_LEDS_PER_PACKET;
+            let payload = encode_stream_packet(start as u16, chunk)?;
+            self.write_no_response(&payload)?;
+            writes += 1;
+        }
+        if let Some(levels) = levels {
+            self.write_no_response(&encode_levels(levels))?;
+            writes += 1;
+        }
+        if commit {
+            self.write_no_response(&encode_frame_commit())?;
+            writes += 1;
+        }
+        self.drain_stream_errors()?;
+        Ok(writes)
+    }
+
+    fn write_no_response(&mut self, payload: &[u8]) -> Result<()> {
+        let frame = encode_write(payload)?;
+        if let Err(error) = self.transport.write(&frame) {
+            self.alive = false;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// 非阻塞读取流式错误帧。任何非超时结果都必须被解释，不能静默丢弃。
+    ///
+    /// 每帧最多解析一包：错误帧没有序号，多读只会把下一帧的响应提前消费；
+    /// 残留错误留给下一帧的这次检查。
+    fn drain_stream_errors(&mut self) -> Result<()> {
+        match self.transport.read(0) {
+            Ok(response) => {
+                if response.len() != REPORT_SIZE {
+                    return Err(Error::Protocol(format!(
+                        "流式响应 {} 字节，期望 {REPORT_SIZE}",
+                        response.len()
+                    )));
+                }
+                match response[0] {
+                    0x24 => {
+                        let code = response[1];
+                        Err(Error::Protocol(format!("固件拒绝推流包：错误码 {code}")))
+                    }
+                    0xFE => Err(Error::Protocol("固件返回 0xFE（error）".into())),
+                    0xFF => Err(Error::Protocol("固件返回 0xFF（unhandled）".into())),
+                    other => Err(Error::Protocol(format!(
+                        "推流期间出现非预期响应 {other:#04x}"
+                    ))),
+                }
+            }
+            Err(Error::Timeout(_)) => Ok(()),
+            Err(error) => {
+                if matches!(error, Error::Transport(_)) {
+                    self.alive = false;
+                }
+                Err(error)
+            }
+        }
     }
 
     /// 灯数上限：SignalRGB + compact 时应为 21，其余 130。
@@ -552,6 +680,7 @@ mod tests {
             Step::response(0x0C, &[(1, 16)]),
             Step::response(0x0D, &[(1, 1), (2, 0xFE)]),
             Step::response(0x28, &[(1, 2)]),
+            Step::response(0x21, &[(1, 69), (2, 0), (3, 2)]),
         ]
     }
 
@@ -564,6 +693,14 @@ mod tests {
         assert_eq!(handshake.capabilities.layers, 5);
         assert_eq!(handshake.capabilities.macro_capacity, 510);
         assert_eq!(handshake.macro_count, 16);
+        assert_eq!(handshake.info.firmware_version.as_deref(), Some("69.0.2"));
+        assert_eq!(
+            handshake.capabilities.firmware_version,
+            Some(FirmwareVersion(69, 0, 2))
+        );
+        assert!(handshake.capabilities.supports_compact);
+        assert!(handshake.capabilities.supports_frame_commit);
+        assert!(handshake.capabilities.supports_levels);
         assert!(session.is_alive());
     }
 
@@ -649,6 +786,80 @@ mod tests {
         let mut session = Session::new(ScriptedTransport::new([Step::Timeout]));
         assert!(session.transact(&[0x01], 5).is_err());
         assert!(session.is_alive());
+    }
+
+    #[derive(Debug)]
+    struct StreamingTransport {
+        info: TransportInfo,
+        reads: std::collections::VecDeque<Option<Vec<u8>>>,
+        written: Vec<[u8; nut108_core::protocol::WRITE_SIZE]>,
+    }
+
+    impl StreamingTransport {
+        fn new(reads: impl IntoIterator<Item = Option<Vec<u8>>>) -> Self {
+            Self {
+                info: TransportInfo::new("fake://stream", "NUT108 (fake)", 0x342D, 0xE554, 1),
+                reads: reads.into_iter().collect(),
+                written: Vec::new(),
+            }
+        }
+    }
+
+    impl HidTransport for StreamingTransport {
+        fn info(&self) -> &TransportInfo {
+            &self.info
+        }
+
+        fn write(&mut self, frame: &[u8; nut108_core::protocol::WRITE_SIZE]) -> Result<()> {
+            self.written.push(*frame);
+            Ok(())
+        }
+
+        fn read(&mut self, timeout_ms: u64) -> Result<Vec<u8>> {
+            match self.reads.pop_front().flatten() {
+                Some(bytes) => Ok(bytes),
+                None => Err(Error::Timeout(timeout_ms)),
+            }
+        }
+    }
+
+    #[test]
+    fn compact_stream_frame_is_stream_levels_commit_in_order() {
+        let mut session = Session::new(StreamingTransport::new([]));
+        // 先构造，再取回传输检查字节
+        let colors = [[1u8, 2, 3]; ANCHOR_COUNT as usize];
+        let levels = [9u8; ANCHOR_COUNT as usize];
+        let writes = session
+            .write_stream_frame(&colors, Some(&levels), true)
+            .expect("帧写入成功");
+        assert_eq!(writes, 5);
+        let transport = session.transport;
+        let cmds: Vec<u8> = transport.written.iter().map(|frame| frame[1]).collect();
+        assert_eq!(cmds, [0x24, 0x24, 0x24, 0x2B, 0x2A]);
+        assert_eq!((transport.written[0][2], transport.written[0][3]), (0, 9));
+        assert_eq!((transport.written[1][2], transport.written[1][3]), (9, 9));
+        assert_eq!((transport.written[2][2], transport.written[2][3]), (18, 3));
+        assert_eq!(transport.written[3][1 + 21], 9);
+    }
+
+    #[test]
+    fn full_stream_frame_uses_fifteen_packets() {
+        let mut session = Session::new(StreamingTransport::new([]));
+        let colors = [[7u8, 8, 9]; LOGICAL_LED_COUNT as usize];
+        let writes = session.write_stream_frame(&colors, None, true).unwrap();
+        assert_eq!(writes, 16, "15 个颜色包 + 1 个提交");
+    }
+
+    #[test]
+    fn asynchronous_stream_error_is_reported() {
+        let mut error = vec![0u8; REPORT_SIZE];
+        error[..2].copy_from_slice(&[0x24, 253]);
+        let mut session = Session::new(StreamingTransport::new([Some(error)]));
+        let error = session
+            .write_stream_frame(&[[1, 2, 3]], None, false)
+            .unwrap_err();
+        assert_eq!(error.code(), "protocol");
+        assert!(error.to_string().contains("253"));
     }
 
     #[test]

@@ -10,6 +10,7 @@
 | `macros/` | `sample-2-macros.json`：两条宏的备份样本（用于写入回归） | 手工构造 / 实机验证 |
 | `rgb/` | `record0-live.json`：真机记录 0 的 147 格 HS 样本 | `nut108 rgb dump --record 0` |
 | `profiles/` | `official-keycode-profile.sample.json`：官方 `keycode-profile.json` 的**结构样例**——147 项扁平 `{key}` 数组（单层），内容是合成的（主键区前 10 个为 A–J，其余 `KC_NO`），不是任何设备的真实导出；格式依据 `docs/baseline/official-web-driver.md` §4 | 手工构造 |
+| `audio/` | `engine-vectors.json` + `engine-vectors.f32le`：5600 帧 48 kHz 双声道固定 PCM，3 帧 21 段 `bands/levels/colors` 期望值 | `scripts/gen_audio_fixture.py`（numpy 独立实现固件第六版） |
 
 约定：
 

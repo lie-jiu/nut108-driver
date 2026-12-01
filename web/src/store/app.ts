@@ -15,6 +15,7 @@ import type {
   MacroAction,
   MacroView,
   ProfileSummary,
+  RhythmStatus,
   Snapshot,
   WriteFailed,
 } from "../api/types";
@@ -112,6 +113,7 @@ interface AppStore {
   rgbReadOnly: HsColor[] | null;
   macros: MacroView | null;
   sleep: number | null;
+  rhythm: RhythmStatus;
   profiles: ProfileSummary[];
   brokenProfiles: string[];
   version: string;
@@ -134,6 +136,7 @@ interface AppStore {
   readMacros: () => Promise<void>;
   writeMacros: (macros: MacroAction[][]) => Promise<void>;
   writeSleep: (minutes: number) => Promise<void>;
+  setRhythm: (running: boolean) => Promise<void>;
   saveProfile: (name: string) => Promise<string | null>;
   renameProfile: (id: string, name: string) => Promise<void>;
   duplicateProfile: (id: string, name: string) => Promise<void>;
@@ -192,6 +195,14 @@ export const useApp = create<AppStore>((set, get) => {
     rgbReadOnly: null,
     macros: null,
     sleep: null,
+    rhythm: {
+      running: false,
+      mode: "compact",
+      fps: 0,
+      packets_per_second: 0,
+      device: null,
+      error: null,
+    },
     profiles: [],
     brokenProfiles: [],
     version: "",
@@ -225,6 +236,12 @@ export const useApp = create<AppStore>((set, get) => {
           portable: payload.portable,
           lastError: payload.last_error,
         });
+        try {
+          const rhythm = await call<RhythmStatus>("rhythm_status");
+          set({ rhythm });
+        } catch {
+          // 旧版本或 mock 没有该命令时保持默认关闭
+        }
         if (!subscribed && !subscribing) {
           subscribing = true;
           const unsubs: Array<() => void> = [];
@@ -254,6 +271,11 @@ export const useApp = create<AppStore>((set, get) => {
             unsubs.push(
               await subscribe<unknown>("keymap-updated", () => {
                 void get().readKeymap();
+              }),
+            );
+            unsubs.push(
+              await subscribe<RhythmStatus>("rhythm-status-changed", (rhythm) => {
+                set({ rhythm });
               }),
             );
             // 全部监听成功后才置位：任一失败都保留 subscribed=false 供下次重试
@@ -310,6 +332,14 @@ export const useApp = create<AppStore>((set, get) => {
           rgbReadOnly: null,
           macros: null,
           sleep: null,
+          rhythm: {
+            running: false,
+            mode: "compact",
+            fps: 0,
+            packets_per_second: 0,
+            device: null,
+            error: null,
+          },
         });
       } catch (error) {
         failure(error);
@@ -435,6 +465,24 @@ export const useApp = create<AppStore>((set, get) => {
         );
         set({ sleep: readback });
         notify("success", `休眠时间已设为 ${readback} 分钟`);
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    setRhythm: async (running) => {
+      try {
+        const status = await guard(
+          set,
+          running ? "正在启动音乐律动…" : "正在停止音乐律动…",
+          () => call<RhythmStatus>(running ? "start_rhythm" : "stop_rhythm"),
+        );
+        set({ rhythm: status });
+        if (status.error) {
+          notify("error", status.error);
+        } else {
+          notify("success", running ? "音乐律动已启动" : "已停止，灯效交还固件");
+        }
       } catch (error) {
         failure(error);
       }

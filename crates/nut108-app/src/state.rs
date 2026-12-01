@@ -4,6 +4,7 @@
 //! 命令层不直接碰 HID。
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -45,6 +46,57 @@ impl DeviceSession {
     }
 }
 
+/// 律动运行状态（前端开关与状态条共用）。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RhythmStatus {
+    /// 是否正在推流。
+    pub running: bool,
+    /// `compact` / `full`。
+    pub mode: String,
+    /// 最近一秒实际发送帧率。
+    pub fps: f32,
+    /// 最近一秒 HID 包率。
+    pub packets_per_second: f32,
+    /// 当前采集的输出设备描述。
+    pub device: Option<String>,
+    /// 停止原因；正常停止为 `None`。
+    pub error: Option<String>,
+}
+
+impl Default for RhythmStatus {
+    fn default() -> Self {
+        Self {
+            running: false,
+            mode: "compact".into(),
+            fps: 0.0,
+            packets_per_second: 0.0,
+            device: None,
+            error: None,
+        }
+    }
+}
+
+/// 一个正在运行的律动线程。
+#[derive(Debug)]
+pub struct RhythmSession {
+    /// 停止标志。
+    pub stop: Arc<AtomicBool>,
+    /// 采集 + 推流线程。
+    pub thread: Option<JoinHandle<()>>,
+    /// 线程回写、命令读取的状态。
+    pub status: Arc<Mutex<RhythmStatus>>,
+}
+
+impl RhythmSession {
+    /// 通知线程停止并等待退出（不负责 `0x26`，由调用方在持有设备会话时发）。
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// 应用全局状态。字段用 `Arc` 包一层，方便 async 命令在 `await` 前 clone 出来。
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -58,6 +110,8 @@ pub struct AppState {
     pub portable: bool,
     /// 最近一次连接失败原因，UI 空状态展示用。
     pub last_error: Arc<Mutex<Option<String>>>,
+    /// 当前律动会话；`None` 表示未运行。
+    pub rhythm: Arc<Mutex<Option<RhythmSession>>>,
 }
 
 impl AppState {
@@ -81,7 +135,21 @@ impl AppState {
             layout: Arc::new(layout),
             portable,
             last_error: Arc::new(Mutex::new(None)),
+            rhythm: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// 停止律动（幂等）。可安全用于断开设备与关窗路径。
+    pub fn stop_rhythm(&self) {
+        let taken = self.rhythm.lock().ok().and_then(|mut guard| guard.take());
+        if let Some(mut rhythm) = taken {
+            rhythm.stop();
+        }
+        if let Ok(session) = self.session.lock()
+            && let Some(session) = session.as_ref()
+        {
+            let _ = session.client.stop_stream();
+        }
     }
 
     /// 备份目录：便携模式在程序目录，否则在数据目录。

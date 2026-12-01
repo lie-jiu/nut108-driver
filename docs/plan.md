@@ -1,8 +1,10 @@
 # 实施计划（Rust）
 
-> 更新：2026-11-29。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
+> 更新：2026-12-01。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用；宏页黑屏已修复并真机复测，见状态看板）；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
+>
+> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**，**M6 代码完成**（离线 fixture 与 release 60 s 实机通过，30 分钟门禁未验）（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用；宏页黑屏已修复并真机复测，见状态看板）；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -21,7 +23,8 @@
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、通道 3 整记录写回 0 差异、休眠读写；0/1/2 写入硬拒绝 |
 | M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**2026-11-30 修复轮**：检查报告 10 项问题已修复（键位索引错位 / 写入错误提示 / RGB 记录草稿隔离等），三项 P0 真机通过：键位错位复核关键边界键（73 ISO 变体剔除、74=Enter、phantom=109）、RGB 记录 1–3 不污染草稿、147 格写入中拔线立即错误提示且 `profile restore` 全阶段读回一致（keymap 5 层 + RGB 逐字节）。**新增限制**：写入中拔线后 WM_CLOSE 失效需强杀（actor 阻塞在 HID 读），列 M5 排查项。**仍未验**：取消弹窗真机零写帧、低性能自动降级、1080p+125% 真机上的人工焦点/aria 过审、109 键全量逐键对照（仅复核边界键）。**2026-11-30 收尾补强**：关窗加 3 秒退出看门狗（actor 阻塞在 HID 读也能退出）、监听 `webglcontextlost` 自动回退 2D、2D 视图套真机键帽配色、导入/导出/恢复接 `tauri-plugin-dialog` 原生对话框（浏览器预览回退填路径）、三种视口×五页零溢出采样。**打包修正**：release 一直没嵌前端（`tauri` 未开 `custom-protocol`，`is_dev()` 恒 true → 仍连 `localhost:1420`），已加同名 feature 并用 `--features tauri,custom-protocol` 构建，release 体积 13.5 MB（12.8 MiB）。证据：`baseline/m1b-results.md` §10–§12、`verification-runbook.md` |
 | M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.08 MiB）、便携 exe 12.83 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
-| M6–M8 | ☐ 未开始 | v0.2 / v0.3，v0.1 发布后再启动 |
+| M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；GUI 灯效页「音乐律动」开关（后台线程 + 1 s 状态事件，关窗/断开先停）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
+| M7–M8 | ☐ 未开始 | v0.2 律动页 / v0.3 DFU。固件侧 69.0.2 已就绪 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
@@ -60,7 +63,7 @@
 | 版本 | 内容 |
 |---|---|
 | **v0.1 基础驱动** | Windows 11 x64、USB 有线；连接与设备信息；5 层改键；宏编辑；灯效模式/亮度/速度/颜色；4 通道读取、通道 3 逐键静态上色；休眠；配置方案导入导出；VIA 风格 3D 键盘；托盘与单实例 |
-| **v0.2 音乐律动** | 系统输出回环、2048 点 FFT、21 段分析、compact 推流、律动页 |
+| **v0.2 音乐律动** | 系统输出回环、2048 点 FFT、21 段分析、compact 推流（`0x2A` 帧提交 + `0x2B` 电平、从下往上亮）、律动页 |
 | **v0.3 维护功能** | WB32 DFU 刷写/回滚（DFU 协议层用现成 `dfu-core` 0.11.1）、开机自启、固件读色/连接方式/电量扩展 |
 
 ## 2. 官方功能对标矩阵
@@ -101,12 +104,14 @@
 ### 3.2 固件与主机脚本
 
 - 固件仓库：`lie-jiu/nut108-signalrgb`
-- 基准 commit：`2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb`
-- 流式协议：[docs/protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/docs/protocol.md)
-- 律动参考：[tools/nut108_stream.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_stream.py)
-- 逐键上色：[tools/nut108_rgb.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_rgb.py)
-- 键位导出：[tools/nut108_via_dump.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_via_dump.py)
-- 刷机参考：[tools/nut108_flash.py](https://github.com/lie-jiu/nut108-signalrgb/blob/2d28bf83743bb3ecb5e7dadb08036d64ff59b6eb/tools/nut108_flash.py)
+- 基准 commit：`710da0d5efb251740d2389f0e546ade2d1a5be0d`（2026-12-01，固件 69.0.2-rc1；旧基线 `2d28bf8` 仅作追溯，见 `baseline/sources.md`）
+- 流式协议：[docs/protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/protocol.md) — 含新增 `0x2A` 帧提交、`0x2B` 频段电平
+- 律动算法与调参：[docs/audio.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/audio.md) — 第六版定案：平滑后桥接 + tilt shelf + 从下往上亮
+- 固件现场：[docs/handoff.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/handoff.md)
+- 律动参考：[tools/nut108_stream.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_stream.py)
+- 逐键上色：[tools/nut108_rgb.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_rgb.py)
+- 键位导出：[tools/nut108_via_dump.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_via_dump.py)
+- 刷机参考：[tools/nut108_flash.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_flash.py)
 
 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当前 `prototypes/python/` 只是历史骨架，不是完整协议真相来源。
 
@@ -121,7 +126,7 @@
 | D3 | 最低系统 | 工程默认：v0.1 Windows 11 x64；Windows 10 22H2 复测后再加入 |
 | D4 | 配置位置 | 工程默认：`%LOCALAPPDATA%\nut108`（与 `connect::data_dir()` 一致，设备租约也在此目录）；显式 `--portable` 时放程序目录 |
 | D5 | EEPROM 重置 | 工程默认：默认隐藏；进入前强制备份、输入确认、写后全量校验 |
-| D6 | 音频回退 | v0.2 再定：无 compact 时每次询问，非交互默认中止 |
+| D6 | 音频回退 | v0.2 再定：无 compact 时每次询问，非交互默认中止。新固件已证实全量 30 fps（450 包/s）不丢包，「带宽墙」是旧误判；仍以 compact 为默认以避开帧撕裂 |
 | D7 | DFU | v0.3 单独里程碑；**DFU 协议层复用现成 crate `dfu-core` 0.11.1，不自研协议栈**；WB32 入口/退出与固件包校验留在项目侧；官方 `wb32-dfu-updater_cli` 作为交叉验证与回退路径；不自动下载未知固件 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
@@ -130,7 +135,7 @@
 | D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID；官方 Web Driver 的 WebHID 句柄不受租约约束，GUI 写入前必须弹窗提示关闭官方页面 |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写固件渲染用的记录 0**（官方 `setKeyColor=07 00 03 00 ...`，2026-11-29 真机验证；旧决策「写通道 3」是误读子命令号，写 3 读 3 自洽但物理不亮）；1/2/3 仅只读备份与 fixture，不提供覆盖入口 |
 | D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
-| D15 | 后台占用 | **默认不常驻/不自启**，用户可通过 D16 显式开启。律动可在窗口最小化时继续，暂停/静音/断连即停采集与推流，停止/退出发 `0x26`；compact 30fps 为上限，禁止 full 30fps。托盘常驻若做须单列门禁与占用指标 |
+| D15 | 后台占用 | **关闭窗口默认隐藏到托盘并保持设备会话与律动**（2026-12-01 用户改口径），不自启除非 D16；只有托盘「退出」才结束进程。律动在窗口隐藏/最小化时继续，暂停/静音/断连即停采集与推流，停止/退出发 `0x26`；compact 30fps 为上限，禁止 full 30fps。托盘常驻的 CPU/内存与空闲包率须单列门禁 |
 | D16 | 开机自启与律动恢复 | **显式开关，默认关**：`state.json` 保存 `autostart` + `startup_mode`（`normal`/`rhythm`）。开启后随登录启动；`startup_mode=rhythm` 时手动启动与开机自启都直接进入律动。便携版写启动文件夹快捷方式、不写注册表，关闭开关即移除。回环设备未就绪/静音则停在暂停态（包/s 为 0），不空转、不弹窗轰炸 |
 
 ## 5. 架构与仓库结构
@@ -314,7 +319,14 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | `0x10` | macro reset | 宏写入前清空 |
 | `0x11` | layer count | 读取实际层数 |
 | `0x12` / `0x13` | keymap buffer 读写 | protocol ≥8 的快速整层读写 |
-| `0x21` | 命令号冲突：SignalRGB `GET_QMK_VERSION` / 官方厂商设置 | v0.1 只做只读识别；按 `firmware_kind` 分流，未知语义不进入 UI |
+| `0x21` | 命令号冲突：SignalRGB `GET_QMK_VERSION` / 官方厂商设置 | v0.1 只做只读识别；按 `firmware_kind` 分流，未知语义不进入 UI。新固件返回 `[0x21,69,0,2]`，用于判定 `0x2A`/`0x2B` 支持 |
+| `0x22` / `0x23` | SignalRGB 协议版本 / 唯一 ID | 只读识别；兼容性判定走 `0x22=1.0.6` |
+| `0x24` | SignalRGB 推流 | v0.2 使用；成功无响应，错误帧异步返回 |
+| `0x25` / `0x26` | 接管 / 交还灯效 | v0.2 启停；`0x26` 停止时归还固件 |
+| `0x27` / `0x28` | 可寻址灯数 / 固件类型 | 能力探测；`0x28` 回 `[2]` 判 SignalRGB |
+| `0x29` | SET_SIGNALRGB_COMPACT | v0.2 compact 开关，`[0x29,on]` |
+| `0x2A` | SIGNALRGB_FRAME_COMMIT（69.0.1 起） | v0.2 compact 一帧发完后提交，消除帧撕裂；无响应 |
+| `0x2B` | SET_SIGNALRGB_LEVELS（69.0.2 起） | v0.2 推 21 段电平 `[0x2B,lvl0..20]`，从下往上亮；无响应 |
 
 ### 6.3 改键
 
@@ -447,28 +459,40 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 8. v0.2 音频律动（后置）
 
-基础驱动稳定后再实施，不占用 v0.1 关键路径。
+基础驱动稳定后再实施，不占用 v0.1 关键路径。算法与协议以固件仓库 `710da0d5` 的
+`docs/audio.md`（第六版 + 从下往上亮）与 `docs/protocol.md` 为唯一基准；旧基线 `2d28bf8`
+的 §8.1 描述已被推翻，勿再照抄。
 
-### 8.1 固定算法
+### 8.1 固定算法（2026-12-01 按固件第六版修订）
 
-以固定 commit 的 `eff_audio()` 为唯一基准：
+以固定 commit 的 `tools/nut108_stream.py::eff_audio()` 为唯一基准：
 
-- 48kHz f32 双声道输出回环，混单声道取均值。
-- 块长 **2048**，对称 Hann 窗，幅度按窗 RMS 归一化。
-- 55Hz–16kHz 对数 21 段，段内频谱幅度 RMS。
-- `FLOOR_DB=-78`，85 分位参考电平，attack 0.42，fall 0.60dB/帧。
-- 三点平滑、凹陷填补、`max(v, prev*0.68)` 时间平滑。
-- 固定位置色相、`desat` 控制饱和度、静音阈值 0.005。
-- fixture 必须包含固定 PCM、21 段期望值和 RGB 期望值；数值容差 `0.01 + 2%`，RGB 每通道 ≤1。
+- 48 kHz f32 双声道输出回环，混单声道取均值；块长 **2048**（48 kHz 下 23.4 Hz 分辨率）。
+- 55 Hz–16 kHz 对数 21 段，段内频谱幅度 RMS。
+- 统一参考：85 分位（避开单段尖峰），**在 tilt 倾斜后的谱上取**；attack 0.42，fall 0.60 dB/帧。
+- `--tilt` 低频 shelf：默认 16 dB（实测 24 dB 定调待复测），段 0–6 满量、段 12 归零；修「左边光墙」——流行曲低频常年削顶。
+- `FLOOR_DB=-78` 绝对噪声门；`--floor` 默认 **0**（无能量=纯黑是产品语义，0.18 的霓虹底观感已弃用）。
+- 空间平滑 `0.25/0.5/0.25` → **时间平滑 `max(new, old*0.68)` → 平滑后再桥接一轮**（`min(邻位)×0.85`）。
+  桥接必须在平滑之后：旧版放在平滑之前，盖不住「衰减尾巴-真空-新峰」洞，实测 31/1406 帧断裂（段 12–17）。
+- 固定位置色相 `band_hue[k]`（主键区与侧灯条共用）；`--desat` 控饱和度；`--peak` 全局缩放发光亮度，**不决定柱子高度**。
+- **从下往上亮（69.0.2）**：`lit = round(smoothed[k] × 该列灯数)`，每列 4–6 颗不等，固件用
+  `signalrgb_anchor_key_count[21]` / `signalrgb_key_rank[109]` 两张预计算表铺开；侧灯条只有一排锚点，保持横向频谱柱。
+- fixture 必须包含固定 PCM、21 段期望值、RGB 期望值与 21 段电平；数值容差 `0.01 + 2%`，RGB 每通道 ≤1。
+- 电流声已定位为**灯珠电流的快速变化（节拍同步 di/dt 型）**：`--peak 0.03` 满载推流无声、静态全亮 30 s 无声。
+  主机侧避免改 `--peak` 以外的供电时序；固件「锚点错峰刷出」是下轮候选，不在 v0.2 主路径。
 
-### 8.2 推流
+### 8.2 推流（2026-12-01 按新协议修订）
 
-- compact：21 灯、3 包/帧，默认 30fps = 90 包/s。
-- full：130 灯、15 包/帧，安全上限 10fps = 150 包/s。
-- 工程预算 160 包/s；禁止 full 30fps。
-- `0x24` 无成功响应，错误帧异步返回，必须由 actor 统一读取。
-- 无 compact 时每次询问；非交互默认中止，只有显式参数允许 full 10fps。
-- 暂停保持最后一帧；停止/退出发送 `0x26` 交还固件。
+- 带宽结论已推翻（2026-11-30 实测）：旧「~200 包/s 墙、burst 丢 34%/66%」是肉眼数灯误判；
+  **1000 包/s burst 零丢包**，全量 30 fps（450 包/s）持续无超时。断灯真凶是**帧撕裂**（flush 16 ms
+  快照落在半成品帧缓冲）与平滑后的洞，**不是带宽**。工程仍默认 compact，compact 的价值是 3 包近似原子提交。
+- compact：21 灯、3 包/帧，默认 30 fps = 90 包/s；`0x24` 写锚点颜色 → `0x2B` 写 21 段电平 → `0x2A` 整帧提交（shadow→active）。
+- full：130 灯、15 包/帧；实测 450 包/s 可承受，但工程保守上限仍设为 10 fps（D15），禁止 full 30 fps 成为默认。
+- `0x24` / `0x2A` / `0x2B` 均无成功响应，错误帧异步返回 `[0x24,code,...]`，必须由 actor 统一读取。
+- 能力判定：`0x21` 返回 69.x.y 才发 `0x2A`/`0x2B`；老固件不认则回退逐包立即生效（颜色从最大通道反推电平，仍能看到从下往上亮）。
+  SignalRGB 生态兼容性判定走 `0x22=1.0.6`，与自有版本互不影响。
+- 无 compact 时每次询问；非交互默认中止，只有显式参数允许 full 10 fps。
+- 暂停保持最后一帧；停止/退出发送 `0x26` 交还固件。用户按灯效键 / 从 VIA 切走时固件 `signalrgb_sync_mode()` 自动让出。
 - **降低后台占用**：静音/暂停/断连时停 WASAPI 采集与推流定时器，推流包/s 归零，不空转 90 包/s；恢复播放由用户显式触发，不自动续播。
 - **启动恢复（D16）**：`startup_mode=rhythm` 时，无论手动启动还是开机自启，启动完成后直接进入律动；回环设备未就绪/静音则停在暂停态，不后台轮询设备，由用户恢复或显式重试。
 
@@ -513,7 +537,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | M3 | 通道 3 全 147 格读回一致 + 0/1/2 写入被硬拒绝 | 否（fixture） | 修分包，不进 M4 |
 | M4 | 官方四模块真机逐项通过 + M1b + 真机 M2/M3 核心回归 + 3D/2D 一致 | 是 | 不宣称完成；降级 2D 只解决渲染问题 |
 | M5 | 干净 Windows 11 双击可用 + 完整实机矩阵 + 许可/对应源码齐全 + 体积已记录 | 是 | 不发布 |
-| M6 / M7 | 音频 fixture 通过 + compact 30fps 连续 30 分钟稳定 | 是（音频设备） | 不进 v0.2 验收 |
+| M6 / M7 | 音频 fixture 通过 + compact 30fps 连续 30 分钟稳定；`0x2A`/`0x2B` 逐帧顺序 + 老固件回退 | 是（音频设备） | 不进 v0.2 验收 |
 | M8 | 备份→DFU→刷写→重枚举→恢复→diff 全通过 | 是 | 不进 v0.3 验收 |
 
 **实机解耦有边界**：M2/M3 可以先用 fixture 并行开发，不被 M1b 阻塞；但 M4 的“官方功能对标完成”必须有真机证据，不能拿假设备验收。这样既不浪费等待硬件的时间，也不会把协议误解拖到 M5 才发现。
@@ -629,7 +653,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 官方页面打开时，GUI 任一写动作都先弹窗且取消时零写帧；确认或关闭页面后写入读回一致。CLI 侧对应提示已覆盖所有写入路径（含 `raw`）。
 - 1080p 与 125% 缩放可用，键盘焦点、标签、reduced-motion 路径完整。
 - 记录 3D 首帧、交互 p95 帧率、整棵 WebView2 进程树内存与空闲 CPU；达到 7.7 口径或记录降级方案。
-- 空闲态（连接完成、无操作 5 分钟）不轮询设备，进程 CPU 回落到空闲基线；关闭窗口后无残留进程或 HID 句柄。
+- 空闲态（连接完成、无操作 5 分钟）不轮询设备，进程 CPU 回落到空闲基线；关闭窗口默认隐藏到托盘，托盘「退出」后才无残留进程或 HID 句柄。
 
 ### M5 · v0.1 打包发布
 
@@ -652,13 +676,14 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **交付**
 
-- capture trait、FFT、21 段算法、fixture。
-- compact/full 推流、带宽限制、错误帧处理。
+- capture trait、FFT、21 段算法、fixture（含第六版平滑后桥接 / tilt / 21 段电平期望值）。
+- compact/full 推流、`0x2A` 帧提交 + `0x2B` 电平、老固件回退、错误帧处理。
 
 **验收**
 
-- 音频 fixture 全部通过。
+- 音频 fixture 全部通过；第 12–17 段的「快退中间断」用真实录音离线回放验证归零。
 - compact 30fps 连续 30 分钟稳定；full 不超过 10fps。
+- 逐帧顺序断言：`0x24`×3 → `0x2B` → `0x2A`；老固件（无 69 前缀）不发后两帧。
 - 音频设备拔出/切换有明确错误，不卡 UI。
 - 静音/暂停/断连时推流包/s 归零、采集线程不空转；恢复后仍稳定在 30fps ± 抖动（compact）。
 
@@ -666,7 +691,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **交付**
 
-- 回环设备、gain/desat/fps、启停、21 段电平、包/s 统计。
+- 回环设备、gain/desat/tilt/peak/fps、启停、21 段电平、包/s 统计。
 - 暂停/停止/退出语义。
 - 开机自启开关、启动模式（普通/律动）设置与启动恢复；关闭开关时移除启动项。
 
@@ -674,7 +699,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 - 所有控件与 CLI 行为一致。
 - 暂停保持、停止恢复；断连不自动续播。
-- 记录最小化、暂停、停止、关闭窗口四种状态的进程 CPU、内存与包/s：空闲态包/s 为 0，内存不持续增长，关闭窗口后无残留进程/句柄。
+- 记录最小化、暂停、停止、关闭窗口（隐藏到托盘）、托盘退出五种状态的进程 CPU、内存与包/s：空闲态包/s 为 0，内存不持续增长，托盘退出后无残留进程/句柄。
 - 开启自启且 `startup_mode=rhythm` 时，登录/重启后自动进入律动；关闭开关后不再自启；设备未就绪时停在暂停态、不空转，错误只提示一次。
 
 ### M8 · v0.3 刷机与固件扩展
@@ -682,7 +707,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 **交付**
 
 - DFU 状态检测、固件哈希校验、备份/恢复、回滚；DFU 协议层复用现成 `dfu-core`（M8 引入，不自行实现协议栈）。
-- 可选 `0x2A` 读色、`0x2B` 连接方式、电量调研。
+- 可选固件扩展调研（读色 / 连接方式 / 电量）——**命令号须重新分配，不可复用 `0x2A`/`0x2B`**：这两个号已分别被 `SIGNALRGB_FRAME_COMMIT` 与 `SET_SIGNALRGB_LEVELS` 占用（69.0.1 / 69.0.2）。
 
 **验收**
 

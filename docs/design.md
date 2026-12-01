@@ -43,7 +43,7 @@
 | [pk-vishnu/lazersync](https://github.com/pk-vishnu/lazersync) | Python，5★，WIP | 思路相同但功能更浅：只发"每段亮几行"，无 GUI、无配色、无 delta | 验证了 Python + FFT + raw HID 这条路可行 |
 | [kolbenhans/audio-visualizer-gui](https://github.com/kolbenhans/audio-visualizer-gui) | Rust/egui | 不能：走 VIA/Vial 的 `key_colors` 模块，音频靠 Linux 的 `pactl/parec`，Windows 无采集 | 功能分组方式（音频 / 壁纸取色 / 屏幕取色） |
 | [lie-jiu/nut108-via](https://github.com/lie-jiu/nut108-via) | JSON | **直接用**：109 键的 `row,col` + `x/y/w/h` + 键码表 + 自定义键码，正是界面需要的键位数据 | 键位页的数据源，不用手画 |
-| SignalRGB + qmk2srgb | 商业软件 | 不能：全量 130 灯推流，30–60 fps 会撞 200 包/s 的带宽墙，且不认识我们的 `0x29` compact | — |
+| SignalRGB + qmk2srgb | 商业软件 | 不能：不认识我们的 `0x29` compact / `0x2A` 帧提交 / `0x2B` 电平扩展。旧「200 包/s 带宽墙」已由 2026-11-30 实测推翻（1000 包/s 零丢包），不作为拒绝理由 | — |
 
 一句话：**外壳可以照着 DMLit 做，协议层反而是我们自己最熟的部分。**
 
@@ -57,7 +57,7 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 | 灯效模式 / 亮度 / 速度 / 颜色 | VIA custom channel `0x07`，`channel = 3`（rgb_matrix），`value_id` 1/2/3/4 | 固件里现成（`quantum/via.c: via_qmk_rgb_matrix_command`） |
 | 逐键上色（持久） | 厂商 `rgb_record` 模块 + VIA custom channel（`id_rgbrec_channel / data / buffer`） | 固件里现成，`nut108_rgb.py` 已在用 |
 | 休眠时间 | VIA custom channel `id_sleep_timeout = 0x01` | 固件里现成 |
-| 音乐律动 / 任意逐灯动画 | 我们自己的 `0x21–0x29`（含 compact） | 已实现 |
+| 音乐律动 / 任意逐灯动画 | 我们自己的 `0x21–0x2B`（含 compact / 帧提交 / 频段电平） | 已实现（固件 69.0.2） |
 | 实时读色 / 电量 / 连接方式 | 无标准通道 | **需加固件命令**（见 §3） |
 
 ## 3. 能力矩阵（DMLit 功能 → NUT108 实现）
@@ -73,9 +73,9 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 | 单键改键 | VIA 0x04/0x05，整层写 | 否 |
 | 宏 | QMK `0x0C–0x0F`（macro count / buffer size / get / set） | 否，但需先确认 EEPROM 剩余空间 |
 | 休眠时间 | VIA custom channel `id_sleep_timeout` | 否 |
-| 实时读色（预览当前灯色） | QMK 没有读回命令 | 是：加 `0x2A GET_LED_RGB`（从 ws2812 缓冲读 130 颗） |
+| 实时读色（预览当前灯色） | QMK 没有读回命令 | 是：加命令（从 ws2812 缓冲读 130 颗），**命令号须重新分配**，不可再用 `0x2A` |
 | 电量 | wls 只有 `HS_BAT_CABLE_PIN`（线缆检测），电量在无线模块 `md_*` 里 | 待验证，可能做不了 |
-| 有线 / 2.4G 识别 | 固件有 `wireless_get_current_devs()` | 是：加 `0x2B GET_LINK_MODE` |
+| 有线 / 2.4G 识别 | 固件有 `wireless_get_current_devs()` | 是：加命令，**命令号须重新分配**，不可再用 `0x2B` |
 | 状态记忆 / 托盘 / 自启 | 纯主机侧 | 否 |
 | 固件升级 | WB32 DFU + WinUSB 驱动（`nut108_flash.py` 已跑通），DFU 协议层复用现成 `dfu-core` 0.11.1 | 否 |
 
@@ -104,7 +104,7 @@ prototypes/python/ 旧原型：历史骨架，不再发版
 - v0.1 四通道 RGB 只读，只有通道 3 可写；147 个矩阵槽位、130 颗逻辑灯、109 个键帽使用不同类型隔离。
 - GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约；未持有者返回 `DeviceBusy`，不允许并发收发 HID。
 - v0.2 律动运行时点"改键" → 先自动停律动，完成配置后再由用户恢复。
-- 降低后台占用（plan.md D15/D16）：默认不常驻；用户显式开启开机自启且 `startup_mode=rhythm` 时启动即律动；静音/暂停/断连即停 WASAPI 采集与推流，窗口最小化可继续，关闭窗口即退出并发 `0x26` 交还固件。
+- 降低后台占用（plan.md D15/D16）：关闭窗口默认隐藏到托盘，设备会话与律动继续；用户显式开启开机自启且 `startup_mode=rhythm` 时启动即律动；静音/暂停/断连即停 WASAPI 采集与推流，窗口最小化可继续，只有托盘「退出」才结束并发 `0x26` 交还固件。
 - **CLI 与 GUI 共用同一个 runtime**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
 ## 5. 页面

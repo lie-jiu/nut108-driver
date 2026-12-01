@@ -6,13 +6,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 
+use nut108_audio::{AudioConfig, Capture, Processor, full_colors};
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
@@ -96,6 +99,36 @@ enum Command {
         /// 连接正常时的只读心跳间隔（毫秒）；0 表示关闭
         #[arg(long, default_value_t = 2000)]
         heartbeat_ms: u64,
+    },
+    /// 系统音频律动（M6）：回环 → 21 段频谱 → 键盘灯
+    Rhythm {
+        /// 回环设备友好名；省略跟随默认输出
+        #[arg(long)]
+        device: Option<String>,
+        /// 运行秒数；省略则一直运行到 Ctrl-C
+        #[arg(long)]
+        seconds: Option<f32>,
+        /// 目标帧率；compact 上限 30，full 上限 10
+        #[arg(long, default_value_t = 30)]
+        fps: u8,
+        /// 灵敏度：动态跨度 = 20 × gain dB
+        #[arg(long, default_value_t = 0.6)]
+        gain: f32,
+        /// 去白程度
+        #[arg(long, default_value_t = 0.25)]
+        desat: f32,
+        /// 低频 shelf 补偿 dB
+        #[arg(long, default_value_t = 16.0)]
+        tilt: f32,
+        /// 无能量段亮度下限
+        #[arg(long, default_value_t = 0.0)]
+        floor: f32,
+        /// 全局亮度缩放（只压发光，不改柱高）
+        #[arg(long, default_value_t = 1.0)]
+        peak: f32,
+        /// 强制全量 130 灯推流（上限 10 fps）
+        #[arg(long)]
+        full: bool,
     },
 }
 
@@ -387,7 +420,7 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
             action: ProfileAction::Apply { dry_run, .. } | ProfileAction::Restore { dry_run, .. },
         } => (!*dry_run).then_some(WRITE),
         // 无法从载荷判断读写，一律按可能写入处理。
-        Command::Raw { .. } => Some(RAW),
+        Command::Raw { .. } | Command::Rhythm { .. } => Some(RAW),
         _ => None,
     }
 }
@@ -408,8 +441,218 @@ fn run(command: Command, portable: bool) -> Result<()> {
             interval_ms,
             heartbeat_ms,
         } => watch(interval_ms, heartbeat_ms),
+        Command::Rhythm {
+            device,
+            seconds,
+            fps,
+            gain,
+            desat,
+            tilt,
+            floor,
+            peak,
+            full,
+        } => rhythm(
+            device.as_deref(),
+            seconds,
+            fps,
+            AudioConfig {
+                fps,
+                gain,
+                desat,
+                tilt_db: tilt,
+                floor,
+                peak,
+            },
+            full,
+        ),
         Command::Profile { action } => profile(action, portable),
     }
+}
+
+/// M6：系统回环 → 21 段 → HID 推流。退出时一定发 `0x26` 交还固件灯效。
+#[cfg(windows)]
+fn rhythm(
+    device: Option<&str>,
+    seconds: Option<f32>,
+    fps: u8,
+    config: AudioConfig,
+    force_full: bool,
+) -> Result<()> {
+    use nut108_audio::wasapi::WasapiLoopback;
+    use nut108_runtime::stream::StreamMode;
+
+    if fps == 0 || fps > 30 {
+        return Err(Error::Audio("fps 必须在 1..=30".into()));
+    }
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    if handshake.capabilities.firmware_kind != nut108_core::types::FirmwareKind::SignalRgb {
+        connection.close();
+        return Err(Error::Protocol(
+            "需要 SignalRGB 固件（69.0.2 起支持电平）".into(),
+        ));
+    }
+    let plan = connection.client.start_stream(!force_full)?;
+    if fps > plan.mode.max_fps() {
+        let _ = connection.client.stop_stream();
+        connection.close();
+        return Err(Error::Audio(format!(
+            "{:?} 模式上限 {} fps，请求 {fps}",
+            plan.mode,
+            plan.mode.max_fps()
+        )));
+    }
+
+    enum AudioEvent {
+        Info(String),
+        Frame(nut108_audio::Frame),
+        Error(String),
+    }
+
+    let result = (|| -> Result<()> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let _ = ctrlc::set_handler(move || flag.store(true, Ordering::Release));
+
+        // 采集/FFT 必须在独立线程里持续排空 WASAPI 缓冲（约 10 ms 一包），
+        // 主线程只负责 HID 发送，不能被发送耗时反向拖慢采集。
+        let audio_stop = stop.clone();
+        let device_name = device.map(str::to_string);
+        let produced = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicU64::new(0));
+        let captured = Arc::new(AtomicU64::new(0));
+        let thread_produced = produced.clone();
+        let thread_dropped = dropped.clone();
+        let thread_captured = captured.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<AudioEvent>(32);
+        let audio_thread = thread::Builder::new()
+            .name("nut108-audio".into())
+            .spawn(move || {
+                let mut capture = match WasapiLoopback::open(device_name.as_deref()) {
+                    Ok(capture) => capture,
+                    Err(error) => {
+                        let _ = tx.send(AudioEvent::Error(error.to_string()));
+                        return;
+                    }
+                };
+                let _ = tx.send(AudioEvent::Info(capture.description()));
+                let mut processor =
+                    match Processor::new(capture.sample_rate(), capture.channels(), config) {
+                        Ok(processor) => processor,
+                        Err(error) => {
+                            let _ = tx.send(AudioEvent::Error(error.to_string()));
+                            return;
+                        }
+                    };
+                while !audio_stop.load(Ordering::Acquire) {
+                    let block = match capture.read_block() {
+                        Ok(block) => block,
+                        Err(error) => {
+                            let _ = tx.send(AudioEvent::Error(error.to_string()));
+                            return;
+                        }
+                    };
+                    thread_captured.fetch_add(block.len() as u64, Ordering::Relaxed);
+                    let frames = match processor.push_interleaved(&block) {
+                        Ok(frames) => frames,
+                        Err(error) => {
+                            let _ = tx.send(AudioEvent::Error(error.to_string()));
+                            return;
+                        }
+                    };
+                    thread_produced.fetch_add(frames.len() as u64, Ordering::Relaxed);
+                    for frame in frames {
+                        // 发送落后时丢旧帧，绝不反向阻塞采集；WASAPI 缓冲只有 10 ms。
+                        match tx.try_send(AudioEvent::Frame(frame)) {
+                            Ok(()) => {}
+                            Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                                thread_dropped.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
+                        }
+                    }
+                }
+            })
+            .map_err(|error| Error::Audio(format!("启动音频线程失败: {error}")))?;
+
+        let started = Instant::now();
+        let mut frames_sent = 0u64;
+        let mut writes_sent = 0u64;
+        let mut send_time = Duration::ZERO;
+        let mut audio_error = None;
+        while !stop.load(Ordering::Acquire) {
+            if seconds.is_some_and(|limit| started.elapsed().as_secs_f32() >= limit) {
+                break;
+            }
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(AudioEvent::Info(description)) => {
+                    println!(
+                        "回环：{description}；模式 {:?}{}{}，目标 {fps} fps",
+                        plan.mode,
+                        if plan.commit { " + 0x2A" } else { "" },
+                        if plan.levels { " + 0x2B" } else { "" }
+                    );
+                    if plan.mode == StreamMode::Full && !force_full {
+                        eprintln!("提示：固件未确认 compact，已回退全量；按 10 fps 运行。");
+                    }
+                }
+                Ok(AudioEvent::Frame(frame)) => {
+                    let colors = if plan.mode == StreamMode::Compact {
+                        frame.colors.to_vec()
+                    } else {
+                        full_colors(&frame)
+                    };
+                    let levels = (plan.mode == StreamMode::Compact).then_some(frame.levels);
+                    let send_started = Instant::now();
+                    writes_sent += connection.client.stream_frame(colors, levels)? as u64;
+                    send_time += send_started.elapsed();
+                    frames_sent += 1;
+                }
+                Ok(AudioEvent::Error(error)) => {
+                    audio_error = Some(error);
+                    break;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    audio_error = Some("音频线程提前退出".into());
+                    break;
+                }
+            }
+        }
+        stop.store(true, Ordering::Release);
+        let _ = audio_thread.join();
+        if let Some(error) = audio_error {
+            return Err(Error::Audio(error));
+        }
+        let elapsed = started.elapsed().as_secs_f32().max(0.001);
+        let per_frame_ms = send_time.as_secs_f32() * 1000.0 / frames_sent.max(1) as f32;
+        let captured = captured.load(Ordering::Relaxed);
+        let produced = produced.load(Ordering::Relaxed);
+        let dropped = dropped.load(Ordering::Relaxed);
+        println!(
+            "结束：{frames_sent} 帧 / {writes_sent} 个 HID 帧，{:.1} fps，{:.0} 包/s，发送 {per_frame_ms:.1} ms/帧；采集 {:.1} k 样本/s，分析 {produced} 帧，队列丢 {dropped}",
+            frames_sent as f32 / elapsed,
+            writes_sent as f32 / elapsed,
+            captured as f32 / elapsed / 1000.0
+        );
+        Ok(())
+    })();
+
+    let stopped = connection.client.stop_stream();
+    connection.close();
+    result?;
+    stopped
+}
+
+#[cfg(not(windows))]
+fn rhythm(
+    _device: Option<&str>,
+    _seconds: Option<f32>,
+    _fps: u8,
+    _config: AudioConfig,
+    _force_full: bool,
+) -> Result<()> {
+    Err(Error::Audio("律动仅支持 Windows WASAPI".into()))
 }
 
 /// 长驻监视：验证「拔线 → Disconnected → 插回 → 自动 Ready」。
@@ -484,6 +727,14 @@ fn probe(json: bool) -> Result<()> {
         println!("VID:PID     {:04X}:{:04X}", info.vendor_id, info.product_id);
         println!("VIA 协议    {}", info.via_protocol);
         println!("固件分支    {:?}", info.firmware_kind);
+        println!(
+            "固件版本    {}",
+            info.firmware_version.as_deref().unwrap_or("—")
+        );
+        println!(
+            "律动能力    compact {} / 0x2A {} / 0x2B {}",
+            caps.supports_compact, caps.supports_frame_commit, caps.supports_levels
+        );
         println!("层数        {}", caps.layers);
         println!(
             "宏          {} 条 / {} 字节",

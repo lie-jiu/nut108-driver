@@ -16,6 +16,7 @@ fn handshake_script() -> Vec<Step> {
         Step::response(0x0C, &[(1, 16)]),           // 16 条宏
         Step::response(0x0D, &[(1, 1), (2, 0xFE)]), // 510 字节
         Step::response(0x28, &[(1, 2)]),            // SignalRGB 固件
+        Step::response(0x21, &[(1, 69), (2, 0), (3, 2)]),
     ]
 }
 

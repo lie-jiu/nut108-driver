@@ -1,4 +1,4 @@
-import { Badge, Button, Select, Slider, Text } from "@mantine/core";
+import { Badge, Button, Select, Slider, Switch, Text } from "@mantine/core";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import {
@@ -14,7 +14,7 @@ import type { Page } from "../components/Shell";
 import { hsToCss, hsToHsl, MATRIX_CELLS, shortKeyName } from "../lib/layout";
 import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
 
-type Section = "effect" | "paint" | "read";
+type Section = "effect" | "paint" | "rhythm" | "read";
 
 interface Props {
   page: Page;
@@ -48,6 +48,8 @@ export function LightingPage({ page, onPage }: Props) {
   const applyLighting = useApp((state) => state.applyLighting);
   const applyRgb = useApp((state) => state.applyRgb);
   const readRgb = useApp((state) => state.readRgb);
+  const rhythm = useApp((state) => state.rhythm);
+  const setRhythm = useApp((state) => state.setRhythm);
   const confirm = useConfirm((state) => state.confirm);
 
   const [draft, setDraft] = useState<LightingState | null>(null);
@@ -175,6 +177,20 @@ export function LightingPage({ page, onPage }: Props) {
     await applyRgb(rgbDraft, true);
   }
 
+  async function toggleRhythm(on: boolean): Promise<void> {
+    if (on) {
+      const ok = await confirm({
+        title: "开始音乐律动？",
+        body: `${WEBHID_WARNING}\n\n开始后键盘灯由系统音乐接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。播放音乐时才有频谱，静音时保持全黑。`,
+        confirmLabel: "开始律动",
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    await setRhythm(on);
+  }
+
   if (!layout) {
     return <Text c="dimmed">正在加载布局…</Text>;
   }
@@ -237,6 +253,16 @@ export function LightingPage({ page, onPage }: Props) {
         >
           逐键上色
           <span className="pane-menu-count">147</span>
+        </button>
+        <button
+          type="button"
+          className={section === "rhythm" ? "pane-menu-item is-active" : "pane-menu-item"}
+          onClick={() => {
+            setSection("rhythm");
+          }}
+        >
+          音乐律动
+          <span className="pane-menu-count">{rhythm.running ? "开" : "关"}</span>
         </button>
         <button
           type="button"
@@ -457,6 +483,49 @@ export function LightingPage({ page, onPage }: Props) {
               <span className="control-hint">
                 只写记录 0；V（亮度）由全局亮度决定
               </span>
+            </Row>
+          </>
+        ) : null}
+
+        {section === "rhythm" ? (
+          <>
+            <Row label="音乐律动">
+              <Switch
+                size="md"
+                checked={rhythm.running}
+                disabled={busy !== null || (!rhythm.running && snapshot.state !== "ready")}
+                onChange={(event) => {
+                  void toggleRhythm(event.currentTarget.checked);
+                }}
+                aria-label="音乐律动开关"
+              />
+              <Badge color={rhythm.running ? "teal" : "gray"} variant="light">
+                {rhythm.running ? `${rhythm.mode} 运行中` : "已停止"}
+              </Badge>
+            </Row>
+            <Row label="输出设备">
+              <span className="control-hint">{rhythm.device ?? "跟随系统默认输出"}</span>
+            </Row>
+            <Row label="实时状态">
+              <span className="control-hint">
+                {rhythm.running
+                  ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 48 kHz / 21 段`
+                  : "启动后由系统输出回环驱动 21 段频谱；静音时 0 包/s"}
+              </span>
+            </Row>
+            {rhythm.error ? (
+              <Row label="错误">
+                <Text size="xs" c="red" className="control-note">
+                  {rhythm.error}
+                </Text>
+              </Row>
+            ) : null}
+            <Row label="说明">
+              <Text size="xs" c="dimmed" className="control-note">
+                compact 模式只推 21 个锚点（3 包 + 电平 + 提交），键区由固件按列从下往上点亮；
+                运行期间灯效写入会被禁用，停止后自动交还固件灯效。律动页的完整调参
+                （gain / tilt / peak / 设备选择）属 M7。
+              </Text>
             </Row>
           </>
         ) : null}

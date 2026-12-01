@@ -11,12 +11,16 @@ use std::time::{Duration, Instant};
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::KeyDiff;
+use nut108_core::protocol::ANCHOR_COUNT;
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS, ViaCommand};
 use nut108_core::transport::{HidTransport, TransportProvider};
-use nut108_core::types::{DeviceCapabilities, DeviceInfo, HsColor, Keymap, LightingState};
+use nut108_core::types::{
+    DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
+};
 
 use crate::apply::{ApplyContext, ApplyPlan, ApplyProgress, ApplyReport};
 use crate::session::{Handshake, Session};
+use crate::stream::{StreamMode, StreamPlan};
 use crate::{DeviceState, ReconnectPolicy, Revision, Snapshot};
 
 /// 心跳超时：比常规查询短，避免空闲时被一帧卡住一秒。
@@ -130,6 +134,24 @@ pub enum Request {
         /// 回执：逐阶段结果。
         reply: Sender<Result<ApplyReport>>,
     },
+    /// 开始律动推流：接管灯效并选择 compact/full。
+    StartStream {
+        /// 是否优先 compact；`false` 强制 full 10 fps。
+        prefer_compact: bool,
+        /// 回执：实际采用的模式。
+        reply: Sender<Result<StreamPlan>>,
+    },
+    /// 写一帧律动颜色；`levels` 只在 plan 要求时发送。
+    StreamFrame {
+        /// compact 21 色或 full 130 色。
+        colors: Vec<[u8; 3]>,
+        /// 21 段电平。
+        levels: Option<[u8; ANCHOR_COUNT as usize]>,
+        /// 回执：实际写出的帧数。
+        reply: Sender<Result<usize>>,
+    },
+    /// 停止推流并交还固件灯效。
+    StopStream(Sender<Result<()>>),
     /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
     ///
     /// 自动重连由轮询驱动；这个命令给 UI「重试连接」按钮和测试用同步入口。
@@ -150,6 +172,7 @@ struct Actor<T: HidTransport> {
     revision: Revision,
     info: Option<DeviceInfo>,
     capabilities: Option<DeviceCapabilities>,
+    streaming: Option<StreamPlan>,
     layers: u8,
     macro_capacity: u16,
     events: Sender<Snapshot>,
@@ -171,6 +194,7 @@ impl<T: HidTransport> Actor<T> {
             revision: Revision::initial(),
             info: None,
             capabilities: None,
+            streaming: None,
             layers: 0,
             macro_capacity: 0,
             events,
@@ -413,6 +437,92 @@ impl<T: HidTransport> Actor<T> {
         })
     }
 
+    /// 开始推流：`0x25` 接管 → 尝试 `0x29` compact → 进入长写事务状态。
+    fn start_stream(&mut self, prefer_compact: bool) -> Result<StreamPlan> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能开始推流",
+                self.state
+            )));
+        }
+        let Some(capabilities) = self.capabilities.clone() else {
+            return Err(Error::DeviceBusy("尚未握手".into()));
+        };
+        if capabilities.firmware_kind != FirmwareKind::SignalRgb {
+            return Err(Error::Protocol(
+                "当前固件不是 SignalRGB 分支，不能推流".into(),
+            ));
+        }
+        self.session.enable_stream()?;
+
+        let mut compact_confirmed = false;
+        if prefer_compact && capabilities.supports_compact {
+            match self.session.set_compact(true) {
+                Ok(confirmed) => compact_confirmed = confirmed,
+                // 老固件不认 0x29：超时/0xFE/0xFF 都按「不支持」回退，不中断。
+                Err(Error::Timeout(_) | Error::Protocol(_)) => compact_confirmed = false,
+                Err(error) => {
+                    let _ = self.session.disable_stream();
+                    return Err(error);
+                }
+            }
+        }
+        let plan = StreamPlan::from_capabilities(&capabilities, compact_confirmed);
+        // 69.x 都认识 0x29：即使强制 full，也要显式关掉上次残留的 compact。
+        // 老固件不认这个命令，不能发给它，否则错误帧会被下一帧误判。
+        if plan.mode == StreamMode::Full && capabilities.supports_compact {
+            let _ = self.session.set_compact(false);
+        }
+        self.streaming = Some(plan);
+        self.set_state(DeviceState::Servicing);
+        Ok(plan)
+    }
+
+    fn push_stream_frame(
+        &mut self,
+        colors: Vec<[u8; 3]>,
+        levels: Option<[u8; ANCHOR_COUNT as usize]>,
+    ) -> Result<usize> {
+        let Some(plan) = self.streaming else {
+            return Err(Error::DeviceBusy("推流尚未开始".into()));
+        };
+        if self.state != DeviceState::Servicing {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        if colors.len() != plan.mode.led_count() {
+            return Err(Error::Protocol(format!(
+                "{:?} 模式需要 {} 色，收到 {}",
+                plan.mode,
+                plan.mode.led_count(),
+                colors.len()
+            )));
+        }
+        let levels = if plan.levels { levels.as_ref() } else { None };
+        match self
+            .session
+            .write_stream_frame(&colors, levels, plan.commit)
+        {
+            Ok(writes) => Ok(writes),
+            Err(error) => {
+                if !self.session.is_alive() {
+                    self.streaming = None;
+                    self.set_state(DeviceState::Disconnected);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn stop_stream(&mut self) -> Result<()> {
+        if self.streaming.is_none() {
+            return Ok(());
+        }
+        self.streaming = None;
+        let result = self.session.disable_stream();
+        self.end_transaction();
+        result
+    }
+
     /// 写事务唯一出口。
     fn end_transaction(&mut self) {
         let next = if self.session.is_alive() {
@@ -576,10 +686,27 @@ impl<T: HidTransport> Actor<T> {
             } => {
                 let _ = reply.send(self.apply_profile(plan, progress));
             }
+            Request::StartStream {
+                prefer_compact,
+                reply,
+            } => {
+                let _ = reply.send(self.start_stream(prefer_compact));
+            }
+            Request::StreamFrame {
+                colors,
+                levels,
+                reply,
+            } => {
+                let _ = reply.send(self.push_stream_frame(colors, levels));
+            }
+            Request::StopStream(reply) => {
+                let _ = reply.send(self.stop_stream());
+            }
             Request::Reconnect(reply) => {
                 let _ = reply.send(self.try_reconnect());
             }
             Request::Shutdown(reply) => {
+                let _ = self.stop_stream();
                 let _ = reply.send(());
                 return false;
             }
@@ -589,11 +716,23 @@ impl<T: HidTransport> Actor<T> {
 }
 
 /// 前端/CLI 持有的客户端句柄。
+///
+/// `Clone` 只复制命令发送端，**不复制事件接收器**：事件仍归原句柄所有，
+/// 后台任务（如律动线程）只发命令，不参与状态事件消费。
 #[derive(Debug)]
 pub struct RuntimeClient {
     tx: Sender<Request>,
     /// 状态事件接收器；GUI 用 [`Self::take_events`] 交给转发线程后为 `None`。
     events: Option<Receiver<Snapshot>>,
+}
+
+impl Clone for RuntimeClient {
+    fn clone(&self) -> Self {
+        Self {
+            tx: self.tx.clone(),
+            events: None,
+        }
+    }
 }
 
 impl RuntimeClient {
@@ -816,6 +955,32 @@ impl RuntimeClient {
             progress,
             reply,
         })
+    }
+
+    /// 开始律动推流，返回实际采用的模式。
+    pub fn start_stream(&self, prefer_compact: bool) -> Result<StreamPlan> {
+        self.call(|reply| Request::StartStream {
+            prefer_compact,
+            reply,
+        })
+    }
+
+    /// 写一帧律动颜色，返回实际发出的 HID 帧数。
+    pub fn stream_frame(
+        &self,
+        colors: Vec<[u8; 3]>,
+        levels: Option<[u8; ANCHOR_COUNT as usize]>,
+    ) -> Result<usize> {
+        self.call(|reply| Request::StreamFrame {
+            colors,
+            levels,
+            reply,
+        })
+    }
+
+    /// 停止推流并交还固件灯效。
+    pub fn stop_stream(&self) -> Result<()> {
+        self.call(Request::StopStream)
     }
 
     /// 非阻塞取一条状态事件。

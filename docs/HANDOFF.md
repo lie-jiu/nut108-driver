@@ -1,6 +1,21 @@
-# 会话交接（2026-11-29）
+# 会话交接（2026-12-01 更新）
 
 > 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
+
+## 0. 固件侧音乐律动已就绪（2026-12-01）
+
+**固件已实现并实机刷入；驱动侧 M6 代码已完成，30 分钟门禁未验。**
+
+| 项 | 固件侧（nut108-signalrgb） | 本仓库（nut108-driver） |
+|---|---|---|
+| 版本 | 69.0.2-rc1（main HEAD `710da0d5`，`0x21` 回 `[0x21,69,0,2]`） | 握手已读 69.0.2，能力三项 true；`firmware_version` 进 DeviceInfo |
+| 协议 | `0x21`–`0x2B`，新增 `0x2A` 整帧提交 / `0x2B` 21 段电平 | `0x2A`/`0x2B` 已定义；compact 帧序 3×`0x24` → `0x2B` → `0x2A` 有字节断言 |
+| 律动 | compact 3 包推颜色 + `0x2B` 电平 + `0x2A` 提交；键区从下往上亮；侧灯条横向柱 | CLI `nut108 rhythm` 已通；GUI 律动页属 M7 |
+| 验证 | 真机 3 秒端到端跑通后 `off` 交还；刷前备份键位与刷后 0 差异 | release 实机 60 s = 29.6 fps / 148 包/s / 0 队列丢帧；30 min 未验 |
+
+- 固件文档权威源：[protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/protocol.md)、[audio.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/audio.md)、[handoff.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/handoff.md)；哈希锚点见 `baseline/sources.md`。
+- **M6 代码（2026-12-01）**：`nut108-audio` 已实现 `wasapi::WasapiLoopback`、`Processor`、2048 FFT 与第六版 21 段；`core::protocol` 已补 `0x2A`/`0x2B`；runtime actor 增加 `StartStream/StreamFrame/StopStream`；CLI 增加 `nut108 rhythm`。离线 fixture 在 `fixtures/audio/`，生成脚本 `scripts/gen_audio_fixture.py` 用 numpy 独立实现参考值；**不要用运行时输出回填 fixture**。
+- 固件现场未决：电流声已定位为灯珠电流 di/dt 型（静态全亮 30 s 无声、`--peak 0.03` 无声），固件「锚点错峰刷出」是下轮候选；`v69.0.2` 正式 tag 未打（当前 rc1）。
 
 ## 1. 现状一句话
 
@@ -8,6 +23,19 @@
 **M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
+
+**M6 当前状态（2026-12-01）**
+
+| 层 | 文件 | 内容 |
+|---|---|---|
+| core | `protocol.rs` / `types.rs` | `0x2A`/`0x2B`、stream/levels 编码、`FirmwareVersion`、`supports_compact/frame_commit/levels` |
+| audio | `analysis.rs` / `engine.rs` / `wasapi.rs` | 55–16k 21 段、tilt/参考/平滑/平滑后桥接、rubato 重采样、WASAPI 回环 |
+| runtime | `session.rs` / `actor.rs` / `stream.rs` | 无响应帧排错、compact/full 规划、actor 长写事务 |
+| CLI | `nut108 rhythm` | compact 默认 30 fps、`--full` 10 fps、Ctrl-C 发 `0x26`；结束打印 fps/包率 |
+| app | `state.rs` / `commands.rs` / LightingPage | 灯效页「音乐律动」分区 + 开关；`start_rhythm/stop_rhythm/rhythm_status`；后台线程 1 s 发 `rhythm-status-changed`；关窗只隐藏、律动继续，托盘退出/断开才停 |
+| fixture | `fixtures/audio/engine-vectors.*` | 44 KB 固定 PCM + numpy 参考；`cargo test -p nut108-audio` 对拍 |
+
+release 实机（DTC 480，48 kHz / 2ch，测试音）：60 s = 1775 帧 / 8875 HID 帧 / 29.6 fps / 148 包/s / 队列丢 0。静音桌面下 0 帧 0 包（不空转推流）。Tauri release 真机点开关：启动后 29.9 fps / 149 包/s，关闭后回「已停止」且 `light status` 恢复。**未验**：30 分钟、音频设备拔出/切换、老固件真机回退。
 
 ## 2. 提交链（M4 之前，最新在前）
 
@@ -28,7 +56,7 @@ M4 的工作区改动见第 6 节「本次落地」，是否已提交以 `git lo
 | 项 | 结论 |
 |---|---|
 | 设备 | `342D:E554`，raw HID 接口 usage `0xFF60/0x61` |
-| 固件 | VIA 协议 **12**、SignalRgb 分支、**5 层 / 16 宏 / 1380 字节** |
+| 固件 | VIA 协议 **12**、SignalRgb 分支、**5 层 / 16 宏 / 1380 字节**；2026-12-01 现场已刷 69.0.2-rc1（`0x21` 回 `[0x21,69,0,2]`） |
 | 写帧 | hidapi 必须写 **33 字节**（首字节 `00` 是 report id），只写 32 字节固件回 `0xFF` |
 | `0x21` | SignalRGB 固件上返回 `[21,00,00,00]`（GET_QMK_VERSION）；官方"厂商开关"撞号，v0.1 只读 |
 | 键位 | 5 层 × 147 读通；`--force` 重写第 0 层读回 diff=0 |
@@ -52,6 +80,8 @@ nut108 rgb dump [--record 0..3] [--out] [--non-black] | set --row --col --hue --
 nut108 sleep get | set <minutes>
 nut108 raw "08 00 03 00 00 00"          # 任意帧诊断，不校验命令号
 nut108 watch [--interval-ms 500] [--heartbeat-ms 2000]   # 长驻，看拔插/重连事件
+nut108 rhythm [--seconds N] [--device 名称] [--peak 0.3]  # 系统回环 → 21 段律动（Ctrl-C 交还灯效）
+nut108 rhythm --full --fps 10                             # 强制全量 130 灯（30fps 会被拒绝）
 
 # 配置方案（M4）。`<方案>` 可以是 id 或唯一名称
 nut108 profile list [--json] | show <方案> [--json]
@@ -141,7 +171,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | runtime | `apply.rs` | `ApplyPlan` / `WriteStage` / `ApplyReport` / `ApplyProgress`；单事务分阶段执行；`capture_profile` 读全设备 |
 | runtime | `actor.rs` | `Request::ApplyProfile`、`RuntimeClient::apply_profile`、`take_events()` |
 | CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
-| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携）、28 个命令、6 类事件、单实例、托盘（显示/退出）、关窗即退出 |
+| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
 | app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
 | web | `api/` `store/` `components/` `pages/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局 |
 | web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
@@ -157,7 +187,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
-| 关闭窗口无残留进程或 HID 句柄 | ☑ **真机**（正常路径） | WM_CLOSE 关窗后进程退出，随后 CLI 能连，stderr 为空。**例外**：写入中拔线后 WM_CLOSE 失效需强杀，见 §7 与 `m1b-results.md` §12。2026-11-30 已加 3 秒退出看门狗（`std::process::exit`）兜底，**待真机复验「拔线后关窗」路径** |
+| 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
 | 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
 | 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ◐ 部分 | 键位索引错位已修复并真机复核关键边界键（73 为 ISO 变体剔除、74=Enter、phantom Esc=109），见 `m1b-results.md` §12；**109 键全量逐键对照 + 层切换/HS 上色与 2D 一致仍未验** |
@@ -177,7 +207,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
 
-**下一步建议顺序**（2026-11-30 收尾时更新）：
+**下一步建议顺序**（2026-12-01 更新；固件律动已就绪）：
+0. **M6 收尾门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。代码与 60 s 已过。
 1. 烈酒用新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常。
 2. 真机复验三项新口径：写入中拔线后关窗 ≤3 s 退出（退出看门狗）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
 3. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
@@ -190,7 +221,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 | 项 | 变更 | 状态 |
 |---|---|---|
-| 关窗卡死 | `lib.rs` 新增 `spawn_exit_watchdog()`：CloseRequested / 托盘「退出」都先起 3 秒看门狗，`app.exit(0)` 走不完就 `std::process::exit(0)`，避免 actor 阻塞在 HID 读写时进程残留、租约不放 | 已实现，待真机复验 |
+| 退出卡死 | `lib.rs` 的 `spawn_exit_watchdog()` 现在只挂在托盘「退出」：先起 3 秒看门狗，`app.exit(0)` 走不完就 `std::process::exit(0)`，避免 actor 阻塞在 HID 读写时进程残留、租约不放。关窗已改为隐藏到托盘，不再走退出路径。 | 已实现 |
 | WebGL 上下文丢失 | `ViaKeyboard` 监听 `webglcontextlost` → `KeyboardStage.fallBack("WebGL 上下文丢失")` → 2D + 「切回 3D」重试 | 已实现（CDP 可模拟，见 runbook） |
 | 2D 配色 | `Keyboard2D` 支持 `toneOf`，改键页 2D 与 3D 用同一套真机键帽配色（金属空格单独高光） | 已用 mock 截图核对 |
 | 文件对话框 | 接 `tauri-plugin-dialog 2.8.4`：导入/导出/恢复走系统原生对话框；浏览器预览仍回退「填路径」 | 已实现，待真机点一次 |
@@ -217,7 +248,9 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 设备租约 identity 必须用 `VID:PID`，不能用 HID 路径：路径随拔插/换口变化，按路径加锁会让两个进程各持一把锁、同时打开同一台键盘。
 - 心跳只在 `Error::Transport` 时判掉线；超时可能只是官方页面把响应读走，误判会让 GUI 反复闪断。
 - RGB `(5,6)` 特判：官方 `setKeyColor` 会连带写 `(4..8,6)` 五格并保存，**M4 未照抄也未实测**；逐键上色若发现第 6 行某几格总被一起改，先查这里。
-- 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。
+- 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。**69 前缀固件回 `[0x21,69,0,2]`**（旧 0.1.0 回全 0），用它判 `0x2A`/`0x2B` 支持；SignalRGB 兼容性判定另走 `0x22=1.0.6`，两者互不影响。
+- **律动三坑（2026-12-01 固件定案，M6 必读）**：① 断灯真凶不是带宽——1000 包/s 实测零丢包，旧「200 包/s 墙」是肉眼数灯误判；真凶是 16 ms flush 快照落在半成品帧缓冲 + 凹陷填补在平滑之前。② `0x24` 颜色、`0x2B` 电平、`0x2A` 提交必须按序发；`0x24`/`0x2A`/`0x2B` 都无成功响应，错误帧异步回。③ 柱子高度取 `smoothed` 与 `--peak` 无关，`--peak` 只压发光亮度；`--floor` 默认 0 是产品语义。
+- **M8 的 `0x2A`/`0x2B` 已作废**：这两个命令号已被固件律动占用（帧提交 / 频段电平），读色/连接方式/电量调研必须重新分配命令号。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
 - **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。
@@ -232,7 +265,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 首次 `probe` 的 `product_name` 可能是空串（枚举瞬时抖动），UI 兜底显示 `NUT108`。
 - **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
-- 正常关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**）：发的是 WM_CLOSE，走 `CloseRequested → exit(0)`；带 `//F` 是强杀，验不到退出路径。**例外**：写入中拔线后 actor 阻塞在 HID 读，WM_CLOSE 连发两次都不退出、租约不释放（CLI `probe` 报 `os error 5`），此时只能用 `//F` 强杀再恢复；见 `m1b-results.md` §12。2026-11-30 已加 3 秒看门狗兜底（`spawn_exit_watchdog`），该例外应退化为「最多慢 3 秒退出」，待真机复验。
+- **关窗不再退出进程**（2026-12-01 改）：`CloseRequested` 走 `prevent_close() + hide()`，窗口关闭后托盘常驻、设备租约仍被 GUI 持有，CLI 会报 `device-busy`。要释放设备必须从托盘「退出」（会先停律动、发 `0x26`、3 秒看门狗兜底）。测试时 `taskkill //IM nut108-app.exe` 只会隐藏窗口，不能用它释放租约；需要强制收尾时按 PID 用 `//F`。
 - **`tauri build` 的 `beforeBuildCommand` 跑在 tauri.conf.json 目录的“上一级”**（本仓库 = `crates/`），既不是仓库根也不是 tauri 目录。所以 `beforeBuildCommand` 写 `pnpm --dir ../web build`；写 `../../web` 会解析成 `GitHub/web`，报 `ENOENT: no such file or directory`。`beforeDevCommand` 同理。
 - **打包版才有 CSP，dev 没有**（dev 走 Vite 的 devUrl，Tauri 注不进 CSP 头）——所以「dev 好好的、装完就坏」先查 CSP。2026-11-30 一次性踩了三层：① `connect-src` 一旦显式声明就不再继承 `default-src 'self'`，同源取 GLB/资源要补 `'self'`；② WASM 需要 `script-src 'wasm-unsafe-eval'`；③ Draco 解码器在 **Blob Worker** 里跑，需要 `worker-src 'self' blob:`。缺任何一条，`useGLTF` 的 Suspense 都不 resolve，表现为 3D 永远「正在加载」。
 - **drei 的 `useGLTF` 默认去 `gstatic.com` 下 Draco 解码器**：打包版 CSP 不允许外网，且我们离线分发不该依赖谷歌。解码器已放 `web/public/draco/`（three 自带的 gltf 版，Apache-2.0，已记进 THIRD_PARTY_NOTICES），代码里 `useGLTF(MODEL_URL, "/draco/", false)`。
@@ -243,6 +276,10 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **`tauri-plugin-dialog` 默认 feature 会撞 gtk**：默认开 `gtk3` 让 `rfd` 依赖 `gtk-sys 0.18`，而 `tauri 2.13` 用 `gtk 0.19`，两者都声明 `links = "gtk-3"` → cargo 解析直接失败（报「only one package may specify the same links value」）。v0.1 只发 Windows，用 `default-features = false` 即可；真要在 Linux 用，再开 `xdg-portal`。
 - **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
 - **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
+- **律动采集不能和 HID 发送同线程**：WASAPI 回环缓冲只有几十 ms，`stream_frame` 单帧约 5 ms，debug 下 FFT 又慢，主线程一忙就覆盖丢样。现在 `nut108 rhythm` 用独立 `nut108-audio` 线程持续读，主线程只发 HID，队列满时丢帧不阻塞采集。实测 debug 只有 4–27 fps，**release 才稳定 29.6–29.9 fps**。
+- **`PollingShared` 的 buffer 不能照默认 10 ms**：调试构建会被调度抖动打穿；`wasapi.rs` 固定至少 50 ms（`default_period.max(500_000)`）。改小前先跑 60 s 看 `采集样本/s` 是否接近 96 k（48 kHz 双声道）。
+- **静音桌面回环可能完全不产包**：没有活动音频会话时 `0x24` 一帧都不发，这是产品语义（0 包/s），不是采集挂死；测试要先放一段循环音频。
+- **切换系统默认输出后旧回环流不会自动跟过去**：`WasapiLoopback` 绑定的是打开时的端点，旧流不再出包，固件就停在最后一帧（前灯残留）。现在每 500 ms 比较 `default_render_device_id()`，变化时先发全黑帧、重开新端点；连续 1 s 无数据也发黑帧，避免前灯留色。实机 DTC 480 → High Definition 切换后设备名与 30 fps 均恢复。
 - Bash 工具里**不能调 `powershell.exe`**（被安全策略拦），要 PowerShell 就用 PowerShell 工具；采进程计数器用系统自带 `typeperf` 即可，不需要 PowerShell。
 - **清理后台进程一律按 PID**（`cmd & PID=$!; …; kill $PID`）。`taskkill //IM chrome.exe //F` 会把用户开着的 Chrome 一起杀掉——2026-11-29 收尾冒烟时犯过一次。
 - 本机 Bash 每次调用需先 `export PATH=...`（见上文），否则连 `ls` 都没有；后台进程随调用结束被杀，起服务 + 截图/冒烟要在同一次调用里完成。
@@ -253,10 +290,11 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 |---|---|
 | [plan.md](plan.md) | 决策、架构、里程碑定义、状态看板（进度只在此表维护） |
 | [baseline/m1b-results.md](baseline/m1b-results.md) | 真机全部实测结论与未决项 |
+| [baseline/m6-audio.md](baseline/m6-audio.md) | M6 音频复用取舍、代码落点、fixture、60 s 实测与剩余门禁 |
 | [baseline/official-web-driver.md](baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码、错误文案 |
 | [baseline/trace-format.md](baseline/trace-format.md) | trace 格式与对拍方法 |
 | [baseline/layout-derivation.md](baseline/layout-derivation.md) | 147/230/130/109/21 的推导 |
 | [baseline/m1b-runbook.md](baseline/m1b-runbook.md) | 新设备接入的操作手册 |
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
 | [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
-| [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256 |
+| [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |

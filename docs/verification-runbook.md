@@ -81,7 +81,7 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
    - 切回「逐键上色」页，画布必须**仍是红色草稿**，没有被只读记录覆盖。
 3. 在只读预览状态点键帽：不应改草稿（hint 显示「正在预览只读记录 N（不会改动草稿，也不能写入）」）。
 4. 再点一次「写入 147 格并保存」→ 物理仍应是**红色**，不是只读记录的颜色。
-5. 关窗后用 CLI 交叉核对：`nut108 rgb dump --record 0 --non-black` 应全为红。
+5. 托盘退出后用 CLI 交叉核对：`nut108 rgb dump --record 0 --non-black` 应全为红。
 6. **判据**：记录 1-3 的读取完全不影响记录 0 的草稿与物理灯效。
 
 ## 5. P0-2 写入失败提示 + HANDOFF 遗留：写入中拔线 restore
@@ -92,7 +92,7 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
 2. **确认弹窗点「确定」后立刻拔掉 USB 线**。
 3. 期望：GUI 弹出**错误 toast**（如 transport/device 错误），不会静默卡死、不会误报「写入一致」；busy 状态解除。
 4. 插回设备，GUI 应能重连（actor 内自动重连已实现；若界面没刷新手动重开）。
-5. 关窗后用 CLI 恢复半应用状态：
+5. 托盘退出后用 CLI 恢复半应用状态：
 
 
    ```bash
@@ -103,7 +103,7 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
    ```
 6. **判据**：有错误 toast；restore 后 `keymap diff` 全部一致、RGB 与 `/tmp/rgb0-pre.json` 一致（灯效亮度可能被固件量化成 125，属已知副作用）。
 
-> 关窗用 `taskkill //IM nut108-app.exe`（**不带 `//F`**），走 WM_CLOSE 正常退出；清后台进程一律按 PID，别用 `taskkill //IM chrome.exe //F` 杀掉烈酒开着的 Chrome。
+> **2026-12-01 起关窗只隐藏到托盘，不再退出**。要用 CLI 交叉核对，必须从托盘「退出」（会自动停律动并交还灯效）；`taskkill //IM nut108-app.exe` 只会隐藏窗口、租约仍被占用。测试强制收尾时按 PID 用 `//F`，别用 `taskkill //IM chrome.exe //F` 杀掉烈酒开着的 Chrome。
 
 ## 6. reducedMotion（视觉确认）
 
@@ -192,5 +192,5 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 - GUI 独占设备时 CLI 全部命令都 `device-busy`——备份必须在开 GUI 前做，交叉核对必须在关 GUI 后做。
 - `generate_context!` 编译期要 `web/dist` 存在；debug 走 devUrl，验打包资源要 `--release`。
 - 方案会固化当时的错误：改错键要先恢复设备 → 重存方案 → 再应用。
-- 关窗正常退出用 `taskkill //IM nut108-app.exe`（不带 `//F`）；清进程按 PID。
+- 托盘「退出」才结束进程；关窗只隐藏到托盘。测试强制收尾按 PID 用 `//F`。
 - Bash 每次调用先 `export PATH=...`；后台服务随调用结束被杀，起服务与验证放同一次调用。

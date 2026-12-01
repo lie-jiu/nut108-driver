@@ -21,6 +21,7 @@ import type {
   MacroView,
   ProfileListing,
   ProfileSummary,
+  RhythmStatus,
   Snapshot,
 } from "./types";
 import { VIA_CUSTOM_KEYCODES } from "../lib/keycodes";
@@ -89,6 +90,14 @@ const state = {
     [{ kind: "down", keycode: 0xe1 }, { kind: "tap", keycode: 0x1e }, { kind: "up", keycode: 0xe1 }],
   ] as MacroAction[][],
   sleep: 7,
+  rhythm: {
+    running: false,
+    mode: "compact",
+    fps: 0,
+    packets_per_second: 0,
+    device: null,
+    error: null,
+  } as RhythmStatus,
   profiles: [] as MockProfile[],
 };
 
@@ -288,10 +297,47 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case "disconnect_device": {
       state.connected = false;
+      state.rhythm = {
+        running: false,
+        mode: "compact",
+        fps: 0,
+        packets_per_second: 0,
+        device: null,
+        error: null,
+      };
       state.revision += 1;
       const next = snapshot();
       emit("device-state-changed", next);
       return next as T;
+    }
+    case "rhythm_status":
+      return { ...state.rhythm } as T;
+    case "start_rhythm": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      state.rhythm = {
+        running: true,
+        mode: "compact",
+        fps: 30,
+        packets_per_second: 150,
+        device: "扬声器 (测试输出)",
+        error: null,
+      };
+      emit("rhythm-status-changed", state.rhythm);
+      return { ...state.rhythm } as T;
+    }
+    case "stop_rhythm": {
+      state.rhythm = {
+        running: false,
+        mode: "compact",
+        fps: 0,
+        packets_per_second: 0,
+        device: null,
+        error: null,
+      };
+      emit("rhythm-status-changed", state.rhythm);
+      return { ...state.rhythm } as T;
     }
     case "read_keymap": {
       const payload: Keymap = {

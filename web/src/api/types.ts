@@ -26,6 +26,16 @@ export interface Snapshot {
   revision: number;
 }
 
+/** 后端音乐律动线程状态。 */
+export interface RhythmStatus {
+  running: boolean;
+  mode: "compact" | "full";
+  fps: number;
+  packets_per_second: number;
+  device: string | null;
+  error: string | null;
+}
+
 export interface KeyLayoutItem {
   key_index: number;
   matrix_cell: number;

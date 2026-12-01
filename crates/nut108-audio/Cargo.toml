@@ -9,9 +9,16 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+realfft = "3.5"
+rubato = "5.1"
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
 
 [dev-dependencies]
-nut108-core = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

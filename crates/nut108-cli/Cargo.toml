@@ -13,9 +13,11 @@ name = "nut108"
 path = "src/main.rs"
 
 [dependencies]
+nut108-audio = { path = "../nut108-audio" }
 nut108-core = { workspace = true }
 nut108-runtime = { workspace = true }
 clap = { workspace = true }
+ctrlc = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
 

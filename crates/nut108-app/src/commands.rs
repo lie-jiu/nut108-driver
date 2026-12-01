@@ -4,10 +4,12 @@
 //! （CLI 有 stderr 提示，GUI 有弹窗）。事件带 revision，前端据此丢弃旧快照。
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -28,7 +30,7 @@ use nut108_runtime::connect::{connect_reconnecting, data_dir};
 use nut108_runtime::profile_store::{DeviceScope, ImportOutcome, Profile, ProfileSummary};
 use nut108_runtime::{DeviceState, ReconnectPolicy};
 
-use crate::state::{AppState, DeviceSession};
+use crate::state::{AppState, DeviceSession, RhythmSession, RhythmStatus};
 
 /// 命令层错误：稳定 code + 中文消息。
 #[derive(Debug, Serialize)]
@@ -310,6 +312,7 @@ pub async fn connect_device(app: AppHandle, state: State<'_, AppState>) -> ApiRe
 pub async fn disconnect_device(state: State<'_, AppState>) -> ApiResult<Snapshot> {
     let app_state = state.inner().clone();
     run_blocking(move || {
+        app_state.stop_rhythm();
         let taken = { lock(&app_state.session)?.take() };
         if let Some(session) = taken {
             session.close();
@@ -794,6 +797,290 @@ fn catalog_entries() -> Vec<KeycodeEntry> {
         }
     }
     unique
+}
+
+fn emit_rhythm(app: &AppHandle, status: &RhythmStatus) {
+    let _ = app.emit("rhythm-status-changed", status);
+}
+
+/// 开始音乐律动。后台线程负责采集 + 分析 + 推流，前端只拿状态。
+#[tauri::command]
+pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
+    #[cfg(not(windows))]
+    {
+        let _ = (&app, &state);
+        return Err(ApiError::new("audio", "音乐律动仅支持 Windows WASAPI"));
+    }
+    #[cfg(windows)]
+    {
+        use nut108_audio::AudioConfig;
+        use nut108_runtime::stream::StreamMode;
+
+        let app_state = state.inner().clone();
+        run_blocking(move || {
+            let mut guard = lock(&app_state.rhythm)?;
+            if let Some(existing) = guard.as_ref() {
+                let status = lock(&existing.status)?.clone();
+                if status.running {
+                    return Ok(status);
+                }
+            }
+            // 线程可能因音频错误已退出但会话还在；先回收再重启。
+            if let Some(mut stale) = guard.take() {
+                stale.stop();
+            }
+            let client = {
+                let session = lock(&app_state.session)?;
+                session.as_ref().ok_or_else(disconnected)?.client.clone()
+            };
+            let plan = client.start_stream(true)?;
+            let initial = RhythmStatus {
+                running: true,
+                mode: match plan.mode {
+                    StreamMode::Compact => "compact".into(),
+                    StreamMode::Full => "full".into(),
+                },
+                fps: 0.0,
+                packets_per_second: 0.0,
+                device: None,
+                error: None,
+            };
+            let status = Arc::new(Mutex::new(initial.clone()));
+            emit_rhythm(&app, &initial);
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let thread_stop = stop.clone();
+            let thread_status = status.clone();
+            let thread_app = app.clone();
+            let thread = thread::Builder::new()
+                .name("nut108-rhythm".into())
+                .spawn(move || {
+                    rhythm_loop(
+                        client,
+                        plan,
+                        AudioConfig::default(),
+                        thread_stop,
+                        thread_status,
+                        thread_app,
+                    );
+                })
+                .map_err(|error| ApiError::new("internal", format!("启动律动线程失败：{error}")))?;
+            *guard = Some(RhythmSession {
+                stop,
+                thread: Some(thread),
+                status: status.clone(),
+            });
+            Ok(initial)
+        })
+        .await
+    }
+}
+
+/// 停止音乐律动并交还固件灯效。
+#[tauri::command]
+pub async fn stop_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
+    let app_state = state.inner().clone();
+    run_blocking(move || {
+        let taken = {
+            let mut guard = lock(&app_state.rhythm)?;
+            guard.take()
+        };
+        let mut idle = RhythmStatus::default();
+        if let Some(mut rhythm) = taken {
+            rhythm.stop();
+            if let Ok(status) = rhythm.status.lock() {
+                idle = status.clone();
+            }
+            idle.running = false;
+            idle.fps = 0.0;
+            idle.packets_per_second = 0.0;
+        }
+        if let Ok(session) = lock(&app_state.session)
+            && let Some(session) = session.as_ref()
+        {
+            // 线程已在上面 join；这里发 0x26。重复调用是幂等的。
+            let _ = session.client.stop_stream();
+        }
+        emit_rhythm(&app, &idle);
+        Ok(idle)
+    })
+    .await
+}
+
+/// 当前律动状态。
+#[tauri::command]
+pub fn rhythm_status(state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
+    let guard = lock(&state.inner().rhythm)?;
+    match guard.as_ref() {
+        Some(rhythm) => Ok(lock(&rhythm.status)?.clone()),
+        None => Ok(RhythmStatus::default()),
+    }
+}
+
+/// 发一帧全黑，清掉键盘与 21 段前灯；失败留给下一帧正常错误路径处理。
+#[cfg(windows)]
+fn send_blank(client: &RuntimeClient, plan: nut108_runtime::stream::StreamPlan) {
+    let colors = vec![[0u8, 0, 0]; plan.mode.led_count()];
+    let _ = client.stream_frame(colors, Some([0u8; 21]));
+}
+
+#[cfg(windows)]
+fn rhythm_loop(
+    client: RuntimeClient,
+    plan: nut108_runtime::stream::StreamPlan,
+    config: nut108_audio::AudioConfig,
+    stop: Arc<AtomicBool>,
+    status: Arc<Mutex<RhythmStatus>>,
+    app: AppHandle,
+) {
+    use nut108_audio::Capture;
+    use nut108_audio::wasapi::WasapiLoopback;
+    use nut108_runtime::stream::StreamMode;
+
+    let set_device = |description: String| {
+        if let Ok(mut guard) = status.lock() {
+            guard.device = Some(description);
+        }
+        if let Ok(guard) = status.lock() {
+            emit_rhythm(&app, &guard);
+        }
+    };
+
+    let update = |running: bool, fps: f32, pps: f32, error: Option<String>| {
+        if let Ok(mut guard) = status.lock() {
+            guard.running = running;
+            guard.fps = fps;
+            guard.packets_per_second = pps;
+            guard.error = error;
+        }
+        if let Ok(guard) = status.lock() {
+            emit_rhythm(&app, &guard);
+        }
+    };
+
+    let open = || -> std::result::Result<(WasapiLoopback, nut108_audio::Processor), String> {
+        let capture = WasapiLoopback::open(None).map_err(|error| error.to_string())?;
+        let processor =
+            nut108_audio::Processor::new(capture.sample_rate(), capture.channels(), config)
+                .map_err(|error| error.to_string())?;
+        Ok((capture, processor))
+    };
+
+    let (mut capture, mut processor) = match open() {
+        Ok(pair) => pair,
+        Err(error) => {
+            update(false, 0.0, 0.0, Some(error));
+            let _ = client.stop_stream();
+            return;
+        }
+    };
+    let mut device_id = capture.device_id().to_string();
+    set_device(capture.description());
+
+    let mut window = Instant::now();
+    let mut last_device_check = Instant::now();
+    let mut last_audio = Instant::now();
+    let mut cleared = false;
+    let mut window_frames = 0u64;
+    let mut window_packets = 0u64;
+
+    while !stop.load(Ordering::Acquire) {
+        if last_device_check.elapsed() >= Duration::from_millis(500) {
+            last_device_check = Instant::now();
+            if let Ok(current) = WasapiLoopback::default_render_device_id()
+                && current != device_id
+            {
+                // 先清屏，避免旧端点最后一帧留在前灯；再换到新默认输出。
+                send_blank(&client, plan);
+                cleared = true;
+                if let Ok((new_capture, new_processor)) = open() {
+                    device_id = new_capture.device_id().to_string();
+                    set_device(new_capture.description());
+                    capture = new_capture;
+                    processor = new_processor;
+                    last_audio = Instant::now();
+                    update(true, 0.0, 0.0, None);
+                }
+                window = Instant::now();
+                window_frames = 0;
+                window_packets = 0;
+            }
+        }
+
+        let block = match capture.read_block() {
+            Ok(block) => block,
+            Err(error) => {
+                // 设备被拔掉/默认端点失效：清屏，半秒后下一轮重试打开当前默认设备。
+                send_blank(&client, plan);
+                update(true, 0.0, 0.0, Some(error.to_string()));
+                thread::sleep(Duration::from_millis(500));
+                if let Ok((new_capture, new_processor)) = open() {
+                    device_id = new_capture.device_id().to_string();
+                    set_device(new_capture.description());
+                    capture = new_capture;
+                    processor = new_processor;
+                    last_audio = Instant::now();
+                }
+                continue;
+            }
+        };
+        if block.is_empty() {
+            if last_audio.elapsed() >= Duration::from_secs(1) && !cleared {
+                // 没有活动音频会话或流已失效：主动黑一帧，避免固件把上次前灯颜色留住。
+                send_blank(&client, plan);
+                cleared = true;
+                update(true, 0.0, 0.0, None);
+                window = Instant::now();
+                window_frames = 0;
+                window_packets = 0;
+            }
+            continue;
+        }
+        last_audio = Instant::now();
+        cleared = false;
+
+        let analyzed = match processor.push_interleaved(&block) {
+            Ok(frames) => frames,
+            Err(error) => {
+                update(false, 0.0, 0.0, Some(error.to_string()));
+                break;
+            }
+        };
+        for frame in analyzed {
+            let colors = if plan.mode == StreamMode::Compact {
+                frame.colors.to_vec()
+            } else {
+                nut108_audio::full_colors(&frame)
+            };
+            let levels = (plan.mode == StreamMode::Compact).then_some(frame.levels);
+            match client.stream_frame(colors, levels) {
+                Ok(writes) => {
+                    window_frames += 1;
+                    window_packets += writes as u64;
+                }
+                Err(error) => {
+                    update(false, 0.0, 0.0, Some(error.to_string()));
+                    let _ = client.stop_stream();
+                    return;
+                }
+            }
+        }
+        if window.elapsed() >= Duration::from_secs(1) {
+            let seconds = window.elapsed().as_secs_f32().max(0.001);
+            update(
+                true,
+                window_frames as f32 / seconds,
+                window_packets as f32 / seconds,
+                None,
+            );
+            window = Instant::now();
+            window_frames = 0;
+            window_packets = 0;
+        }
+    }
+
+    let _ = client.stop_stream();
+    update(false, 0.0, 0.0, None);
 }
 
 /// 数据目录（给设置页展示）。

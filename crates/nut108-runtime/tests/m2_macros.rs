@@ -18,6 +18,7 @@ fn handshake() -> Vec<Step> {
         Step::response(0x0C, &[(1, 16)]),
         Step::response(0x0D, &[(1, 0), (2, CAPACITY as u8)]),
         Step::response(0x28, &[(1, 2)]),
+        Step::response(0x21, &[(1, 69), (2, 0), (3, 2)]),
     ]
 }
 

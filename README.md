@@ -2,7 +2,7 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M1b / M2 / M3 / M4 全部完成**，M4 真机 GUI 点击写入 5/5 通过（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。**M5 已产出 0.1.0 MSI（5.23 MiB）与便携 exe（12.98 MiB），含 SHA256 与发布说明**；干净 Windows 安装/卸载、代码签名、中文安装界面与正式图标仍待办。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
+> 状态：**M0 / M1a / M1b / M2 / M3 / M4 全部完成**，M4 真机 GUI 点击写入 5/5 通过（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。**M5 已产出 0.1.0 MSI（5.23 MiB）与便携 exe（12.98 MiB），含 SHA256 与发布说明**；干净 Windows 安装/卸载、代码签名、中文安装界面与正式图标仍待办。**M6 音频引擎与 `nut108 rhythm` 已落地**：灯效页新增「音乐律动」开关，离线 fixture 通过，release 实机 60 s = 29.6 fps / 148 包/s，GUI 开关启动后 29.9 fps / 149 包/s；30 分钟门禁与音频设备拔插未验。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、验收清单与坑清单。
 > GUI 外观按 [the-via/app](https://github.com/the-via/app) @ `75a7275` 移植（GPL-3.0，许可与源码说明见 `THIRD_PARTY_NOTICES.md`）：VIA GlobalMenu + 三列 pane + 真机配色 3D；前脸灯条 4 段按 RGB 锚点上色，前灯模式由自定义键码切换。细节见 `docs/ui-skeleton.md` §8。
 >
@@ -36,9 +36,9 @@ python scripts/gen_traces.py
 |---|---|
 | `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、键码/键位/宏/RGB codec、错误分类 |
 | `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路、ProfileStore、方案的单事务分阶段应用 |
-| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch/profile`，`--portable` |
+| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch/profile/rhythm`，`--portable` |
 | `crates/nut108-app` | Tauri 桌面应用：命令与事件映射、单实例、托盘、状态记忆（M4） |
-| `crates/nut108-audio` | v0.2 音频推送预算常量 |
+| `crates/nut108-audio` | v0.2 音频：WASAPI 回环、rubato 重采样、2048 FFT、21 段第六版算法与 fixture |
 | `web/` | React 19 + R3F 9 + Mantine 9；改键 / 灯效 / 宏 / 配置四页面，3D 懒加载、2D 回退，浏览器预览带 mock 设备 |
 | `tools/` | CDP 截图（`cdp-shot.mjs`）与前端交互冒烟（`ui-smoke.mjs`，验证「取消弹窗零写命令」） |
 | `fixtures/` | 布局映射、原始帧（JSONL）、派生样本 |
@@ -54,7 +54,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 连接、5 层改键、宏、灯效模式·亮度·速度·颜色 | **本仓库 v0.1**，与 VIA 协议兼容 |
 | 逐键上色（厂商 `rgb_record`）：可读 4 通道，v0.1 只写固件渲染用的记录 0 | **本仓库 v0.1** |
 | 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
-| 音乐律动（实时推流） | **本仓库 v0.2** |
+| 音乐律动（实时推流） | **本仓库 v0.2 / M6：`nut108 rhythm` 已可用**（compact 30 fps / full 10 fps；GUI 律动页属 M7） |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
 
 基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、`profile apply|restore`、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖。GUI 的每个写设备动作都先弹窗说明同一风险，用户确认后才下发写命令；取消时零写命令（`tools/ui-smoke.mjs` 自动验证）。
@@ -66,9 +66,9 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 仓库 | 内容 |
 |---|---|
 | [nut108-via](https://github.com/lie-jiu/nut108-via) | VIA 键盘定义（109 键 row/col + 坐标 + 灯效菜单 + 21 个自定义键码） |
-| [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) | QMK 固件补丁：`0x21`–`0x29` 流式灯效通道 + 预编译固件（含原厂回滚包） |
+| [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) | QMK 固件补丁：`0x21`–`0x2B` 流式灯效通道（`0x2A` 帧提交 / `0x2B` 频段电平）+ 预编译固件（含原厂回滚包）；当前 69.0.2-rc1，律动键区从下往上亮已实机生效 |
 
-**仅音乐律动需要先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件**；v0.1 的改键、宏、灯效和逐键上色应直接兼容原厂固件。
+**仅音乐律动需要先刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件**（建议 69.0.2+，`0x21` 回 `[0x21,69,0,2]`；旧固件可回退全量推流、从颜色亮度反推电平）；v0.1 的改键、宏、灯效和逐键上色应直接兼容原厂固件。
 
 ## 文档
 
