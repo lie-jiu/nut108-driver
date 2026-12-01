@@ -16,10 +16,10 @@ describe("keycapTone（统一中性灰，不再固化物理键帽配色）", () 
 
   it("字母键、数字键、功能键、空格均返回同一中性灰", () => {
     const keys = [
-      key(1.5, 2.5, "Q"),
-      key(0, 1.5, "1"),
-      key(13.5, 2.5, 2.25, "ENTER"),
-      key(3.75, 5.5, 6.25, ""),
+      key(1.5, 2.5),
+      key(0, 1.5),
+      key(13.5, 2.5, 2.25),
+      key(3.75, 5.5, 6.25),
     ];
     for (const k of keys) {
       expect(keycapTone(k, "").base).toBe("#3a3d44");
@@ -28,7 +28,7 @@ describe("keycapTone（统一中性灰，不再固化物理键帽配色）", () 
   });
 
   it("不再启用金属材质标识（统一为中性灰塑料感）", () => {
-    const space = key(3.75, 5.5, 6.25, "");
+    const space = key(3.75, 5.5, 6.25);
     expect(keycapTone(space, "").metal).toBeUndefined();
   });
 });
