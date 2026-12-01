@@ -28,8 +28,8 @@ const DRACO_PATH = "/draco/";
 /** 1U = 19.05 mm；GLB 与 VIA 都用这个口径，所以场景直接用毫米。 */
 const UNIT = 19.05;
 const KEY_GAP = 0.9;
-const BEZEL_X = 9;
-const BEZEL_Y = 12;
+const BEZEL_X = KEY_GAP;
+const BEZEL_Y = KEY_GAP;
 
 /** GLB 里实际存在的键帽网格名（宽度以 1/100 U 为单位）。 */
 const MESH_NAMES = new Set([
@@ -295,8 +295,8 @@ function Keycap({
     }
   });
 
-  const emissive = selected ? "#efb4a8" : marked ? "#c98a3c" : "#000000";
-  const emissiveIntensity = selected ? 0.55 : marked ? 0.32 : 0;
+  const emissive = selected ? "#c0c0c0" : marked ? "#a0a0a0" : "#808080";
+  const emissiveIntensity = selected ? 0.5 : marked ? 0.35 : 0.3;
 
   return (
     <mesh
@@ -561,6 +561,8 @@ function Board({
   const width = layout.width * UNIT;
   const height = layout.height * UNIT;
 
+  const fRowOffset = 0;
+
   const entries = useMemo(
     () =>
       layout.keys.map((key) => {
@@ -573,7 +575,7 @@ function Board({
         ];
         const center: [number, number, number] = [
           (key.x + key.w / 2) * UNIT - width / 2,
-          -((key.y + key.h / 2) * UNIT - height / 2),
+          -((key.y + key.h / 2 + (0)) * UNIT - height / 2),
           0,
         ];
         const label = labelOf(key);
