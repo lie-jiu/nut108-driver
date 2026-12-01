@@ -17,7 +17,7 @@
 - **M6 代码（2026-12-01）**：`nut108-audio` 已实现 `wasapi::WasapiLoopback`、`Processor`、2048 FFT 与第六版 21 段；`core::protocol` 已补 `0x2A`/`0x2B`；runtime actor 增加 `StartStream/StreamFrame/StopStream`；CLI 增加 `nut108 rhythm`。离线 fixture 在 `fixtures/audio/`，生成脚本 `scripts/gen_audio_fixture.py` 用 numpy 独立实现参考值；**不要用运行时输出回填 fixture**。
 - 固件现场未决：电流声已定位为灯珠电流 di/dt 型（静态全亮 30 s 无声、`--peak 0.03` 无声），固件「锚点错峰刷出」是下轮候选；`v69.0.2` 正式 tag 未打（当前 rc1）。
 
-## 0.1 方向键装饰灯控制（2026-12-01 追加，真机未验）
+## 0.1 方向键装饰灯控制（2026-12-01 追加，已刷机验证）
 
 方向键区那两组装饰灯（「⊐」形导光条 + 右上角方灯）不在 `rgb_matrix` 里，由 D2 所接的外部灯控芯片驱动。固件 **69.0.3** 新增 `0x2C` 把 `Fn+[` / `Fn+]` 的硬件动作搬到主机侧；驱动已全链路接好，**只差刷机后真机点两下**。
 
@@ -32,7 +32,9 @@
 
 **限制（硬件决定，不是没写）**：只能「切下一档」和「加亮度」，没有「选第 N 档」也没有「亮度 −」（外部芯片无读回协议）；这两组灯不在 130 颗逻辑灯里，`0x24` 推流和逐键上色都改不到；脉冲期间主循环阻塞 50–100 ms，**不要**放进律动路径。
 
-**待验**：刷 `v69.0.3-rc1` 后 `nut108 light arrow mode` 连点几次确认预设在换、`brightness` 确认亮度在加、之后按 `Fn+[` 仍正常（D2 没卡高）。
+**真机验证（2026-12-01 晚，固件 tag `v69.0.3-rc1` / commit `060fd11`）**：`nut108 probe` 回 `固件版本 69.0.3` + `装饰灯 0x2C true`；`nut108 light arrow mode` ×2 + `brightness` ×1 都成功、之后 `probe` 仍在线；刷前备份的 5 层键位刷后 `keymap diff` **0 差异**（`dist/keymap_backup_2026-12-01_pre6903.json`）。进 DFU 用 `keyboot` + 按 Esc，刷完 `-t -R -D` 没自动回 app，单独补一次 `wb32-dfu-updater_cli.exe -R` 后恢复；Esc 已是 `0x29`，无需再 restore。
+
+**仍未验**：装饰灯肉眼是否真的换了预设/加亮、按 `Fn+[` 后 D2 是否不卡高——外部芯片没有读回通道，这两项只能人眼看。
 
 ## 1. 现状一句话
 
