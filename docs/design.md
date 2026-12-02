@@ -58,7 +58,7 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 | 逐键上色（持久） | 厂商 `rgb_record` 模块 + VIA custom channel（`id_rgbrec_channel / data / buffer`） | 固件里现成，`nut108_rgb.py` 已在用 |
 | 休眠时间 | VIA custom channel `id_sleep_timeout = 0x01` | 固件里现成 |
 | 音乐律动 / 任意逐灯动画 | 我们自己的 `0x21–0x2B`（含 compact / 帧提交 / 频段电平） | 已实现（固件 69.0.2） |
-| 实时读色 / 电量 / 连接方式 | 无标准通道 | **需加固件命令**（见 §3） |
+| 实时读色 / 电量 / 连接方式 | 无标准通道 | **需加固件命令**：方案与线格式见 [baseline/m8-firmware-ext.md](baseline/m8-firmware-ext.md)，命令号 `0x2D`/`0x2E` 待固件侧确认 |
 
 ## 3. 能力矩阵（DMLit 功能 → NUT108 实现）
 
@@ -73,9 +73,9 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 | 单键改键 | VIA 0x04/0x05，整层写 | 否 |
 | 宏 | QMK `0x0C–0x0F`（macro count / buffer size / get / set） | 否，但需先确认 EEPROM 剩余空间 |
 | 休眠时间 | VIA custom channel `id_sleep_timeout` | 否 |
-| 实时读色（预览当前灯色） | QMK 没有读回命令 | 是：加命令（从 ws2812 缓冲读 130 颗），**命令号须重新分配**，不可再用 `0x2A` |
-| 电量 | wls 只有 `HS_BAT_CABLE_PIN`（线缆检测），电量在无线模块 `md_*` 里 | 待验证，可能做不了 |
-| 有线 / 2.4G 识别 | 固件有 `wireless_get_current_devs()` | 是：加命令，**命令号须重新分配**，不可再用 `0x2B` |
+| 实时读色（预览当前灯色） | QMK 没有读回命令，但 `rgb_matrix_ws2812_array` 是全局符号 | 是：`0x2D` 按 130 逻辑灯读，直接复用该缓冲，**零新增 RAM**；命令号待固件侧确认 |
+| 电量 | `module.h` 导出 `md_getp_bat()`（0–100）与 `md_inquire_bat()`；模块经 `MD_REV_CMD_BATVOL(0x5C)` 回报 | **可做**：`0x2E` 返回电量。注意接管期 `housekeeping_task_user` 被短路，查询里必须自己补 `INQVOL` |
+| 有线 / 2.4G 识别 | `wireless_get_current_devs()` + `get_transport()` + `md_getp_state()` | 是：`0x2E` 一次返回 `devs`/`transport`/`md_state`；蓝牙无 raw HID 通道，UI 按不支持处理 |
 | 状态记忆 / 托盘 / 自启 | 纯主机侧 | 否 |
 | 固件升级 | WB32 私有 DFU（vendor class + bulk），`nusb` 传输 + 命令层移植；需 WinUSB 驱动（见 baseline/m8-dfu.md） | 否 |
 

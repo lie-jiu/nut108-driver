@@ -73,6 +73,22 @@
 
 **已知坑**：GUI 与 CLI 同时开会串 HID 响应（报「响应命令号 0x01 与请求 0x1x 不符」）；租约只在同一数据目录生效，做 DFU 前先退 GUI。
 
+## 0.4 M8 固件扩展调研（2026-12-02 完成，提案待固件侧签字）
+
+读色 / 连接方式 / 电量三项**全部可做**，结论与线格式见 [`baseline/m8-firmware-ext.md`](baseline/m8-firmware-ext.md)。**固件侧已按提案实现（69.1.0，`nut108-signalrgb` 本地提交 `ed39be9`，未推送、未出包）**；驱动侧仍不接入，等刷机真机对拍后再动代码。
+
+| 项 | 结论 | 依据 |
+|---|---|---|
+| 读色 | `0x2D GET_LED_COLORS`，读 `rgb_matrix_ws2812_array`，**零新增 RAM** | 该数组是 QMK 全局符号，`nut108.c` 已 extern 并用于镜像 |
+| 电量 | `0x2E` 里的 `battery` 字节，走 `md_getp_bat()`（0–100） | `module.h` 导出；模块经 `MD_REV_CMD_BATVOL(0x5C)` 回报。**推翻 design.md 旧结论「可能做不了」** |
+| 连接方式 | 同 `0x2E`，返回 `devs`/`transport`/`md_state` | `wireless_get_current_devs()`、`get_transport()`、`md_getp_state()` |
+
+**最关键的一条坑**：`patch_nut108.py` 第 5 步把 `housekeeping_task_user()` 整段短路，而电量轮询（`INQVOL`）、充电脚（`HS_BAT_CABLE_PIN`/`BAT_FULL_PIN`）都在里面 —— 接管期间全部冻结。新命令必须自己补查询，不能直接读缓存。
+
+**命令号**：`0x21`–`0x2C` 全占（含 `0x21` 的 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用。提案 `0x2D`/`0x2E`，版本 69.1.0，`0x2F` 留白。**已实测（69.0.3，`nut108 raw`）**：`0x2D`/`0x2E`/`0x2F` 一律回 `0xFF`，号段确认空闲，且「0xFF = 不支持」的探测路径实机成立。**签字前不动驱动代码、不进 UI**；`baseline/m8-firmware-ext.md` §5 列了 5 个待固件侧回答的问题。
+
+**产品口径**：USB 有线不显示电量（`md_info.bat` 在 USB 下可信度待实测）；蓝牙模式无 raw HID 通道，驱动永远连不上，UI 只能提示切 USB/2.4G。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
@@ -363,6 +379,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/trace-format.md](baseline/trace-format.md) | trace 格式与对拍方法 |
 | [baseline/layout-derivation.md](baseline/layout-derivation.md) | 147/230/130/109/21 的推导 |
 | [baseline/m1b-runbook.md](baseline/m1b-runbook.md) | 新设备接入的操作手册 |
+| [baseline/m8-dfu.md](baseline/m8-dfu.md) | WB32 私有 DFU 协议、备份/刷写/回滚与真机验收 |
+| [baseline/m8-firmware-ext.md](baseline/m8-firmware-ext.md) | 读色 / 连接方式 / 电量调研：可行性、`0x2D`/`0x2E` 线格式、待固件侧确认清单 |
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
 | [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |

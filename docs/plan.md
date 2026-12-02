@@ -31,7 +31,7 @@
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
 | M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(22)/build、UI 冒烟通过（脚本现 48 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
 | 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 保留作逻辑参考，`App` 已不再引用。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 48 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 22 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
-| M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研未开始，命令号须换（`0x2A`/`0x2B` 已占用） |
+| M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研完成（读色/连接/电量均可做）+ 固件侧已实现 69.1.0（本地 `ed39be9`，待出包刷机），驱动侧未接入 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
@@ -730,7 +730,11 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 超时/失败不丢 Esc 原键值（`dfu-esc.json`）；整片恢复实测通过。
 - 未确认协议不显示为可用功能：当前只有 CLI 显式命令，GUI 无入口。
 
-**未做（仍属 M8 范围）**：固件扩展调研（读色 / 连接方式 / 电量）。**命令号必须重新分配，不可复用 `0x2A`/`0x2B`**——这两个号已分别被 `SIGNALRGB_FRAME_COMMIT` 与 `SET_SIGNALRGB_LEVELS` 占用（69.0.1 / 69.0.2）；调研结论出来前不写代码、不放进 UI。
+**调研完成（2026-12-02）**：读色 / 连接方式 / 电量，结论与线格式见 [`baseline/m8-firmware-ext.md`](baseline/m8-firmware-ext.md)。三项均可做——读色复用 `rgb_matrix_ws2812_array`（零新增 RAM）；电量走 `md_getp_bat()`（**推翻旧结论「可能做不了」**）；连接方式走 `wireless_get_current_devs()`/`get_transport()`/`md_getp_state()`。提案 `0x2D GET_LED_COLORS` / `0x2E GET_DEVICE_STATUS`，版本 69.1.0，`0x2F` 留白。
+
+**命令号已定（2026-12-02）**：`0x21`–`0x2C` 全占（`0x21` 另有 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用；`0x16`–`0x20` 属 VIA 保留段不用；`0x2D`/`0x2E` 在 69.0.3 上实测回 `0xFF`，确认空闲。
+
+**固件侧已落地（2026-12-02，`nut108-signalrgb` 本地提交 `ed39be9`，未推送/未出包）**：`signalrgb.h` 版本 69.1.0 + 两号 + flags 位；`signalrgb.c` 两个命令（读色直读 `rgb_matrix_ws2812_array`，零新增 RAM；状态命令在接管期自补 `INQVOL` 与充电脚读取）；protocol/handoff/README/CI release notes 同步。本机无 QMK 树，真编译靠 GitHub Actions；桩头 `gcc -fsyntax-only -Wall -Wextra` 在无线与非无线两个分支零警告。**驱动侧仍未接入**：等刷机真机对拍后再动 `SrgbCommand`/`DeviceCapabilities`/UI。
 
 ## 11. 测试策略
 
