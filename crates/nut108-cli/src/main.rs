@@ -441,16 +441,16 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
         } => (!*dry_run).then_some(WRITE),
         // 无法从载荷判断读写，一律按可能写入处理。
         Command::Raw { .. } | Command::Rhythm { .. } => Some(RAW),
-        // DFU 里 keyboot / restore-esc 走的是同一条 VIA 写路径，也会和官方页面互相覆盖。
+        // DFU 里的 keyboot / restore-esc 走的是同一条 VIA 写路径，也会和官方页面互相覆盖。
+        // 刷写/备份/复位在 DFU 模式下没有 HID 接口，提示 WebHID 风险只会误导。
         Command::Dfu { action } => match action {
+            dfu::DfuAction::Keyboot | dfu::DfuAction::RestoreEsc => Some(WRITE),
             dfu::DfuAction::Status { .. }
             | dfu::DfuAction::Info
             | dfu::DfuAction::Backup { .. }
-            | dfu::DfuAction::Reset => None,
-            dfu::DfuAction::Flash { .. }
+            | dfu::DfuAction::Flash { .. }
             | dfu::DfuAction::Restore { .. }
-            | dfu::DfuAction::Keyboot
-            | dfu::DfuAction::RestoreEsc => Some(WRITE),
+            | dfu::DfuAction::Reset => None,
         },
         _ => None,
     }
@@ -2004,6 +2004,33 @@ mod tests {
                         sat: 0,
                         save: true,
                     },
+                },
+                true,
+            ),
+            (
+                Command::Dfu {
+                    action: dfu::DfuAction::Backup {
+                        out: None,
+                        size: None,
+                    },
+                },
+                false,
+            ),
+            (
+                Command::Dfu {
+                    action: dfu::DfuAction::Flash {
+                        file: PathBuf::from("fw.bin"),
+                        sha256: None,
+                        no_verify: false,
+                        no_reset: false,
+                        yes: true,
+                    },
+                },
+                false,
+            ),
+            (
+                Command::Dfu {
+                    action: dfu::DfuAction::Keyboot,
                 },
                 true,
             ),
