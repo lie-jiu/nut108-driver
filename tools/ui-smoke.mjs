@@ -179,6 +179,8 @@ try {
   await sleep(400);
   const paintPanel = await exists('[data-testid="lighting-config-paint"]');
   check("单键上色分区渲染", paintPanel);
+  await clickTestId("open-device-colors");
+  await sleep(300);
   await clickText("button", "读取灯色");
   await sleep(700);
   const swatches = await cdp.evaluate(
@@ -188,6 +190,9 @@ try {
   const colorCalls = await calls("read_led_colors");
   check("读色走只读命令", colorCalls === 1, `read_led_colors ${colorCalls} 次`);
   writeFileSync(`${outDir}/smoke-device-colors.png`, await cdp.screenshot());
+  // 弹层是 portal 里的 role=dialog，验完收起，后面的「无阻断弹窗」断言才成立
+  await clickTestId("open-device-colors");
+  await sleep(250);
 
   await clickTestId("lighting-mode-rhythm");
   await sleep(400);

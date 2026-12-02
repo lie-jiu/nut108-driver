@@ -83,7 +83,7 @@
 | runtime | `Session::device_status` / `read_led_colors` / `read_all_led_colors`（15 包分页）；actor `Request::DeviceStatus` / `ReadLedColors` / `ReadAllLedColors`；读色在律动推流中被拒绝（15 包会拉出明显空档），状态查询允许（只落两帧之间）；**握手前 `drain_pending()`** 清 2.4G dongle 残留响应 |
 | CLI | `nut108 status [--json]`（连接/电量/充电/接管）；`nut108 colors [--start --count] [--json]`（130 颗，只读）；`probe` 增 `读色 0x2D` / `状态 0x2E` 两行 |
 | app | Tauri `device_status` / `read_led_colors` |
-| web | 顶栏连接徽章（`USB 有线` / `2.4G · 78%` / 蓝牙不支持，2 s 轮询）；灯效页「单键上色」新增「读取灯色」→ 130 格只读色条；律动运行时按钮禁用 |
+| web | 顶栏连接徽章（`USB 有线` / `2.4G · 78%` / 蓝牙不支持，2 s 轮询）；底栏顶部「灯色」弹层里的「读取灯色」→ 130 格只读色条；律动运行时按钮禁用 |
 
 | 项 | 结论 | 依据 |
 |---|---|---|

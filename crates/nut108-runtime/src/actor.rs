@@ -568,10 +568,14 @@ impl<T: HidTransport> Actor<T> {
 
     /// 读设备状态（`0x2E`）。
     ///
-    /// 只读一包，不进写事务。推流期间也允许：actor 的每帧（3×`0x24` + `0x2B`
-    /// + `0x2A`）是一条命令，状态查询只会落在两帧之间，不会插进帧内部。
+    /// 只读一包，不进写事务。律动推流期间也允许：actor 的每帧（3×`0x24` +
+    /// `0x2B` + `0x2A`）是一条命令，状态查询只会落在两帧之间 —— 否则律动一开
+    /// 就是 `Servicing`，顶栏徽章会永远停在旧值。
     fn device_status(&mut self) -> Result<DeviceStatus> {
-        if self.state != DeviceState::Ready {
+        let streaming = self.streaming.is_some();
+        let usable =
+            self.state == DeviceState::Ready || (self.state == DeviceState::Servicing && streaming);
+        if !usable {
             return Err(Error::DeviceBusy(format!(
                 "当前状态 {:?}，不能查询设备状态",
                 self.state

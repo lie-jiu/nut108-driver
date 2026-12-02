@@ -57,7 +57,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
 | 音乐律动（实时推流） | **本仓库 v0.2 / M6+M7：`nut108 rhythm` CLI 与单页工作台底栏「音乐律动」模式已可用**（compact 30 fps / full 10 fps；设备选择、gain/desat/tilt/floor/peak/fps 调参、启停/暂停、21 段频谱与包/s 统计；暂停保持、停止交还固件）。原独立「律动」导航页已下线，见 `docs/ui-skeleton.md` §9 |
 | 方向键装饰灯（「⊐」导光条 + 方灯）：切下一档 / 加亮度 | **需固件 69.0.3+**（`0x2C` D2 脉冲）。底栏「装饰灯」按钮或 `nut108 light arrow mode\|brightness`；芯片无读回，不能直接选第 N 档 |
-| 电量 / 连接方式 / 读当前灯色 | **需固件 69.1.0+**：`0x2E`（电量、USB / 2.4G / 蓝牙与充电标志）与 `0x2D`（130 颗逻辑灯实际颜色）。CLI `nut108 status`、`nut108 colors`；GUI 顶栏连接徽章与「读取灯色」只读预览。USB 有线不显示电量（无线模块不在线），蓝牙无 raw HID 通道 |
+| 电量 / 连接方式 / 读当前灯色 | **需固件 69.1.0+**：`0x2E`（电量、USB / 2.4G / 蓝牙与充电标志）与 `0x2D`（130 颗逻辑灯实际颜色）。CLI `nut108 status`、`nut108 colors`；GUI 顶栏连接徽章与底栏「灯色」只读预览。USB 有线不显示电量（无线模块不在线），蓝牙无 raw HID 通道 |
 | 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3（CLI 已落地，2026-12-02 真机验收通过）**：`nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。NUT108 的 bootloader 是 WB32 私有协议（vendor class + bulk 端点），标准 DFU 栈不适用；需先用 Zadig 绑定 WinUSB。GUI 暂无入口，见 `docs/baseline/m8-dfu.md` |
 
 基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、`profile apply|restore`、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖。GUI 的每个写设备动作都先弹窗说明同一风险，用户确认后才下发写命令；取消时零写命令（`tools/ui-smoke.mjs` 自动验证）。

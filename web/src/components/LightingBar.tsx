@@ -421,6 +421,62 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               </Text>
             </Popover.Dropdown>
           </Popover>
+          <Popover width={330} position="top-end" shadow="md" withinPortal>
+            <Popover.Target>
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color="gray"
+                className="lb-util"
+                data-testid="open-device-colors"
+              >
+                灯色
+              </Button>
+            </Popover.Target>
+            <Popover.Dropdown className="device-colors-pop">
+              <Group justify="space-between" align="center" gap="xs">
+                <Text size="sm" fw={600}>
+                  设备当前灯色
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  disabled={disabled || !readbackSupported || rhythm.running}
+                  onClick={() => {
+                    void readDeviceColors();
+                  }}
+                >
+                  读取灯色
+                </Button>
+              </Group>
+              <Text size="xs" c="dimmed" mt={4}>
+                {rhythm.running
+                  ? "律动运行中不能读，先停止律动"
+                  : readbackSupported
+                    ? "只读预览，不写设备；索引与推流一致（0–129）"
+                    : "需要固件 69.1.0+"}
+              </Text>
+              {deviceColors ? (
+                <div
+                  className="lb-color-strip"
+                  data-testid="device-color-strip"
+                  aria-label="设备当前灯色"
+                >
+                  {deviceColors.map((color, index) => (
+                    <span
+                      key={index}
+                      title={`灯 ${index}: rgb(${color[0]}, ${color[1]}, ${color[2]})`}
+                      style={{ background: `rgb(${color[0]}, ${color[1]}, ${color[2]})` }}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <Text size="xs" c="dimmed" mt={8}>
+                  读取后显示 130 颗逻辑灯的当前颜色
+                </Text>
+              )}
+            </Popover.Dropdown>
+          </Popover>
         </div>
       </header>
 
@@ -815,42 +871,6 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 {rgbRecord === 0 ? "只写记录 0" : "只读预览，不能写入"}
                 {rgbRecord !== 0 && rgbReadOnly ? ` · 已读 ${rgbReadOnly.length} 格` : ""}
               </span>
-            </div>
-
-            <div className="lb-block" data-testid="device-colors">
-              <div className="lb-block-title">设备当前灯色</div>
-              <Group gap={6}>
-                <Button
-                  size="compact-xs"
-                  variant="default"
-                  disabled={disabled || !readbackSupported || rhythm.running}
-                  onClick={() => {
-                    void readDeviceColors();
-                  }}
-                >
-                  读取灯色
-                </Button>
-                <Text size="xs" c="dimmed">
-                  {rhythm.running
-                    ? "律动运行中不能读，先停止律动"
-                    : readbackSupported
-                      ? "只读预览，不写设备"
-                      : "需要固件 69.1.0+"}
-                </Text>
-              </Group>
-              {deviceColors ? (
-                <div className="lb-color-strip" data-testid="device-color-strip" aria-label="设备当前灯色">
-                  {deviceColors.map((color, index) => (
-                    <span
-                      key={index}
-                      title={`灯 ${index}: rgb(${color[0]}, ${color[1]}, ${color[2]})`}
-                      style={{ background: `rgb(${color[0]}, ${color[1]}, ${color[2]})` }}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <span className="lb-hint">读取后显示 130 颗逻辑灯的当前颜色（索引与推流一致）</span>
-              )}
             </div>
           </div>
         ) : null}
