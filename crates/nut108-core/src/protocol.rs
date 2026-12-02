@@ -149,6 +149,10 @@ pub enum SrgbCommand {
     SetLevels = 0x2B,
     /// 方向键装饰灯脉冲：`[0x2C, action]` → `[0x2C, action, status]`（69.0.3 起）。
     SetArrowLight = 0x2C,
+    /// 读当前实际灯色：`[0x2D, start, count]` → `[0x2D, start, count, status, rgb…]`（69.1.0 起）。
+    GetLedColors = 0x2D,
+    /// 读设备状态：电量 / 连接方式 / 接管标志（69.1.0 起）。
+    GetDeviceStatus = 0x2E,
 }
 
 impl SrgbCommand {
@@ -174,9 +178,48 @@ impl SrgbCommand {
             0x2A => Self::FrameCommit,
             0x2B => Self::SetLevels,
             0x2C => Self::SetArrowLight,
+            0x2D => Self::GetLedColors,
+            0x2E => Self::GetDeviceStatus,
             _ => return None,
         })
     }
+}
+
+/// `0x2D` 的响应状态（`response[3]`）。
+///
+/// 数值与推流错误码同源：253 = 区间越界，254 = 单包灯数超限。读色只读实际
+/// 显示缓冲，不改任何状态，失败时主机重发即可。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LedColorStatus {
+    /// 成功。
+    Ok = 0,
+    /// `start + count > 130`。
+    Bounds = 253,
+    /// `count > 9`。
+    Count = 254,
+}
+
+impl LedColorStatus {
+    /// 由响应字节反查。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Ok),
+            253 => Some(Self::Bounds),
+            254 => Some(Self::Count),
+            _ => None,
+        }
+    }
+}
+
+/// 一包读色结果：`start` 是逻辑灯下标（固定 130 语义，不随 compact 变）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedColorChunk {
+    /// 起始逻辑灯下标。
+    pub start: u8,
+    /// 本包颜色，最多 9 颗。
+    pub colors: Vec<[u8; 3]>,
 }
 
 /// 推流错误码：固件回 `[0x24, code, 0, …]`，该包颜色不生效。
@@ -310,6 +353,137 @@ pub fn encode_arrow_light(action: u8) -> [u8; 2] {
     [SrgbCommand::SetArrowLight.code(), action]
 }
 
+/// 编码 `0x2D` 读色请求：`[0x2D, start, count]`。
+///
+/// `count` 上限与推流同源（9 颗/包）；`start + count ≤ 130`。`count = 0` 合法
+/// （固件回空区间），驱动侧的整段读取不会用到它。
+pub fn encode_led_colors_query(start: u8, count: u8) -> Result<Vec<u8>> {
+    if count as usize > MAX_LEDS_PER_PACKET {
+        return Err(Error::Protocol(format!(
+            "读色单包 {count} 颗，超过 {MAX_LEDS_PER_PACKET}"
+        )));
+    }
+    if u16::from(start) + u16::from(count) > LOGICAL_LED_COUNT {
+        return Err(Error::Protocol(format!(
+            "读色区间 {start}..{} 超出上限 {LOGICAL_LED_COUNT}",
+            u16::from(start) + u16::from(count)
+        )));
+    }
+    Ok(vec![SrgbCommand::GetLedColors.code(), start, count])
+}
+
+/// 解码 `0x2D` 响应。
+///
+/// 失败分支也回填 `start`/`count`，但驱动侧只关心错误码：调用的区间是主机自己
+/// 发的，重算即可。
+pub fn decode_led_colors(response: &[u8]) -> Result<LedColorChunk> {
+    if response.len() != REPORT_SIZE {
+        return Err(Error::Protocol(format!(
+            "0x2D 响应 {} 字节，期望 {REPORT_SIZE}",
+            response.len()
+        )));
+    }
+    if response[0] != SrgbCommand::GetLedColors.code() {
+        return Err(Error::Protocol(format!(
+            "0x2D 响应命令号 {:#04x} 不符",
+            response[0]
+        )));
+    }
+    let (start, count, status) = (response[1], response[2], response[3]);
+    match LedColorStatus::from_code(status) {
+        Some(LedColorStatus::Ok) => {}
+        Some(LedColorStatus::Bounds) => {
+            return Err(Error::Protocol(format!(
+                "固件拒绝读色区间 {start}+{count}：超出 {LOGICAL_LED_COUNT}"
+            )));
+        }
+        Some(LedColorStatus::Count) => {
+            return Err(Error::Protocol(format!(
+                "固件拒绝读色单包 {count} 颗：超过 {MAX_LEDS_PER_PACKET}"
+            )));
+        }
+        None => {
+            return Err(Error::Protocol(format!("0x2D 响应状态 {status} 未知")));
+        }
+    }
+    let count = usize::from(count);
+    let end = 4 + count * 3;
+    let bytes = response
+        .get(4..end)
+        .ok_or_else(|| Error::Protocol("0x2D 响应过短".into()))?;
+    let (colors, _rest) = bytes.as_chunks::<3>();
+    Ok(LedColorChunk {
+        start,
+        colors: colors.to_vec(),
+    })
+}
+
+/// 解码 `0x2E` 设备状态响应。
+///
+/// `status = 1` 表示固件是非无线构建（没有 `md_*` 模块），驱动按「不支持」处理，
+/// 不把它当成故障。电量只在 `transport == WLS && md_state == CONNECTED` 时可展示：
+/// USB 直连时无线模块不在线，固件里的 `md_info.bat` 恒为初值 100。
+pub fn decode_device_status(response: &[u8]) -> Result<crate::types::DeviceStatus> {
+    use crate::types::{ConnectionKind, DeviceStatus, ModuleState, Transport};
+
+    if response.len() != REPORT_SIZE {
+        return Err(Error::Protocol(format!(
+            "0x2E 响应 {} 字节，期望 {REPORT_SIZE}",
+            response.len()
+        )));
+    }
+    if response[0] != SrgbCommand::GetDeviceStatus.code() {
+        return Err(Error::Protocol(format!(
+            "0x2E 响应命令号 {:#04x} 不符",
+            response[0]
+        )));
+    }
+    match response[1] {
+        0 => {}
+        1 => {
+            return Err(Error::Protocol(
+                "该固件没有无线模块，0x2E 不提供电量与连接方式".into(),
+            ));
+        }
+        status => {
+            return Err(Error::Protocol(format!("0x2E 响应状态 {status} 未知")));
+        }
+    }
+
+    let battery = response[2];
+    let (connection, bluetooth_channel) = match response[3] {
+        0 => (ConnectionKind::Usb, None),
+        1..=5 => (ConnectionKind::Bluetooth, Some(response[3])),
+        6 => (ConnectionKind::Wireless24, None),
+        other => (ConnectionKind::Unknown, Some(other)),
+    };
+    let transport = match response[4] {
+        1 => Transport::Usb,
+        2 => Transport::Wireless,
+        _ => Transport::None,
+    };
+    let module = match response[5] {
+        1 => ModuleState::Pairing,
+        2 => ModuleState::Connected,
+        3 => ModuleState::Disconnected,
+        4 => ModuleState::Reject,
+        _ => ModuleState::None,
+    };
+    let flags = response[6];
+    Ok(DeviceStatus {
+        battery,
+        connection,
+        bluetooth_channel,
+        transport,
+        module,
+        charging: flags & 0b0000_0001 != 0,
+        full: flags & 0b0000_0010 != 0,
+        srgb_active: flags & 0b0000_0100 != 0,
+        compact: flags & 0b0000_1000 != 0,
+        levels_valid: flags & 0b0001_0000 != 0,
+    })
+}
+
 /// 推流包的最小校验：`led_count ≤ 9`，且不越界。
 pub fn validate_stream_packet(start: u16, count: u16, limit: u16) -> Result<()> {
     if count as usize > MAX_LEDS_PER_PACKET {
@@ -358,11 +532,81 @@ mod tests {
 
     #[test]
     fn srgb_command_round_trips() {
-        for code in 0x21u8..=0x2C {
+        for code in 0x21u8..=0x2E {
             let cmd = SrgbCommand::from_code(code).expect("已知命令");
             assert_eq!(cmd.code(), code);
         }
-        assert!(SrgbCommand::from_code(0x2D).is_none());
+        assert!(SrgbCommand::from_code(0x2F).is_none());
+    }
+
+    #[test]
+    fn led_color_query_bounds() {
+        assert_eq!(encode_led_colors_query(0, 9).unwrap(), [0x2D, 0, 9]);
+        assert_eq!(encode_led_colors_query(121, 9).unwrap(), [0x2D, 121, 9]);
+        assert_eq!(encode_led_colors_query(130, 0).unwrap(), [0x2D, 130, 0]);
+        assert!(encode_led_colors_query(0, 10).is_err(), "单包上限 9");
+        assert!(encode_led_colors_query(122, 9).is_err(), "122+9 越界");
+    }
+
+    #[test]
+    fn led_color_response_decodes_echo_and_colors() {
+        let mut resp = [0u8; REPORT_SIZE];
+        resp[0] = 0x2D;
+        resp[1] = 109;
+        resp[2] = 2;
+        resp[3] = 0;
+        resp[4..10].copy_from_slice(&[10, 20, 30, 40, 50, 60]);
+        let chunk = decode_led_colors(&resp).unwrap();
+        assert_eq!(chunk.start, 109);
+        assert_eq!(chunk.colors, vec![[10, 20, 30], [40, 50, 60]]);
+    }
+
+    #[test]
+    fn led_color_response_reports_firmware_status() {
+        let mut resp = [0u8; REPORT_SIZE];
+        resp[0] = 0x2D;
+        resp[1] = 127;
+        resp[2] = 9;
+        resp[3] = 253;
+        assert!(decode_led_colors(&resp).is_err(), "越界必须报错");
+        resp[3] = 254;
+        assert!(decode_led_colors(&resp).is_err(), "单包超限必须报错");
+        resp[3] = 7;
+        assert!(decode_led_colors(&resp).is_err(), "未知状态必须报错");
+        resp[0] = 0x2E;
+        assert!(decode_led_colors(&resp).is_err(), "命令号不符必须报错");
+    }
+
+    #[test]
+    fn device_status_decodes_usb_and_wireless() {
+        let mut resp = [0u8; REPORT_SIZE];
+        resp[0] = 0x2E;
+        resp[2] = 100;
+        resp[3] = 0;
+        resp[4] = 1;
+        resp[5] = 3;
+        resp[6] = 0b0000_0011;
+        let usb = decode_device_status(&resp).unwrap();
+        assert_eq!(usb.connection, crate::types::ConnectionKind::Usb);
+        assert_eq!(usb.transport, crate::types::Transport::Usb);
+        assert!(usb.charging && usb.full);
+        assert_eq!(usb.battery_display(), None);
+
+        resp[2] = 78;
+        resp[3] = 6;
+        resp[4] = 2;
+        resp[5] = 2;
+        resp[6] = 0b0001_1110;
+        let wireless = decode_device_status(&resp).unwrap();
+        assert_eq!(
+            wireless.connection,
+            crate::types::ConnectionKind::Wireless24
+        );
+        assert_eq!(wireless.battery_display(), Some(78));
+        assert!(wireless.srgb_active && wireless.compact && wireless.levels_valid);
+
+        resp[1] = 1;
+        assert!(decode_device_status(&resp).is_err(), "非无线构建要报不支持");
     }
 
     #[test]

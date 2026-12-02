@@ -163,8 +163,8 @@ const device: DeviceInfo = {
   product_id: 0xe554,
   serial: "MOCK",
   via_protocol: 12,
-  // 跟当前固件对齐（69.0.3 起才有 0x2C），否则预览里装饰灯分区会被能力位隐藏
-  firmware_version: "69.0.3",
+  // 跟当前固件对齐（69.1.0 起才有 0x2D/0x2E），否则预览里读色与状态徽章会被能力位隐藏
+  firmware_version: "69.1.0",
   firmware_kind: "signal-rgb",
 };
 
@@ -177,11 +177,13 @@ const capabilities: DeviceCapabilities = {
   rgb_channels_read: 4,
   rgb_channels_write: 1,
   vendor_0x21: false,
-  firmware_version: [69, 0, 3],
+  firmware_version: [69, 1, 0],
   supports_compact: true,
   supports_frame_commit: true,
   supports_levels: true,
   supports_arrow_light: true,
+  supports_led_readback: true,
+  supports_device_status: true,
 };
 
 function snapshot(): Snapshot {
@@ -475,6 +477,37 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return state.lighting as T;
     case "device_capabilities":
       return (state.connected ? capabilities : null) as T;
+    case "device_status": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      return {
+        battery: 100,
+        connection: "usb",
+        bluetooth_channel: null,
+        transport: "usb",
+        module: "disconnected",
+        charging: true,
+        full: false,
+        srgb_active: state.rhythm.running,
+        compact: state.rhythm.running,
+        levels_valid: state.rhythm.running,
+      } as T;
+    }
+    case "read_led_colors": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      if (state.rhythm.running) {
+        fail("device-busy", "律动推流中不能读当前灯色，请先停止律动");
+      }
+      // 固定渐变，够冒烟断言用；真机读的是 ws2812 缓冲的实际颜色
+      return Array.from({ length: 130 }, (_, index) => [
+        (index * 2) % 256,
+        (index * 5) % 256,
+        (index * 7) % 256,
+      ]) as T;
+    }
     case "pulse_arrow_light": {
       if (!state.connected) {
         fail("disconnected", "未连接设备");

@@ -38,7 +38,7 @@
 
 ## 0.2 M7 律动能力（2026-12-02 代码完成，已并入单页工作台）
 
-**代码完成、离线门禁与 UI 冒烟 48/48 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §9 为准。
+**代码完成、离线门禁与 UI 冒烟 52/52 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §9 为准。
 
 | 层 | 落点 |
 |---|---|
@@ -50,7 +50,7 @@
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
-**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 68 / runtime 54 + 集成）；`cargo clippy --workspace --all-targets --all-features -- -D warnings` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **48/48**（单页工作台：启动只读一次、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
+**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **52/52**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
 
 **仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
@@ -73,9 +73,17 @@
 
 **已知坑**：GUI 与 CLI 同时开会串 HID 响应（报「响应命令号 0x01 与请求 0x1x 不符」）；租约只在同一数据目录生效，做 DFU 前先退 GUI。
 
-## 0.4 M8 固件扩展调研（2026-12-02 完成，提案待固件侧签字）
+## 0.4 M8 固件扩展：读色 / 连接方式 / 电量（2026-12-02 驱动侧已接入）
 
-读色 / 连接方式 / 电量三项**全部可做**，结论与线格式见 [`baseline/m8-firmware-ext.md`](baseline/m8-firmware-ext.md)。**固件 69.1.0-rc1 已刷机，USB 与 2.4G 双链路验证通过**：USB 下 `0x2D`/`0x2E` 全部用例通过（含错误码、130 边界、compact 21/130 切换、接管 flags `0x03↔0x07`），刷后 5 层键位 0 差异；2.4G 下 `2E` 回 `devs=6/transport=2/md_state=2`，单连接 30/30、p50 20 ms，全量读色 305 ms、compact 63 ms。**驱动侧可以接入**；2.4G 短连接需 drain（长连接不受影响）。
+读色 / 连接方式 / 电量三项**全部可做且已落地**，结论与线格式见 [`baseline/m8-firmware-ext.md`](baseline/m8-firmware-ext.md)。固件 69.1.0-rc1 已刷机，USB 与 2.4G 双链路验证通过；驱动侧本轮按 §6 预案接完 core / runtime / CLI / GUI。
+
+| 层 | 落点 |
+|---|---|
+| core | `SrgbCommand::GetLedColors(0x2D)` / `GetDeviceStatus(0x2E)`；`encode_led_colors_query` / `decode_led_colors` / `decode_device_status`；`ConnectionKind` / `Transport` / `ModuleState` / `DeviceStatus`（含 `battery_display()` 口径）；能力位 `supports_led_readback` / `supports_device_status`（≥69.1.0） |
+| runtime | `Session::device_status` / `read_led_colors` / `read_all_led_colors`（15 包分页）；actor `Request::DeviceStatus` / `ReadLedColors` / `ReadAllLedColors`；读色在律动推流中被拒绝（15 包会拉出明显空档），状态查询允许（只落两帧之间）；**握手前 `drain_pending()`** 清 2.4G dongle 残留响应 |
+| CLI | `nut108 status [--json]`（连接/电量/充电/接管）；`nut108 colors [--start --count] [--json]`（130 颗，只读）；`probe` 增 `读色 0x2D` / `状态 0x2E` 两行 |
+| app | Tauri `device_status` / `read_led_colors` |
+| web | 顶栏连接徽章（`USB 有线` / `2.4G · 78%` / 蓝牙不支持，2 s 轮询）；灯效页「单键上色」新增「读取灯色」→ 130 格只读色条；律动运行时按钮禁用 |
 
 | 项 | 结论 | 依据 |
 |---|---|---|
@@ -83,18 +91,20 @@
 | 电量 | `0x2E` 里的 `battery` 字节，走 `md_getp_bat()`（0–100） | `module.h` 导出；模块经 `MD_REV_CMD_BATVOL(0x5C)` 回报。**推翻 design.md 旧结论「可能做不了」** |
 | 连接方式 | 同 `0x2E`，返回 `devs`/`transport`/`md_state` | `wireless_get_current_devs()`、`get_transport()`、`md_getp_state()` |
 
-**最关键的一条坑**：`patch_nut108.py` 第 5 步把 `housekeeping_task_user()` 整段短路，而电量轮询（`INQVOL`）、充电脚（`HS_BAT_CABLE_PIN`/`BAT_FULL_PIN`）都在里面 —— 接管期间全部冻结。新命令必须自己补查询，不能直接读缓存。
+**真机（69.1.0，USB 有线）**：`nut108 status` 回 `USB 有线 / 充电中 / 接管 否`，电量为「—」（USB 下无线模块不在线，固件值是初值 100）；`nut108 colors` 15 包读满 130 颗，连接后 64 ms（`HidApi::new()` 枚举本身在部分环境要数秒，属既有问题）；读色数值与原厂渐变一致。
 
-**命令号**：`0x21`–`0x2C` 全占（含 `0x21` 的 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用。提案 `0x2D`/`0x2E`，版本 69.1.0，`0x2F` 留白。**已实测（69.0.3，`nut108 raw`）**：`0x2D`/`0x2E`/`0x2F` 一律回 `0xFF`，号段确认空闲，且「0xFF = 不支持」的探测路径实机成立。**签字前不动驱动代码、不进 UI**；`baseline/m8-firmware-ext.md` §5 列了 5 个待固件侧回答的问题。
+**最关键的一条坑**：`patch_nut108.py` 第 5 步把 `housekeeping_task_user()` 整段短路，而电量轮询（`INQVOL`）、充电脚（`HS_BAT_CABLE_PIN`/`BAT_FULL_PIN`）都在里面 —— 接管期间全部冻结。新命令必须自己补查询，不能直接读缓存（固件侧已按此实现）。
 
-**产品口径**：USB 有线不显示电量（`md_info.bat` 在 USB 下可信度待实测）；蓝牙模式无 raw HID 通道，驱动永远连不上，UI 只能提示切 USB/2.4G。
+**产品口径**：USB 有线不显示电量（实测 `md_state = DISCONNECTED`、`bat` 恒 100）；蓝牙模式无 raw HID 通道，驱动永远连不上，UI 只能提示切 USB/2.4G；读色只读预览，不写设备、不进 Profile、不触发 EEPROM。
+
+**仍未验**：2.4G 下接管期间电量随时间变化；读色与 30 fps 推流并发（本轮按协议直接禁止并发）；蓝牙配对后主机是否真的枚举不到 raw HID。
 
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
 **M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页（**M5 历史口径**：「四页」是当时形态）。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
 **M7 功能代码完成**：设置持久化、暂停/停止、21 段电平、开机自启均已落地；律动现在是单页工作台底栏的一个灯效模式，不再是独立页面；离线门禁与 UI 冒烟 48/48 通过，真机状态矩阵/登录自启/30 分钟门禁未验。
-**M8 代码完成 + 真机验收通过（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过；真机走通备份 256 KiB → 刷 69.0.3 → 重枚举 → 整片恢复 → `keymap diff` 0 差异，官方工具读回哈希一致。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。
+**M8 代码完成 + 真机验收通过（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过；真机走通备份 256 KiB → 刷 69.0.3 → 重枚举 → 整片恢复 → `keymap diff` 0 差异，官方工具读回哈希一致。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。**M8 第二批（69.1.0）已接入**：`0x2D` 读色与 `0x2E` 设备状态（CLI `status`/`colors`、GUI 连接徽章与只读灯色预览），真机 USB 链路通过、冒烟 52/52。
 **当前 UI（2026-12-02）**：单页键盘工作台——3D/2D 键盘常驻，`KeyInspector` 右侧滑入、底栏 `LightingBar` 常驻，`MacroDrawer` / `SettingsDrawer` 为浮层，无页面跳转；未连接时用打包布局照常预览。见 [`ui-skeleton.md`](ui-skeleton.md) §9。旧「四页面 / 五页」导航均为历史口径。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
@@ -224,14 +234,14 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/de
 CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
 ```
 
-**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **48 项断言**，覆盖单页工作台的启动自动连接且只读一次、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **52 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
 
 ```bash
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
   --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
 CHROME_PID=$!
-node tools/ui-smoke.mjs 9224 .workbuddy     # 48 项断言，含「取消路径零写命令」
+node tools/ui-smoke.mjs 9224 .workbuddy     # 52 项断言，含「取消路径零写命令」
 kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
 ```
 
@@ -260,7 +270,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
 | Profile 应用后全量读回 + 真机回归整层改键与 RGB（M4 当时写通道 3，现为记录 0） | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
-| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 48/48 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 52/52 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
@@ -281,7 +291,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 前灯独立模式（拾音灯等）由固件自定义键码切换，协议无主机写模式通道；VIA 的 21 个 customKeycodes 已按 `QK_KB_0..20`（0x7E00+）补进 catalog 与 mock，改键页「自定义」分类可选。拾音灯主机侧实时预览属 v0.2（`nut108-audio` 目前只有常量）。
 
-许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 22 测试 / `ui-smoke` 48 项断言。
+许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 22 测试 / `ui-smoke` 52 项断言。
 
 **下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台，M8 代码已落地）：
 0. ~~M8 真机刷写验收~~ **已完成（2026-12-02 18:45）**：备份→刷 69.0.3→重枚举→整片恢复→`keymap diff` 0 差异，官方工具交叉验证哈希一致；记录见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md) §6。

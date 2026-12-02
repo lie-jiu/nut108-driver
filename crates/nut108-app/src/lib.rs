@@ -46,6 +46,8 @@ pub fn run() {
             commands::apply_lighting,
             commands::pulse_arrow_light,
             commands::device_capabilities,
+            commands::device_status,
+            commands::read_led_colors,
             commands::read_rgb,
             commands::apply_rgb,
             commands::read_macros,

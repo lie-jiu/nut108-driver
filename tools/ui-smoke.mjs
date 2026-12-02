@@ -64,6 +64,8 @@ try {
   check("启动后自动连接（mock 设备）", /已连接/.test(badge), badge);
   const startupKeymapCalls = await calls("read_keymap");
   check("启动只刷新一次设备数据", startupKeymapCalls === 1, `read_keymap ${startupKeymapCalls} 次`);
+  const statusBadge = await text('[data-testid="device-status-badge"]');
+  check("顶栏显示连接方式徽章", /USB 有线/.test(statusBadge), statusBadge);
 
   const canvases = await cdp.evaluate(
     `document.querySelectorAll('.stage-canvas').length + '/' + document.querySelectorAll('.kb2d-key').length`,
@@ -171,6 +173,21 @@ try {
     `!document.querySelector('[data-testid="lighting-mode-effect-13"]')`,
   );
   check("动态灯效可再次收起", dynamicCollapsed === true, String(dynamicCollapsed));
+
+  // ---------- 单键上色：读设备当前灯色（只读预览） ----------
+  await clickTestId("lighting-mode-paint");
+  await sleep(400);
+  const paintPanel = await exists('[data-testid="lighting-config-paint"]');
+  check("单键上色分区渲染", paintPanel);
+  await clickText("button", "读取灯色");
+  await sleep(700);
+  const swatches = await cdp.evaluate(
+    `document.querySelectorAll('[data-testid="device-color-strip"] span').length`,
+  );
+  check("读取设备当前灯色得到 130 颗", swatches === 130, `${swatches} 颗`);
+  const colorCalls = await calls("read_led_colors");
+  check("读色走只读命令", colorCalls === 1, `read_led_colors ${colorCalls} 次`);
+  writeFileSync(`${outDir}/smoke-device-colors.png`, await cdp.screenshot());
 
   await clickTestId("lighting-mode-rhythm");
   await sleep(400);

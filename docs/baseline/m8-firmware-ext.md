@@ -257,25 +257,26 @@ static void signalrgb_get_device_status(void) {
 | 4 | 版本号 | **69.1.0**（minor：新增能力线） |
 | 5 | `0x2F` | **留白不分配** |
 
-已生效：**固件 69.1.0-rc1 已刷机并通过真机用例（见 §7）**，驱动侧可以开始接入 `SrgbCommand` / `DeviceCapabilities` / UI。
+已生效：**固件 69.1.0-rc1 已刷机并通过真机用例（见 §7）**，驱动侧已于 2026-12-02 按 §6 接入 core / runtime / CLI / GUI（落点见 §6 表末注）。
 
 已落地的固件改动：`signalrgb.h`（版本 + 两号 + flags 位）、`signalrgb.c`（extern + 两个命令 + 两个 case）、`docs/protocol.md`（两节 + 命令表）、`docs/handoff.md`、`README.md`、CI release notes。本地用桩头跑了 `gcc -fsyntax-only -Wall -Wextra`，无线与非无线两个分支均零警告；**真编译仍靠 GitHub Actions**（本机无 QMK 树）。
 
 ---
 
-## 6. 驱动侧改动预案（确认后才做）
+## 6. 驱动侧改动（2026-12-02 已落地）
 
 | 层 | 文件 | 改动 |
 |---|---|---|
 | core | `protocol.rs` | `SrgbCommand` 加两号；`encode_led_colors_query()`；`decode_led_colors()` / `decode_device_status()`；单包上限复用 `MAX_LEDS_PER_PACKET` |
-| core | `error.rs` | 新增 `Error::Unhandled(u8)`（`0xFF`），`code() = "unhandled"`；`validate_response` 改为返回它而不是 `Protocol` |
-| core | `types.rs` | `DeviceCapabilities` 加 `supports_led_readback` / `supports_device_status`；`apply_signalrgb_version` 加 `>= 69.1.0`；新增 `ConnectionKind` / `Transport` / `ModuleState` / `DeviceStatus` |
-| runtime | `session.rs` / `actor.rs` | 两个只读查询，走普通命令通道，不进 `Servicing` |
-| cli | `main.rs` | `nut108 status`（电量/连接/接管状态，`--json`）；`nut108 colors --start --count` |
+| core | `types.rs` | `DeviceCapabilities` 加 `supports_led_readback` / `supports_device_status`；`apply_signalrgb_version` 加 `>= 69.1.0`；新增 `ConnectionKind` / `Transport` / `ModuleState` / `DeviceStatus`（`battery_display()` 封装「只在 WLS+CONNECTED 可信」口径） |
+| runtime | `session.rs` / `actor.rs` | `device_status` / `read_led_colors` / `read_all_led_colors`（15 包分页）走普通命令通道，不进 `Servicing`；读色在律动推流中被拒绝，状态查询允许；握手前 `drain_pending()` 清 2.4G dongle 残留响应 |
+| cli | `main.rs` | `nut108 status`（电量/连接/接管状态，`--json`）；`nut108 colors --start --count`（默认 130 颗，`--json`）；`probe` 增两行能力位 |
 | app | `commands.rs` | `device_status` / `read_led_colors` 两个 Tauri command |
-| web | 顶栏 | 连接徽章：`USB 有线` / `2.4G · 78%` / `蓝牙模式（不支持）` |
-| web | 灯效页 | 「读取当前灯色」按钮 → 15 包填 3D 预览，只读不写；律动运行时禁用 |
-| 测试 | `fake.rs` / `tests/` | fake 设备实现两号；边界：`count` 0/1/9/10、`start+count=130/131`、`0xFF` 探测、`status=1`（非无线构建） |
+| web | 顶栏 | 连接徽章：`USB 有线` / `2.4G · 78%` / `蓝牙模式（不支持）`，2 s 轮询、失败静默 |
+| web | 灯效页 | 「单键上色」新增「读取灯色」→ 130 格只读色条，只读不写；律动运行时禁用 |
+| 测试 | fake/mock | 会话分页读色、状态解码与能力位单测；浏览器 mock 两命令 + 冒烟 52/52（新增徽章与读色断言） |
+
+与预案的差异：**没有新增 `Error::Unhandled(u8)`**——驱动不做 `0xFF` 探测，能力一律按版本位判定，保留原来的 `Protocol` 分类即可，避免动 `validate_response` 的错误文案。产品口径三条（USB 不显示电量 / 蓝牙永不算已连接 / 读色只读）已按表实现。
 
 产品口径三条：
 
@@ -313,7 +314,7 @@ static void signalrgb_get_device_status(void) {
 
 **延迟口径**：20 ms/包 = dongle 50 Hz 轮询周期，不是固件开销。UI 轮询建议：全量读色 1 Hz、compact 2 Hz，均远低于链路能力。
 
-**短连接陷阱**：CLI 每次新开进程且不做 drain 时，20 次 `2E` 约有 3 次拿到上一条的迟到响应（报「响应命令号 0xXX 与请求 0xYY 不符」）。根因是 dongle 会缓存进程退出前未被消费的 raw 响应。**长连接（GUI、`nut108 watch`）不受影响**；若驱动有短连接路径，需请求前 drain 或容忍命令号不匹配的包（读到匹配或超时为止）。
+**短连接陷阱**：CLI 每次新开进程且不做 drain 时，20 次 `2E` 约有 3 次拿到上一条的迟到响应（报「响应命令号 0xXX 与请求 0xYY 不符」）。根因是 dongle 会缓存进程退出前未被消费的 raw 响应。**长连接（GUI、`nut108 watch`）不受影响**；驱动侧已在 `Session::handshake()` 开头加 `drain_pending()`（最多 8 帧 / 1 ms），CLI 短连接也一并覆盖。
 
 ### 7.3 剩余未验项
 

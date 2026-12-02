@@ -8,6 +8,7 @@ import type {
   ArrowLightAction,
   Bootstrap,
   DeviceCapabilities,
+  DeviceStatus,
   HsColor,
   ImportOutcome,
   KeyDiff,
@@ -114,6 +115,10 @@ interface AppStore {
   lighting: LightingState | null;
   /** 设备能力集合；未连接为 null。UI 的开关按它渲染，不靠猜。 */
   capabilities: DeviceCapabilities | null;
+  /** 设备状态（电量/连接方式）；未连接或老固件为 null。 */
+  deviceStatus: DeviceStatus | null;
+  /** 设备当前实际灯色（`0x2D` 只读预览，130 颗）；未读取为 null。 */
+  deviceColors: [number, number, number][] | null;
   /** 记录 0：唯一可写、可编辑的 RGB 数据。 */
   rgb: HsColor[] | null;
   /** 记录 1-3：只读快照，绝不进入 rgbDraft / 写入路径。 */
@@ -139,6 +144,10 @@ interface AppStore {
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   refreshDeviceData: () => Promise<void>;
+  /** 读一次设备状态（`0x2E`）；失败静默，不打断轮询。 */
+  refreshDeviceStatus: () => Promise<void>;
+  /** 读设备当前灯色（`0x2D`，只读预览）；律动运行时会被拒绝。 */
+  readDeviceColors: () => Promise<void>;
   readKeymap: () => Promise<void>;
   applyLayer: (layer: number, keys: number[]) => Promise<KeyDiff[] | null>;
   applyLighting: (lighting: LightingState, save: boolean) => Promise<void>;
@@ -269,6 +278,8 @@ export const useApp = create<AppStore>((set, get) => {
     keymap: null,
     lighting: null,
     capabilities: null,
+    deviceStatus: null,
+    deviceColors: null,
     rgb: null,
     rgbReadOnly: null,
     macros: null,
@@ -426,6 +437,8 @@ export const useApp = create<AppStore>((set, get) => {
           keymap: null,
           lighting: null,
           capabilities: null,
+          deviceStatus: null,
+          deviceColors: null,
           rgb: null,
           rgbReadOnly: null,
           macros: null,
@@ -450,14 +463,16 @@ export const useApp = create<AppStore>((set, get) => {
         await Promise.all([
           get().readKeymap(),
           (async () => {
-            const [lighting, rgb, macros, sleep, capabilities] = await Promise.all([
+            const [lighting, rgb, macros, sleep, capabilities, deviceStatus] = await Promise.all([
               call<LightingState>("read_lighting"),
               call<HsColor[]>("read_rgb", { record: 0 }),
               call<MacroView>("read_macros"),
               call<number>("read_sleep"),
               call<DeviceCapabilities | null>("device_capabilities"),
+              // 老固件没有 0x2E：拿不到就当作「无状态」，不影响其余只读
+              call<DeviceStatus>("device_status").catch(() => null),
             ]);
-            set({ lighting, rgb, macros, sleep, capabilities });
+            set({ lighting, rgb, macros, sleep, capabilities, deviceStatus });
           })(),
         ]);
       } catch (error) {
@@ -465,6 +480,30 @@ export const useApp = create<AppStore>((set, get) => {
         failure(error);
       } finally {
         refreshing = false;
+      }
+    },
+
+    refreshDeviceStatus: async () => {
+      if (get().snapshot.state !== "ready") {
+        return;
+      }
+      try {
+        const deviceStatus = await call<DeviceStatus>("device_status");
+        set({ deviceStatus });
+      } catch {
+        // 状态轮询失败不弹 toast：拔插、写事务、老固件都会读不到，属于常态。
+      }
+    },
+
+    readDeviceColors: async () => {
+      try {
+        const deviceColors = await guard(set, "正在读取设备灯色…", () =>
+          call<[number, number, number][]>("read_led_colors"),
+        );
+        set({ deviceColors });
+        notify("success", `已读取 ${deviceColors.length} 颗当前灯色`);
+      } catch (error) {
+        failure(error);
       }
     },
 

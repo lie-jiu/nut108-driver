@@ -16,7 +16,8 @@ use nut108_core::protocol::ANCHOR_COUNT;
 use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS, ViaCommand};
 use nut108_core::transport::{HidTransport, TransportProvider};
 use nut108_core::types::{
-    ArrowLightAction, DeviceCapabilities, DeviceInfo, FirmwareKind, HsColor, Keymap, LightingState,
+    ArrowLightAction, DeviceCapabilities, DeviceInfo, DeviceStatus, FirmwareKind, HsColor, Keymap,
+    LightingState,
 };
 
 use crate::apply::{ApplyContext, ApplyPlan, ApplyProgress, ApplyReport};
@@ -160,6 +161,19 @@ pub enum Request {
         /// 回执。
         reply: Sender<Result<()>>,
     },
+    /// 读设备状态（`0x2E`，固件 69.1.0 起）。
+    DeviceStatus(Sender<Result<DeviceStatus>>),
+    /// 读一段当前灯色（`0x2D`，单包最多 9 颗，只读预览）。
+    ReadLedColors {
+        /// 起始逻辑灯下标。
+        start: u8,
+        /// 本包颗数。
+        count: u8,
+        /// 回执。
+        reply: Sender<Result<Vec<[u8; 3]>>>,
+    },
+    /// 读全部 130 颗当前灯色（15 包）。
+    ReadAllLedColors(Sender<Result<Vec<[u8; 3]>>>),
     /// 取当前能力集合；未握手时为 `None`。
     Capabilities(Sender<Result<Option<DeviceCapabilities>>>),
     /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
@@ -552,6 +566,63 @@ impl<T: HidTransport> Actor<T> {
         result
     }
 
+    /// 读设备状态（`0x2E`）。
+    ///
+    /// 只读一包，不进写事务。推流期间也允许：actor 的每帧（3×`0x24` + `0x2B`
+    /// + `0x2A`）是一条命令，状态查询只会落在两帧之间，不会插进帧内部。
+    fn device_status(&mut self) -> Result<DeviceStatus> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能查询设备状态",
+                self.state
+            )));
+        }
+        let result = self.session.device_status();
+        if !self.session.is_alive() {
+            self.set_state(DeviceState::Disconnected);
+        }
+        result
+    }
+
+    /// 读一段当前灯色（`0x2D`）。
+    fn read_led_colors(&mut self, start: u8, count: u8) -> Result<Vec<[u8; 3]>> {
+        self.ensure_color_read_idle()?;
+        let result = self.session.read_led_colors(start, count);
+        if !self.session.is_alive() {
+            self.set_state(DeviceState::Disconnected);
+        }
+        result
+    }
+
+    /// 读全部 130 颗当前灯色（15 包）。
+    fn read_all_led_colors(&mut self) -> Result<Vec<[u8; 3]>> {
+        self.ensure_color_read_idle()?;
+        let result = self.session.read_all_led_colors();
+        if !self.session.is_alive() {
+            self.set_state(DeviceState::Disconnected);
+        }
+        result
+    }
+
+    /// 读色的前置条件：设备就绪且没在推流。
+    ///
+    /// 律动期间读 130 颗要 15 个往返（2.4G 约 305 ms），会把推流节奏拉出一个
+    /// 明显空档 —— 固件协议里已经写明「不要在 30 fps 推流路径里读色」。
+    fn ensure_color_read_idle(&self) -> Result<()> {
+        if self.state != DeviceState::Ready {
+            return Err(Error::DeviceBusy(format!(
+                "当前状态 {:?}，不能读当前灯色",
+                self.state
+            )));
+        }
+        if self.streaming.is_some() {
+            return Err(Error::DeviceBusy(
+                "律动推流中不能读当前灯色，请先停止律动".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// 写事务唯一出口。
     fn end_transaction(&mut self) {
         let next = if self.session.is_alive() {
@@ -733,6 +804,19 @@ impl<T: HidTransport> Actor<T> {
             }
             Request::PulseArrowLight { action, reply } => {
                 let _ = reply.send(self.pulse_arrow_light(action));
+            }
+            Request::DeviceStatus(reply) => {
+                let _ = reply.send(self.device_status());
+            }
+            Request::ReadLedColors {
+                start,
+                count,
+                reply,
+            } => {
+                let _ = reply.send(self.read_led_colors(start, count));
+            }
+            Request::ReadAllLedColors(reply) => {
+                let _ = reply.send(self.read_all_led_colors());
             }
             Request::Capabilities(reply) => {
                 let _ = reply.send(Ok(self.capabilities.clone()));
@@ -1025,6 +1109,25 @@ impl RuntimeClient {
     /// 发一次方向键装饰灯脉冲（固件 69.0.3 起支持）。
     pub fn pulse_arrow_light(&self, action: ArrowLightAction) -> Result<()> {
         self.call(|reply| Request::PulseArrowLight { action, reply })
+    }
+
+    /// 读设备状态（`0x2E`，固件 69.1.0 起）。
+    pub fn device_status(&self) -> Result<DeviceStatus> {
+        self.call(Request::DeviceStatus)
+    }
+
+    /// 读一段当前灯色（`0x2D`，单包最多 9 颗，只读预览）。
+    pub fn read_led_colors(&self, start: u8, count: u8) -> Result<Vec<[u8; 3]>> {
+        self.call(|reply| Request::ReadLedColors {
+            start,
+            count,
+            reply,
+        })
+    }
+
+    /// 读全部 130 颗当前灯色（15 包；律动运行时会被拒绝）。
+    pub fn read_all_led_colors(&self) -> Result<Vec<[u8; 3]>> {
+        self.call(Request::ReadAllLedColors)
     }
 
     /// 取当前能力集合；未握手或已断开时为 `None`。

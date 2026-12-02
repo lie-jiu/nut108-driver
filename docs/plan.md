@@ -2,7 +2,7 @@
 
 > 更新：2026-12-02。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 保留作逻辑参考，`App` 已不再引用，详见 [ui-skeleton.md](ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 48 项断言，web vitest 现为 22 项；真机门禁口径仍以 [HANDOFF.md](HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
+> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 保留作逻辑参考，`App` 已不再引用，详见 [ui-skeleton.md](ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 52 项断言，web vitest 现为 22 项；真机门禁口径仍以 [HANDOFF.md](HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
 >
@@ -31,7 +31,7 @@
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
 | M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(22)/build、UI 冒烟通过（脚本现 48 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
 | 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 保留作逻辑参考，`App` 已不再引用。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 48 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 22 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
-| M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研完成 + 固件 69.1.0 已刷机验证（0x2D/0x2E 全通过），驱动侧待接入 |
+| M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研完成 + 固件 69.1.0 已刷机验证（0x2D/0x2E 全通过），**驱动侧已接入（CLI `status`/`colors`、GUI 连接徽章与只读读色，冒烟 52/52）** |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
@@ -735,6 +735,8 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 **命令号已定（2026-12-02）**：`0x21`–`0x2C` 全占（`0x21` 另有 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用；`0x16`–`0x20` 属 VIA 保留段不用；`0x2D`/`0x2E` 在 69.0.3 上实测回 `0xFF`，确认空闲。
 
 **固件 69.1.0 已出包刷机、真机验证通过（2026-12-02 19:20）**：tag `v69.1.0-rc1`，CI `46869530296`（1m50s），bin 68736 B / SHA256 `450d35b3…8543`；269 页逐页读回，`probe` 回 69.1.0，刷后 5 层键位 0 差异。`0x2E` 回 `2e 00 64 00 01 00 03`（bat 100 / USB / USB / md_state 3 / flags 0x03）；`0x2D` 读 9 灯正常，`count=10`→254、`127+9`→253、`121+9`(130 边界)→通过；compact `29 01` 后 `27` 回 21、`29 00` 后回 130；接管 `25` 后 flags `0x07`、`26` 后回 `0x03`。**实测结论**：USB 下 `md_state=DISCONNECTED`、`bat` 恒 100，印证「USB 不显示电量」。**驱动侧可以接入**：`SrgbCommand` 加两号、`DeviceCapabilities` 加 `supports_led_readback`/`supports_device_status`（≥69.1.0）、`Error::Unhandled`、CLI `status`/`colors`。**2.4G 已验**：`2E` 回 `devs=6/transport=2/md_state=2`；单连接 30/30、p50 **20 ms**；全量读色 15 包 **305 ms**、compact 3 包 **63 ms**。**短连接陷阱**：CLI 每次新开进程不 drain 时约 15% 拿到迟包，长连接不受影响。未验：接管期电量刷新、读色与推流并发、蓝牙枚举。
+
+**驱动侧落地（2026-12-02）**：core 两号与编解码 + `DeviceStatus`；runtime 三方法（全量 15 包分页、推流中禁读色）+ 握手前 `drain_pending()`；CLI `nut108 status` / `nut108 colors`；Tauri `device_status` / `read_led_colors`；web 顶栏连接徽章（2 s 轮询）与灯效页 130 格只读色条。真机 USB 下 `status` 回「USB 有线 / 充电中 / 接管 否」、`colors` 读满 130 颗（连接后 64 ms）；`Error::Unhandled` 未引入（按版本位判能力，保留原 `Protocol` 分类）。
 
 ## 11. 测试策略
 

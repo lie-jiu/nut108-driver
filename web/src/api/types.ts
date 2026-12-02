@@ -167,6 +167,35 @@ export interface DeviceCapabilities {
   supports_levels: boolean;
   /** 69.0.3 起：`0x2C` 方向键装饰灯脉冲。 */
   supports_arrow_light: boolean;
+  /** 69.1.0 起：`0x2D` 读当前灯色。 */
+  supports_led_readback: boolean;
+  /** 69.1.0 起：`0x2E` 设备状态（电量/连接方式）。 */
+  supports_device_status: boolean;
+}
+
+export type ConnectionKind = "usb" | "bluetooth" | "wireless24" | "unknown";
+
+export type TransportKind = "none" | "usb" | "wireless";
+
+export type ModuleState = "none" | "pairing" | "connected" | "disconnected" | "reject";
+
+/**
+ * 设备状态（Rust `DeviceStatus` 原样序列化）。
+ *
+ * 电量只在 `transport === "wireless" && module === "connected"` 时可信：
+ * USB 直连时无线模块不在线，固件里的 `md_info.bat` 恒为初值 100。
+ */
+export interface DeviceStatus {
+  battery: number;
+  connection: ConnectionKind;
+  bluetooth_channel: number | null;
+  transport: TransportKind;
+  module: ModuleState;
+  charging: boolean;
+  full: boolean;
+  srgb_active: boolean;
+  compact: boolean;
+  levels_valid: boolean;
 }
 
 export interface Keymap {

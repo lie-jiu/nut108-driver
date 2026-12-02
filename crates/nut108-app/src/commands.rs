@@ -20,7 +20,9 @@ use nut108_core::keycode_table::{BASIC_KEYCODES, EXTENDED_KEYCODES};
 use nut108_core::keymap::KeyDiff;
 use nut108_core::layout::KeyLayout;
 use nut108_core::macros::{MacroAction, MacroSet};
-use nut108_core::types::{ArrowLightAction, DeviceCapabilities, HsColor, Keymap, LightingState};
+use nut108_core::types::{
+    ArrowLightAction, DeviceCapabilities, DeviceStatus, HsColor, Keymap, LightingState,
+};
 use nut108_runtime::Snapshot;
 use nut108_runtime::actor::RuntimeClient;
 use nut108_runtime::apply::{
@@ -401,6 +403,25 @@ pub async fn device_capabilities(
 ) -> ApiResult<Option<DeviceCapabilities>> {
     let app_state = state.inner().clone();
     run_blocking(move || with_client(&app_state, RuntimeClient::capabilities)).await
+}
+
+/// 设备状态（`0x2E`，固件 69.1.0 起）：电量 / 连接方式 / 充电与接管标志。
+///
+/// 只读一包，不进写事务，也不弹确认。UI 用它渲染连接徽章：USB 有线不显示电量
+/// （无线模块不在线，固件值是初值），2.4G 下才显示百分比。
+#[tauri::command]
+pub async fn device_status(state: State<'_, AppState>) -> ApiResult<DeviceStatus> {
+    let app_state = state.inner().clone();
+    run_blocking(move || with_client(&app_state, RuntimeClient::device_status)).await
+}
+
+/// 读全部 130 颗当前实际灯色（`0x2D`，只读预览，不写设备）。
+///
+/// 律动推流中会被 runtime 拒绝（15 包查询会拉出明显空档）；前端据此提示先停律动。
+#[tauri::command]
+pub async fn read_led_colors(state: State<'_, AppState>) -> ApiResult<Vec<[u8; 3]>> {
+    let app_state = state.inner().clone();
+    run_blocking(move || with_client(&app_state, RuntimeClient::read_all_led_colors)).await
 }
 
 #[tauri::command]

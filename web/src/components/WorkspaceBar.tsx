@@ -1,4 +1,5 @@
 import { Button, Text, Tooltip } from "@mantine/core";
+import { useEffect } from "react";
 
 import { STAGE_LABEL, type DeviceState } from "../api/types";
 import { useApp } from "../store/app";
@@ -27,7 +28,49 @@ export function WorkspaceBar({ onOpenSettings }: { onOpenSettings: () => void })
   const busy = useApp((state) => state.busy);
   const progress = useApp((state) => state.progress);
   const version = useApp((state) => state.version);
+  const deviceStatus = useApp((state) => state.deviceStatus);
+  const refreshDeviceStatus = useApp((state) => state.refreshDeviceStatus);
   const device = snapshot.device;
+
+  // 2 秒轮询一次状态（一包 0x2E，约 3 ms）。只读、不进写事务；设备未就绪时不发。
+  useEffect(() => {
+    if (snapshot.state !== "ready") {
+      return;
+    }
+    void refreshDeviceStatus();
+    const timer = window.setInterval(() => {
+      void refreshDeviceStatus();
+    }, 2000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [snapshot.state, refreshDeviceStatus]);
+
+  const statusBadge = (() => {
+    if (!device || !deviceStatus) {
+      return null;
+    }
+    const parts: string[] = [];
+    if (deviceStatus.connection === "usb") {
+      parts.push("USB 有线");
+    } else if (deviceStatus.connection === "wireless24") {
+      parts.push("2.4G");
+    } else if (deviceStatus.connection === "bluetooth") {
+      parts.push(`蓝牙${deviceStatus.bluetooth_channel ?? ""}（不支持）`);
+    } else {
+      parts.push("未知连接");
+    }
+    // 电量只在无线已连接时可信：USB 直连下固件值是初值 100
+    if (deviceStatus.transport === "wireless" && deviceStatus.module === "connected") {
+      parts.push(`${deviceStatus.battery}%`);
+    }
+    if (deviceStatus.full) {
+      parts.push("已充满");
+    } else if (deviceStatus.charging) {
+      parts.push("充电中");
+    }
+    return parts.join(" · ");
+  })();
 
   const progressText =
     progress && progress.status === "started" ? ` · ${STAGE_LABEL[progress.stage]}` : "";
@@ -49,6 +92,11 @@ export function WorkspaceBar({ onOpenSettings }: { onOpenSettings: () => void })
             ? `${STATE_LABEL[snapshot.state]} · ${device.product_name || "NUT108"}`
             : STATE_LABEL[snapshot.state]}
         </span>
+        {statusBadge ? (
+          <span className="wb-status-badge" data-testid="device-status-badge">
+            {statusBadge}
+          </span>
+        ) : null}
         {device ? (
           <span className="wb-device-meta">
             VID:PID {device.vendor_id.toString(16).toUpperCase()}:

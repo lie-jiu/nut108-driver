@@ -22,7 +22,7 @@ use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
-use nut108_core::protocol::{MATRIX_COLS, MATRIX_ROWS};
+use nut108_core::protocol::{LOGICAL_LED_COUNT, MATRIX_COLS, MATRIX_ROWS, MAX_LEDS_PER_PACKET};
 use nut108_core::types::{ArrowLightAction, HsColor, LightingState, MacroBuffer};
 use nut108_runtime::apply::{ApplyPlan, StageStatus, capture_profile};
 use nut108_runtime::connect::{connect, connect_reconnecting, data_dir};
@@ -136,6 +136,24 @@ enum Command {
     Dfu {
         #[command(subcommand)]
         action: dfu::DfuAction,
+    },
+    /// 设备状态：电量、连接方式、充电与接管标志（固件 69.1.0 起）
+    Status {
+        /// 输出 JSON 而不是表格
+        #[arg(long)]
+        json: bool,
+    },
+    /// 读取设备当前实际灯色（只读预览，固件 69.1.0 起）
+    Colors {
+        /// 起始逻辑灯下标 0–129
+        #[arg(long, default_value_t = 0)]
+        start: u8,
+        /// 读取颗数；省略或 0 表示读到末尾
+        #[arg(long, default_value_t = 0)]
+        count: u8,
+        /// 输出 JSON 而不是表格
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -498,6 +516,8 @@ fn run(command: Command, portable: bool) -> Result<()> {
         ),
         Command::Profile { action } => profile(action, portable),
         Command::Dfu { action } => dfu::run(action),
+        Command::Status { json } => status(json),
+        Command::Colors { start, count, json } => colors(start, count, json),
     }
 }
 
@@ -769,6 +789,8 @@ fn probe(json: bool) -> Result<()> {
             caps.supports_compact, caps.supports_frame_commit, caps.supports_levels
         );
         println!("装饰灯      0x2C {}", caps.supports_arrow_light);
+        println!("读色        0x2D {}", caps.supports_led_readback);
+        println!("状态        0x2E {}", caps.supports_device_status);
         println!("层数        {}", caps.layers);
         println!(
             "宏          {} 条 / {} 字节",
@@ -781,6 +803,97 @@ fn probe(json: bool) -> Result<()> {
     }
 
     connection.close();
+    Ok(())
+}
+
+fn status(json: bool) -> Result<()> {
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    let result = connection.client.device_status();
+    connection.close();
+    let status = result?;
+
+    if json {
+        let payload = serde_json::json!({
+            "firmware_version": handshake.info.firmware_version,
+            "label": status.label(),
+            "status": status,
+            "battery_display": status.battery_display(),
+            "charging_label": status.charging_label(),
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+        return Ok(());
+    }
+
+    println!(
+        "固件        {}",
+        handshake.info.firmware_version.as_deref().unwrap_or("—")
+    );
+    println!("连接        {}", status.label());
+    match status.battery_display() {
+        Some(percent) => println!("电量        {percent}%"),
+        None => println!("电量        —（USB 有线时无线模块不在线，固件值不可信）"),
+    }
+    println!("充电        {}", status.charging_label());
+    println!(
+        "接管        {} / compact {} / 电平 {}",
+        if status.srgb_active { "是" } else { "否" },
+        if status.compact { "是" } else { "否" },
+        if status.levels_valid {
+            "有效"
+        } else {
+            "未收到"
+        }
+    );
+    Ok(())
+}
+
+fn colors(start: u8, count: u8, json: bool) -> Result<()> {
+    let remaining = LOGICAL_LED_COUNT.saturating_sub(u16::from(start));
+    let total = if count == 0 {
+        remaining
+    } else {
+        u16::from(count)
+    };
+    if total > remaining {
+        return Err(Error::Protocol(format!(
+            "读取区间 {start}..{} 超出上限 {LOGICAL_LED_COUNT}",
+            u16::from(start) + total
+        )));
+    }
+
+    let connection = connect()?;
+    let result = (|| -> Result<Vec<[u8; 3]>> {
+        let mut colors = Vec::with_capacity(total as usize);
+        let end = u16::from(start) + total;
+        let mut cursor = u16::from(start);
+        while cursor < end {
+            let chunk = (end - cursor).min(MAX_LEDS_PER_PACKET as u16) as u8;
+            colors.extend(connection.client.read_led_colors(cursor as u8, chunk)?);
+            cursor += u16::from(chunk);
+        }
+        Ok(colors)
+    })();
+    connection.close();
+    let colors = result?;
+
+    if json {
+        let payload = serde_json::json!({
+            "start": start,
+            "count": colors.len(),
+            "colors": colors,
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+        return Ok(());
+    }
+
+    println!("下标   R   G   B   十六进制");
+    for (offset, [r, g, b]) in colors.iter().enumerate() {
+        println!(
+            "{:4}  {r:3} {g:3} {b:3}   #{r:02X}{g:02X}{b:02X}",
+            u16::from(start) + offset as u16
+        );
+    }
     Ok(())
 }
 

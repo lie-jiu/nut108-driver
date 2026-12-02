@@ -9,14 +9,15 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
     ANCHOR_COUNT, ArrowLightStatus, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET,
-    REPORT_SIZE, SrgbCommand, ViaCommand, encode_arrow_light, encode_frame_commit, encode_levels,
+    REPORT_SIZE, SrgbCommand, ViaCommand, decode_device_status, decode_led_colors,
+    encode_arrow_light, encode_frame_commit, encode_led_colors_query, encode_levels,
     encode_stream_packet, encode_write, validate_response,
 };
 use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
 use nut108_core::types::{
-    ArrowLightAction, DeviceCapabilities, DeviceInfo, FirmwareKind, FirmwareVersion, HsColor,
-    Keymap, LightingState,
+    ArrowLightAction, DeviceCapabilities, DeviceInfo, DeviceStatus, FirmwareKind, FirmwareVersion,
+    HsColor, Keymap, LightingState,
 };
 
 /// 握手结果。
@@ -107,8 +108,27 @@ impl<T: HidTransport> Session<T> {
         self.transport.read(timeout_ms)
     }
 
+    /// 丢弃设备 / 无线 dongle 里残留的旧响应。
+    ///
+    /// 2.4G dongle 会缓存上一个进程退出前没被消费的 raw 响应：CLI 每次新开进程，
+    /// 下一次打开时可能先读到旧包，表现为「响应命令号 0x26 与请求 0x11 不符」。
+    /// 握手前清一遍（最多 8 帧、每帧等 1 ms），长连接不受影响。
+    pub fn drain_pending(&mut self) {
+        for _ in 0..8 {
+            match self.transport.read(1) {
+                Ok(_) => continue,
+                Err(Error::Transport(_)) => {
+                    self.alive = false;
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+    }
+
     /// 标准 VIA 握手：协议版本、层数、宏容量、固件类型。
     pub fn handshake(&mut self) -> Result<Handshake> {
+        self.drain_pending();
         let protocol =
             self.transact(&[ViaCommand::GetProtocolVersion.code()], DEFAULT_TIMEOUT_MS)?;
         self.via_protocol = u16::from_be_bytes([protocol[1], protocol[2]]);
@@ -479,6 +499,44 @@ impl<T: HidTransport> Session<T> {
     #[must_use]
     pub fn via_protocol(&self) -> u16 {
         self.via_protocol
+    }
+
+    /// 读设备状态（`0x2E`，固件 69.1.0 起）。
+    ///
+    /// 电量、连接方式与接管标志一包返回。固件会自己补一次 `INQVOL`（节流 1 s），
+    /// 所以接管期间（`housekeeping_task_user` 被短路）也能拿到新值。
+    pub fn device_status(&mut self) -> Result<DeviceStatus> {
+        let response = self.transact(&[SrgbCommand::GetDeviceStatus.code()], DEFAULT_TIMEOUT_MS)?;
+        decode_device_status(&response)
+    }
+
+    /// 读一段当前灯色（`0x2D`，单包最多 9 颗，索引固定 130 语义）。
+    pub fn read_led_colors(&mut self, start: u8, count: u8) -> Result<Vec<[u8; 3]>> {
+        let payload = encode_led_colors_query(start, count)?;
+        let response = self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        Ok(decode_led_colors(&response)?.colors)
+    }
+
+    /// 读全部 130 颗当前灯色（15 包）。
+    ///
+    /// 只读预览用途：USB 约 15 ms，2.4G 实测约 305 ms。**不要放进 30 fps 推流
+    /// 路径**——15 包查询会打乱 `0x24` → `0x2A` 的帧序，律动期间由上层禁用。
+    pub fn read_all_led_colors(&mut self) -> Result<Vec<[u8; 3]>> {
+        let mut colors = Vec::with_capacity(LOGICAL_LED_COUNT as usize);
+        let mut start = 0u16;
+        while start < LOGICAL_LED_COUNT {
+            let count = (LOGICAL_LED_COUNT - start).min(MAX_LEDS_PER_PACKET as u16) as u8;
+            let chunk = self.read_led_colors(start as u8, count)?;
+            if chunk.len() != usize::from(count) {
+                return Err(Error::Protocol(format!(
+                    "读色 {start} 返回 {} 颗，期望 {count}",
+                    chunk.len()
+                )));
+            }
+            colors.extend(chunk);
+            start += u16::from(count);
+        }
+        Ok(colors)
     }
 
     /// 读一段 keymap 缓冲（`0x12`），返回 `len` 字节。
@@ -939,5 +997,48 @@ mod tests {
         let handshake = session.handshake().expect("新句柄应能握手");
         assert_eq!(handshake.info.via_protocol, 12);
         assert_eq!(handshake.capabilities.layers, 5);
+    }
+
+    #[test]
+    fn device_status_decodes_wireless_fields() {
+        let mut session = Session::new(ScriptedTransport::new([Step::response(
+            0x2E,
+            &[(1, 0), (2, 78), (3, 6), (4, 2), (5, 2), (6, 0x02)],
+        )]));
+        let status = session.device_status().expect("状态查询成功");
+        assert_eq!(status.battery_display(), Some(78));
+        assert_eq!(status.label(), "2.4G 已连接");
+        assert!(status.full);
+        assert!(!status.charging);
+    }
+
+    #[test]
+    fn read_all_led_colors_pages_nine_per_packet() {
+        let script: Vec<Step> = (0..15)
+            .map(|page| {
+                let start = page * 9;
+                let count = if page == 14 { 4 } else { 9 };
+                let mut fields = vec![(1, start as u8), (2, count as u8), (3, 0)];
+                for offset in 0..count {
+                    let base = 4 + offset * 3;
+                    fields.push((base, (start + offset) as u8));
+                    fields.push((base + 1, 0));
+                    fields.push((base + 2, 0));
+                }
+                Step::response(0x2D, &fields)
+            })
+            .collect();
+        let mut session = Session::new(ScriptedTransport::new(script));
+        let colors = session.read_all_led_colors().expect("15 包读色");
+        assert_eq!(colors.len(), 130);
+        assert_eq!(colors[0], [0, 0, 0]);
+        assert_eq!(colors[129], [129, 0, 0]);
+    }
+
+    #[test]
+    fn read_led_colors_rejects_oversize_packet() {
+        let mut session = Session::new(ScriptedTransport::new([]));
+        let error = session.read_led_colors(0, 10).unwrap_err();
+        assert_eq!(error.code(), "protocol");
     }
 }
