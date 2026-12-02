@@ -17,11 +17,11 @@
 
 | 事实 | 代码位置 | 后果 |
 |---|---|---|
-| 3D 颜色来自 `displayRgb`（记录 0 的 HS 值），不是设备实际输出 | `web/src/App.tsx:133` `colorOf`、`:148` `anchorColors` | 灯效模式/亮度/律动帧都不体现 |
+| 3D 颜色来自 `displayRgb`（记录 0 的 HS 值），不是设备实际输出 | `web/src/App.tsx:132` `colorOf`、`:148` `anchorColors` | 灯效模式/亮度/律动帧都不体现 |
 | 非涂色模式传的是中性灰 `toneOf`，键帽根本不吃 RGB | `web/src/App.tsx:245`、`lib/keycapTheme.ts:32` | 灯效页只有前灯条和（涂色模式下的）键帽有颜色 |
 | 涂色模式才用 `colorOfHsl` 把颜色烤进键帽纹理 | `via-keyboard.tsx:1015-1023`、`:266` `Keycap` | 每键一张 canvas 纹理；**不能**按帧重建 |
 | 装饰灯固定示意色 | `via-keyboard.tsx:1043` | 与固件事实一致：D2 外部芯片，无读回 |
-| 律动只把 21 段电平推给 UI | `crates/nut108-app/src/commands.rs:1191` `emit_levels`（100 ms 节流） | 颜色从未出过后端 |
+| 律动只把 21 段电平推给 UI | `crates/nut108-app/src/commands.rs:1189` `emit_levels`（100 ms 节流） | 颜色从未出过后端 |
 
 ## 2. 带宽与帧率（实测，决定"实时"能做到多少）
 
@@ -246,13 +246,13 @@ target\release\nut108-app.exe
 
 | 内容 | 位置 |
 |---|---|
-| 律动帧循环 / 电平节流 | `crates/nut108-app/src/commands.rs:1191`、`:1270` 起 |
+| 律动帧循环 / 电平节流 | `crates/nut108-app/src/commands.rs:1189`（电平）、`:1309`（帧循环） |
 | `RhythmStatus` | `crates/nut108-app/src/state.rs:53` |
 | 全量展开（现有，未做 rank 遮罩） | `crates/nut108-audio/src/analysis.rs:114` `full_colors` |
 | 固件展开真值 | `nut108-signalrgb/firmware/src/signalrgb/signalrgb.c:131-166`（`anchor_key_count` / `key_rank`） |
 | 布局类型 | `crates/nut108-core/src/layout.rs:300` |
 | fixture（键 + 锚点 + key_anchor） | `fixtures/layout/nut108-layout.json` |
-| 3D 颜色入口 | `web/src/App.tsx:133/148/238` |
+| 3D 颜色入口 | `web/src/App.tsx:132/148/238` |
 | 键帽 / 前灯条 / 装饰灯 | `web/src/components/keyboard3d/via-keyboard.tsx:266/850/1043` |
 | 2D 回退 | `web/src/components/Keyboard2D.tsx:22` |
 | 前端事件订阅 | `web/src/store/app.ts:347-390` |
