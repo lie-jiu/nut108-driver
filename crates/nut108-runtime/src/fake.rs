@@ -43,7 +43,9 @@ pub struct ScriptedTransport {
     info: TransportInfo,
     script: VecDeque<Step>,
     written: Vec<[u8; WRITE_SIZE]>,
-    pending: Option<Step>,
+    /// 已发出、未读走的响应。用队列而不是单槽：先发后收（流水线）时同一个
+    /// 写序列里会有多包在途，单槽会被后一次 `write` 覆盖成错误的回包。
+    pending: VecDeque<Step>,
 }
 
 impl ScriptedTransport {
@@ -54,7 +56,7 @@ impl ScriptedTransport {
             info: TransportInfo::new("fake://nut108", "NUT108 (fake)", 0x342D, 0xE554, 1),
             script: script.into_iter().collect(),
             written: Vec::new(),
-            pending: None,
+            pending: VecDeque::new(),
         }
     }
 
@@ -93,15 +95,13 @@ impl HidTransport for ScriptedTransport {
                     _ => unreachable!(),
                 }));
             }
-            self.pending = Some(step);
-        } else {
-            self.pending = None;
+            self.pending.push_back(step);
         }
         Ok(())
     }
 
     fn read(&mut self, timeout_ms: u64) -> Result<Vec<u8>> {
-        match self.pending.take() {
+        match self.pending.pop_front() {
             Some(Step::Response(bytes)) | Some(Step::Malformed(bytes)) => Ok(bytes),
             Some(Step::Timeout) | None => Err(Error::Timeout(timeout_ms)),
             Some(Step::TransportError(message)) => Err(Error::Transport(message)),

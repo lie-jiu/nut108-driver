@@ -942,7 +942,7 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
     }
     for (const [index, item] of items.entries()) {
       const base = (item.sourceIndex < 0 ? brightest : item.sourceIndex) * 3;
-      // 回读只有 1–8 Hz，逐帧 lerp 到目标色，避免一跳一跳。
+      // 回读 USB 约 30 Hz（2.4G 1 Hz），仍逐帧 lerp：帧间隔抖动时不跳色。
       const currentRed = smoothed[base] ?? 0;
       const currentGreen = smoothed[base + 1] ?? 0;
       const currentBlue = smoothed[base + 2] ?? 0;

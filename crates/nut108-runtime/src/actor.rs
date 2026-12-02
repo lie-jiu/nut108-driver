@@ -174,6 +174,14 @@ pub enum Request {
     },
     /// 读全部 130 颗当前灯色（15 包）。
     ReadAllLedColors(Sender<Result<Vec<[u8; 3]>>>),
+    /// 读全部 130 颗当前灯色，允许先发后收（实时预览用）。
+    ReadAllLedColorsPipelined {
+        /// 在途未完成包上限：1 等价于一包一发一收，上限见
+        /// [`crate::session::COLOR_READ_WINDOW_MAX`]。
+        window: u8,
+        /// 回执。
+        reply: Sender<Result<Vec<[u8; 3]>>>,
+    },
     /// 取当前能力集合；未握手时为 `None`。
     Capabilities(Sender<Result<Option<DeviceCapabilities>>>),
     /// 立刻尝试重连（只在 `Disconnected` 时有意义）。
@@ -599,9 +607,16 @@ impl<T: HidTransport> Actor<T> {
     }
 
     /// 读全部 130 颗当前灯色（15 包）。
-    fn read_all_led_colors(&mut self) -> Result<Vec<[u8; 3]>> {
+    ///
+    /// `window > 1` 时为流水线：先把最多 `window` 个查询发出去再按序收，
+    /// 省掉每包的等待往返。只读预览用，律动推流期间会被拒绝。
+    fn read_all_led_colors(&mut self, window: usize) -> Result<Vec<[u8; 3]>> {
         self.ensure_color_read_idle()?;
-        let result = self.session.read_all_led_colors();
+        let result = if window <= 1 {
+            self.session.read_all_led_colors()
+        } else {
+            self.session.read_all_led_colors_pipelined(window)
+        };
         if !self.session.is_alive() {
             self.set_state(DeviceState::Disconnected);
         }
@@ -820,7 +835,10 @@ impl<T: HidTransport> Actor<T> {
                 let _ = reply.send(self.read_led_colors(start, count));
             }
             Request::ReadAllLedColors(reply) => {
-                let _ = reply.send(self.read_all_led_colors());
+                let _ = reply.send(self.read_all_led_colors(1));
+            }
+            Request::ReadAllLedColorsPipelined { window, reply } => {
+                let _ = reply.send(self.read_all_led_colors(usize::from(window)));
             }
             Request::Capabilities(reply) => {
                 let _ = reply.send(Ok(self.capabilities.clone()));
@@ -1132,6 +1150,13 @@ impl RuntimeClient {
     /// 读全部 130 颗当前灯色（15 包；律动运行时会被拒绝）。
     pub fn read_all_led_colors(&self) -> Result<Vec<[u8; 3]>> {
         self.call(Request::ReadAllLedColors)
+    }
+
+    /// 读全部 130 颗当前灯色，允许先发后收（实时预览按帧率取用）。
+    ///
+    /// `window` 是在途未完成包上限，1 与 [`Self::read_all_led_colors`] 等价。
+    pub fn read_all_led_colors_pipelined(&self, window: u8) -> Result<Vec<[u8; 3]>> {
+        self.call(|reply| Request::ReadAllLedColorsPipelined { window, reply })
     }
 
     /// 取当前能力集合；未握手或已断开时为 `None`。

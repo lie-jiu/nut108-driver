@@ -503,7 +503,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   <Text size="xs" c="dimmed">
                     {deviceStatus?.transport === "wireless"
                       ? "2.4G 约 1 Hz，可能有顿挫"
-                      : "USB 约 8 Hz；律动时自动让路"}
+                      : "USB 约 30 Hz；律动时自动让路"}
                   </Text>
                 </div>
                 <Switch

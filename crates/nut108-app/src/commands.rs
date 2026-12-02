@@ -1009,15 +1009,30 @@ fn rhythm_is_running(state: &AppState) -> bool {
     })
 }
 
-/// 固件效果回读线程：USB 约 8 Hz、2.4G 约 1 Hz，律动/写事务/隐藏窗口时让路。
+/// 固件灯效回读的帧间隔：USB 追 30 fps，2.4G 受 dongle 吞吐限制仍是 1 Hz。
+const LED_PREVIEW_PERIOD_USB: Duration = Duration::from_millis(33);
+const LED_PREVIEW_PERIOD_WIRELESS: Duration = Duration::from_millis(1000);
+/// 回读错误时的最长间隔：连续失败要退让，别把 actor 占满。
+const LED_PREVIEW_PERIOD_MAX: Duration = Duration::from_millis(500);
+/// 读色流水线窗口：真机 USB 实测 8 包在途仍 0 掉包，整帧 26 ms。
+const LED_PREVIEW_WINDOW: u8 = 8;
+
+/// 固件效果回读线程：USB 约 30 fps、2.4G 约 1 Hz，律动/隐藏窗口时让路。
+///
+/// 节拍按**绝对时间**推进：读帧本身的 26–30 ms 算进周期，不再「读完再睡满
+/// 120 ms」—— 旧写法把整帧固定压到 5–7 fps。读失败时周期翻倍退让到
+/// [`LED_PREVIEW_PERIOD_MAX`]，成功一帧立刻回到目标帧率。
 fn led_preview_loop(app: AppHandle, state: AppState, stop: Arc<AtomicBool>, client: RuntimeClient) {
-    let interval = match client.device_status() {
-        Ok(status) if status.transport == Transport::Wireless => Duration::from_millis(1000),
-        _ => Duration::from_millis(120),
+    let (period, window) = match client.device_status() {
+        Ok(status) if status.transport == Transport::Wireless => (LED_PREVIEW_PERIOD_WIRELESS, 1),
+        _ => (LED_PREVIEW_PERIOD_USB, LED_PREVIEW_WINDOW),
     };
+    let mut interval = period;
+    let mut next = Instant::now();
     while !stop.load(Ordering::Acquire) {
         if !preview_window_visible(&app) || rhythm_is_running(&state) {
             thread::sleep(Duration::from_millis(100));
+            next = Instant::now();
             continue;
         }
         let snapshot = client
@@ -1025,22 +1040,34 @@ fn led_preview_loop(app: AppHandle, state: AppState, stop: Arc<AtomicBool>, clie
             .unwrap_or_else(|_| Snapshot::disconnected());
         if snapshot.state != DeviceState::Ready {
             thread::sleep(Duration::from_millis(200));
+            next = Instant::now();
+            interval = period;
             continue;
         }
-        if let Ok(colors) = client.read_all_led_colors()
-            && colors.len() == 130
-        {
-            emit_led_frame(
-                &app,
-                &state,
-                LedFrameSource::Readback,
-                &colors,
-                None,
-                "effect",
-                false,
-            );
+        match client.read_all_led_colors_pipelined(window) {
+            Ok(colors) if colors.len() == 130 => {
+                emit_led_frame(
+                    &app,
+                    &state,
+                    LedFrameSource::Readback,
+                    &colors,
+                    None,
+                    "effect",
+                    false,
+                );
+                interval = period;
+            }
+            _ => {
+                interval = (interval * 2).min(LED_PREVIEW_PERIOD_MAX);
+            }
         }
-        thread::sleep(interval);
+        next += interval;
+        let now = Instant::now();
+        if next > now {
+            thread::sleep(next - now);
+        } else {
+            next = now;
+        }
     }
 }
 

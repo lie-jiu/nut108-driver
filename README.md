@@ -80,7 +80,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | [docs/HANDOFF.md](docs/HANDOFF.md) | **新会话入口**：现状、真机事实、CLI、门禁、剩余项、坑清单 |
 | [docs/baseline/m1b-results.md](docs/baseline/m1b-results.md) | 真机全部实测结论、抓包对拍与未决项 |
 | [docs/design.md](docs/design.md) | 设计方案：现成方案调研、能力矩阵、协议边界、架构 |
-| [docs/plan-live-led-preview.md](docs/plan-live-led-preview.md) | 实时灯效预览：律动帧镜像、固件效果 0x2D 回读、底部漫反射渲染（P1/P2 已实现，USB 回读真机已验，律动同步性待验） |
+| [docs/plan-live-led-preview.md](docs/plan-live-led-preview.md) | 实时灯效预览：律动帧镜像、固件效果 0x2D 回读（USB 30 fps）、底部漫反射渲染（P1/P2 已实现，USB 回读真机已验，律动同步性待验） |
 | [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8（M1 拆 a/b）里程碑与验收标准、风险 |
 | [docs/business-logic.md](docs/business-logic.md) | 写事务、actor、索引映射、Profile 应用与错误语义 |
 | [docs/ui-skeleton.md](docs/ui-skeleton.md) | 单页工作台结构、组件边界、灯效模式口径与验收 |

@@ -107,14 +107,15 @@
 |---|---|
 | core | 新增 `preview.rs`；fixture 新增 `key_rank` / `anchor_key_count`（**直接从固件 `signalrgb.c` 解析**，row/col 推导会差 10 颗、y/x 推导差 2 颗）；单测逐字节对拍固件常量与 level 0/1/127/128/255 边界 |
 | app | `led-frame` 事件（source=stream/readback，seq，390 B 扁平 RGB，clear 信号）；律动线程 33 ms 节流镜像自己推的帧；暂停保留末帧、停止/断连发 clear 帧、窗口最小化不发；compact 按固件 rank 展开、full 直接用 130 色 |
-| app | `start_led_preview` / `stop_led_preview` / `led_preview_status`；`nut108-led-preview` 线程按 `0x2E.transport` 选 USB 120 ms / 2.4G 1000 ms，律动启动/断连自动停、非 Ready 让路；默认关闭 |
+| app | `start_led_preview` / `stop_led_preview` / `led_preview_status`；`nut108-led-preview` 线程按 `0x2E.transport` 选 USB 33 ms / 2.4G 1000 ms，读走 `read_all_led_colors_pipelined`（8 包在途），律动启动/断连自动停、非 Ready 让路；默认关闭 |
 | web | 模块级 `liveFrame` store（TTL 500 ms，不进 React）；3D `KeyGlow`（109 片 instanced、additive、逐帧 lerp）+ 前灯条 10 fps 重画 canvas；2D 10 fps 回退；灯色弹层开关与「律动镜像 / 固件回读」徽章。**真机修正**：光片 z 从 -2 改到 6（原位置被键帽遮住），暗色用 gamma 0.45 × 可调预览增益（默认 2.5×，1–4×，「灯色」弹层可改，仅显示不写设备）|
 | test | mock 按固件表发两种源；`ui-smoke` **59/59**（新增徽章、2D 实时色、停止消失、回读开关、装饰灯色板） |
 
 - **装饰灯**无读回通道：3D 里固定示意色，但可从「装饰灯」弹层手动切换（青/红/绿/蓝/紫/白/关，本地偏好、不写设备）；前灯条 21 锚点两条路都覆盖。Esc 的孤儿灯也没有逻辑索引，3D 光晕借当前最亮键色示意。P3（字透 / 灯板贴图 / Bloom）未做。
 - **门禁（2026-12-02 晚）**：`cargo fmt --check`、clippy `--all-targets -D warnings`、`cargo test --workspace`、`cargo check -p nut108-app --features tauri` 全绿；前端 typecheck / oxlint(0) / vitest 22 / build 通过；冒烟 59/59（mock + headless）。
 - **USB 真机已验（2026-12-02 22:00–22:45）**：回读 5–7 fps、键下光晕与前灯条跟随 `0x2D` 颜色；装饰灯色板切换（青→红）；Esc 补光；暗色预览增益默认 2.5× 下前灯条明显可见。定位并修复两处渲染问题：光片 z=-2 被键帽遮挡（改 6）、设备锚点仅 10–20/255（gamma + 可调增益）。
-- **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，须 `tauri build --no-bundle` 内嵌最新前端。
+- **回读帧率优化（2026-12-02 深夜，USB 真机 69.1.0）**：旧实现 `sleep(120 ms)` + 整帧 64–73 ms → 实测 5–7 fps。改成绝对节拍（33 ms 周期，读帧耗时算在周期内，失败翻倍退让到 500 ms）+ `Session::read_all_led_colors_pipelined(8)`（先发 8 个 `0x2D` 查询再按序收，逐包校验回显 `start`/`count`，错位整帧作废并清在途响应）。**20 s 实测 607 帧 = 30.3 fps、0 失败，单帧中位 25.6 ms / 最慢 31.9 ms**（原来整帧 73 ms，单帧上限 13.7 fps）。**GUI 端到端已复验**：release（`custom-protocol`）连真机，CDP 读徽章连续 9 s 为 30/31 fps。复测：`cargo run --release -p nut108-cli --example readback_bench`。CLI `colors` 仍走一包一发一收；2.4G 仍窗口 1 + 1 Hz。
+- **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、30 fps 回读连跑数小时对固件主循环的影响、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，release 构建须带 `--features tauri,custom-protocol`（否则会去连 dev server）。
 
 ## 1. 现状一句话
 
@@ -366,6 +367,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
 - **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。
 - **Tauri debug 构建走 `devUrl`**（`http://localhost:1420/`），不是 `web/dist`：窗口空白先查 `pnpm dev` 是否在跑。要验证打包进二进制的资源必须 `--release`。
+- **`--release` 也不够，必须带 `custom-protocol`**（2026-12-02 又踩一次）：`tauri::is_dev()` 等于 `!feature = "custom-protocol"`，只 `cargo build --release` 出来的 exe 仍去连 `localhost:1420`，页面是 Edge 的 `chrome-error://` +「localhost 拒绝连接」，CDP 里 `location.href` 一眼可辨。正确命令：`cargo build -p nut108-app --features tauri,custom-protocol --release`（或走 tauri CLI）；验证内嵌成功看 `location.href === "http://tauri.localhost/"`。
+- **回读帧率不是协议上限，是线程节拍**（2026-12-02）：`0x2D` 整帧 15 包，一包一发一收 73 ms，但「读完再 `sleep(120 ms)`」把周期推到 ~193 ms → 5–7 fps。改绝对节拍（33 ms，读帧耗时算进周期）+ `read_all_led_colors_pipelined(8)` 先发后收后为 30 fps（整帧 25 ms，物理上限约 40 fps）。窗口 8 已实测 600 帧零掉包；调大没有收益，调小（1）就退回一包一发一收。
 - **`generate_context!` 编译期要 `web/dist` 存在**，CI 的 rust job 得先构建前端；`cargo check -p nut108-app --features tauri` 在没有 dist 时直接失败。
 - `tauri-build` 的条件使用：`build.rs` 用 `#[cfg(feature = "tauri")]` 守住调用；Cargo 1.100 的 `unused_dependencies` manifest lint 不理解 cfg，会在默认 feature 下误报未使用。2026-11-30 起把它设为 optional build-dependency 并并入 `tauri` feature（`dep:tauri-build`），默认构建不编译它、无警告，`--features tauri` 下仍正常调用（两种组合均已验证）。旧笔记「Cargo 不支持 optional build-dependency」已过时。
 - `tauri-build` 每次生成 `crates/nut108-app/gen/schemas`，已加 `.gitignore`。

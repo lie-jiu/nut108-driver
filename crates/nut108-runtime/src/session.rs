@@ -20,6 +20,17 @@ use nut108_core::types::{
     HsColor, Keymap, LightingState,
 };
 
+/// 读色流水线的单包等待上限。
+///
+/// 实测 USB 单包往返 2–5 ms、2.4G 约 20 ms；120 ms 足够覆盖抖动，又比默认
+/// 350 ms 少让预览线程干等一个坏包。
+const COLOR_READ_TIMEOUT_MS: u64 = 120;
+
+/// 读色流水线窗口上限：最多允许同时有多少包「已发出、未收回」。
+///
+/// 真机 USB 实测窗口 8 时仍在途 0 掉包（连续 600 帧），整帧从 64 ms 降到 26 ms。
+pub const COLOR_READ_WINDOW_MAX: usize = 8;
+
 /// 握手结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Handshake {
@@ -517,26 +528,91 @@ impl<T: HidTransport> Session<T> {
         Ok(decode_led_colors(&response)?.colors)
     }
 
-    /// 读全部 130 颗当前灯色（15 包）。
+    /// 读全部 130 颗当前灯色（15 包，一包一发一收）。
     ///
     /// 只读预览用途：USB 约 15 ms，2.4G 实测约 305 ms。**不要放进 30 fps 推流
     /// 路径**——15 包查询会打乱 `0x24` → `0x2A` 的帧序，律动期间由上层禁用。
+    ///
+    /// 逐键、低频、对延迟不敏感的场景走这条；要帧率用
+    /// [`Self::read_all_led_colors_pipelined`]。
     pub fn read_all_led_colors(&mut self) -> Result<Vec<[u8; 3]>> {
+        self.read_all_led_colors_with(1, DEFAULT_TIMEOUT_MS)
+    }
+
+    /// 读全部 130 颗当前灯色，允许先发后收（流水线）。
+    ///
+    /// `window` 是在途未完成包数上限：1 等价于一包一发一收，8 是实测上限。
+    /// 15 包里有 8 包在途时，USB 整帧从 64 ms 降到 26 ms（约 38 fps）。
+    ///
+    /// 响应按发帧顺序回，所以只需校验每包回显的 `start` 与请求一致：一旦对不上
+    /// （上一帧迟到的包、固件丢包）就丢掉剩余在途响应并返回错误，让上层丢帧重来，
+    /// 不会把错位的颜色拼进同一帧。
+    pub fn read_all_led_colors_pipelined(&mut self, window: usize) -> Result<Vec<[u8; 3]>> {
+        self.read_all_led_colors_with(
+            window.clamp(1, COLOR_READ_WINDOW_MAX),
+            COLOR_READ_TIMEOUT_MS,
+        )
+    }
+
+    fn read_all_led_colors_with(&mut self, window: usize, timeout_ms: u64) -> Result<Vec<[u8; 3]>> {
+        let plan = color_read_plan();
         let mut colors = Vec::with_capacity(LOGICAL_LED_COUNT as usize);
-        let mut start = 0u16;
-        while start < LOGICAL_LED_COUNT {
-            let count = (LOGICAL_LED_COUNT - start).min(MAX_LEDS_PER_PACKET as u16) as u8;
-            let chunk = self.read_led_colors(start as u8, count)?;
-            if chunk.len() != usize::from(count) {
-                return Err(Error::Protocol(format!(
-                    "读色 {start} 返回 {} 颗，期望 {count}",
-                    chunk.len()
-                )));
+        let mut sent = 0usize;
+        let mut received = 0usize;
+        while received < plan.len() {
+            while sent < plan.len() && sent - received < window {
+                let (start, count) = plan[sent];
+                let payload = encode_led_colors_query(start, count)?;
+                let frame = encode_write(&payload)?;
+                if let Err(error) = self.transport.write(&frame) {
+                    self.alive = false;
+                    return Err(error);
+                }
+                sent += 1;
             }
-            colors.extend(chunk);
-            start += u16::from(count);
+            let (start, count) = plan[received];
+            let response = match self.transport.read(timeout_ms) {
+                Ok(response) => response,
+                Err(error) => {
+                    if matches!(error, Error::Transport(_)) {
+                        self.alive = false;
+                    } else {
+                        self.discard_responses(sent - received);
+                    }
+                    return Err(error);
+                }
+            };
+            match decode_led_colors(&response) {
+                Ok(chunk) if chunk.start == start && chunk.colors.len() == usize::from(count) => {
+                    colors.extend(chunk.colors);
+                }
+                Ok(chunk) => {
+                    self.discard_responses(sent - received);
+                    return Err(Error::Protocol(format!(
+                        "读色响应区间 {}（{} 颗）与请求 {start}+{count} 不符",
+                        chunk.start,
+                        chunk.colors.len()
+                    )));
+                }
+                Err(error) => {
+                    self.discard_responses(sent - received);
+                    return Err(error);
+                }
+            }
+            received += 1;
         }
         Ok(colors)
+    }
+
+    /// 丢掉还在路上的读色响应，避免它们被下一个命令当成自己的回包。
+    ///
+    /// 只在出错路径用：先按在途包数收，再多收两包兜底迟到的；收到超时就停。
+    fn discard_responses(&mut self, outstanding: usize) {
+        for _ in 0..outstanding.max(1) + 2 {
+            if self.transport.read(5).is_err() {
+                break;
+            }
+        }
     }
 
     /// 读一段 keymap 缓冲（`0x12`），返回 `len` 字节。
@@ -738,6 +814,18 @@ impl<T: HidTransport> Session<T> {
         let readback = self.read_layer(layer, rows, cols, fast)?;
         keymap::diff(keys, &readback)
     }
+}
+
+/// 130 颗逻辑灯的读色分页：`(start, count)`，末页 4 颗。
+fn color_read_plan() -> Vec<(u8, u8)> {
+    let mut plan = Vec::new();
+    let mut start = 0u16;
+    while start < LOGICAL_LED_COUNT {
+        let count = (LOGICAL_LED_COUNT - start).min(MAX_LEDS_PER_PACKET as u16) as u8;
+        plan.push((start as u8, count));
+        start += u16::from(count);
+    }
+    plan
 }
 
 /// 26 字节 `[S,H]` 序列 → HS 列表。
@@ -1033,6 +1121,73 @@ mod tests {
         assert_eq!(colors.len(), 130);
         assert_eq!(colors[0], [0, 0, 0]);
         assert_eq!(colors[129], [129, 0, 0]);
+    }
+
+    /// 构造 15 包读色脚本；`override_page` 可把某一页的 `start` 改错。
+    fn color_script(override_page: Option<(usize, u8)>) -> Vec<Step> {
+        (0..15)
+            .map(|page| {
+                let start = page * 9;
+                let count = if page == 14 { 4 } else { 9 };
+                let echoed = match override_page {
+                    Some((target, value)) if target == page => value,
+                    _ => start as u8,
+                };
+                let mut fields = vec![(1, echoed), (2, count as u8), (3, 0)];
+                for offset in 0..count {
+                    let base = 4 + offset * 3;
+                    fields.push((base, (start + offset) as u8));
+                    fields.push((base + 1, 0));
+                    fields.push((base + 2, 0));
+                }
+                Step::response(0x2D, &fields)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pipelined_read_issues_fifteen_queries_in_order() {
+        let mut session = Session::new(ScriptedTransport::new(color_script(None)));
+        let colors = session
+            .read_all_led_colors_pipelined(8)
+            .expect("流水线读色");
+        assert_eq!(colors.len(), 130);
+        assert_eq!(colors[0], [0, 0, 0]);
+        assert_eq!(colors[129], [129, 0, 0]);
+        let writes = session.transport.written();
+        assert_eq!(writes.len(), 15, "15 包查询，不多不少");
+        let pages: Vec<(u8, u8)> = writes.iter().map(|frame| (frame[2], frame[3])).collect();
+        let expected: Vec<(u8, u8)> = (0..15)
+            .map(|page: u8| {
+                let start = page * 9;
+                (start, if page == 14 { 4 } else { 9 })
+            })
+            .collect();
+        assert_eq!(pages, expected);
+    }
+
+    #[test]
+    fn pipelined_read_clamps_window_and_still_reads_all() {
+        let mut session = Session::new(ScriptedTransport::new(color_script(None)));
+        let colors = session
+            .read_all_led_colors_pipelined(0)
+            .expect("窗口 0 按 1 处理");
+        assert_eq!(colors.len(), 130);
+        let mut session = Session::new(ScriptedTransport::new(color_script(None)));
+        let colors = session
+            .read_all_led_colors_pipelined(99)
+            .expect("窗口超上限按 8 处理");
+        assert_eq!(colors.len(), 130);
+    }
+
+    #[test]
+    fn pipelined_read_rejects_misaligned_pages() {
+        // 第 3 页回显 start=27（重复下一页），说明有迟到/丢包，整帧作废
+        let mut session = Session::new(ScriptedTransport::new(color_script(Some((2, 27)))));
+        let error = session.read_all_led_colors_pipelined(4).unwrap_err();
+        assert_eq!(error.code(), "protocol");
+        assert!(error.to_string().contains("不符"));
+        assert!(session.is_alive(), "协议错位不是掉线");
     }
 
     #[test]

@@ -148,13 +148,27 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 
 ### P2：固件效果回读预览
 
-**已实现（2026-12-02 晚）**：`start_led_preview` / `stop_led_preview` / `led_preview_status` 三个 Tauri 命令 + `nut108-led-preview` 线程（USB 120 ms / 2.4G 1000 ms，按 `0x2E.transport` 选），律动启动/断连自动停，非 Ready 与服务中让路；「灯色」弹层加实时预览开关与频率提示；3D 光晕逐帧 lerp 抹平低帧率。默认**关闭**，不自动回读。2.4G 真机/写事务并发仍未验。
+**已实现（2026-12-02 晚）**：`start_led_preview` / `stop_led_preview` / `led_preview_status` 三个 Tauri 命令 + `nut108-led-preview` 线程（USB 33 ms / 2.4G 1000 ms，按 `0x2E.transport` 选），律动启动/断连自动停，非 Ready 与服务中让路；「灯色」弹层加实时预览开关与频率提示；3D 光晕逐帧 lerp 抹平帧间抖动。默认**关闭**，不自动回读。2.4G 真机/写事务并发仍未验。
+
+**帧率优化（2026-12-02 晚，USB 真机验证）**：原实现每帧 `sleep(120 ms)` 再叠上整帧读色 64–73 ms，实测只有 5–7 fps。两处改动把它拉到 **30 fps**：
+
+1. **节拍改绝对时间**（`led_preview_loop`）：目标周期 33 ms，读帧耗时算在周期里，超了立刻进下一帧；读失败时周期翻倍退让到 500 ms，成功一帧回目标帧率。
+2. **先发后收（流水线）**：新增 `Session::read_all_led_colors_pipelined(window)`，先把最多 8 个 `0x2D` 查询发出去，再按发帧顺序收响应；每包校验回显的 `start`/`count`，对不上就丢掉剩余在途响应并整帧作废，不会把错位颜色拼进同一帧。窗口 1 等于原行为（CLI `colors` 仍走这条）。
+
+| 测法（USB 有线，69.1.0） | 一包一发一收 | 先发后收（窗口 8） |
+|---|---|---|
+| 整帧 130 颗，中位数 | 73 ms（13.7 fps 上限） | 25 ms（40 fps 上限） |
+| 20 s 按 33 ms 节拍连跑 | — | **607 帧 / 20.0 s = 30.3 fps，0 失败**，单帧中位 25.6 ms / 最慢 31.9 ms |
+
+复测入口：`cargo run --release -p nut108-cli --example readback_bench`（只读，不写设备）。窗口上限来自真机压测：8 与 15 等价（26 ms），再大没有收益；600 帧连续跑零掉包。
+
+**尚未验**：连续数小时 30 fps 回读对固件主循环的影响（20 s 无异常，但长时间未跑）；2.4G 仍走窗口 1 + 1 Hz；GUI 内 3D 渲染帧率与 CPU 增量未复测。
 
 **目标**：非律动（QMK 灯效、原厂动画）也能看到实际灯色。
 
 | 层 | 文件 | 改动 |
 |---|---|---|
-| app | `commands.rs` + `state.rs` | `start_led_preview` / `stop_led_preview`；后台线程：`ready` 且非律动、非 `Servicing` 时 `read_all_led_colors()`，间隔 USB 120 ms / 2.4G 1000 ms；`snapshot.state` 变化即退避 |
+| app | `commands.rs` + `state.rs` | `start_led_preview` / `stop_led_preview`；后台线程：`ready` 且非律动、非 `Servicing` 时 `read_all_led_colors_pipelined(8)`，绝对节拍 USB 33 ms / 2.4G 1000 ms；读失败周期翻倍退让到 500 ms |
 | app | `commands.rs` | 传输方式来自 `device_status.transport`；2.4G 默认间隔 1 s，事件里带 `source=readback` |
 | web | 灯色弹层 | 「实时预览」开关 + 当前源/频率徽章；2.4G 显示「约 1 Hz，可能顿挫」 |
 | web | liveFrame | 两源共用；readback 帧之间用线性插值（rAF lerp）到 30 fps，避免一跳一跳 |
@@ -163,7 +177,7 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 
 **验收**
 
-- USB：开关打开后，改灯效/亮度，3D 在 ~150 ms 内跟随；关闭后回记录色。
+- USB：开关打开后，改灯效/亮度，3D 在 ≤2 帧（约 66 ms）内跟随；关闭后回记录色。
 - 2.4G：可开关，更新约 1 Hz 且 UI 明示；连续读 60 s 不丢命令、不影响写键位。
 - 写事务（应用灯效/键位）期间预览自动让路，写延迟无可感增加。
 
