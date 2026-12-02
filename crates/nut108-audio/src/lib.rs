@@ -12,6 +12,8 @@ pub mod wasapi;
 
 pub use analysis::{Analyzer, AudioConfig, Frame, KEY_BAND, full_colors};
 pub use engine::{Capture, Processor};
+#[cfg(windows)]
+pub use wasapi::AudioDeviceInfo;
 
 /// 分析采样率。
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -71,5 +73,42 @@ mod tests {
     #[test]
     fn hop_is_1600_at_30_fps() {
         assert_eq!(AudioConfig::default().hop_size(), 1600);
+    }
+
+    #[test]
+    fn default_config_passes_validation() {
+        AudioConfig::default().validate().expect("默认参数应合法");
+    }
+
+    #[test]
+    fn validation_rejects_out_of_range_parameters() {
+        let base = AudioConfig::default();
+        assert!(AudioConfig { fps: 31, ..base }.validate().is_err());
+        assert!(
+            AudioConfig {
+                gain: f32::NAN,
+                ..base
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(AudioConfig { desat: 1.5, ..base }.validate().is_err());
+        assert!(
+            AudioConfig {
+                tilt_db: 40.0,
+                ..base
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            AudioConfig {
+                floor: -0.1,
+                ..base
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(AudioConfig { peak: 3.0, ..base }.validate().is_err());
     }
 }

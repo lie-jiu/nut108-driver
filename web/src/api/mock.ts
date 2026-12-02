@@ -8,6 +8,7 @@
 import fixture from "../../../fixtures/layout/nut108-layout.json";
 
 import type {
+  AppSettings,
   ApplyOutcome,
   ApplyReport,
   Bootstrap,
@@ -22,9 +23,11 @@ import type {
   MacroView,
   ProfileListing,
   ProfileSummary,
+  RhythmDeviceInfo,
   RhythmStatus,
   Snapshot,
 } from "./types";
+import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS } from "./types";
 import { VIA_CUSTOM_KEYCODES } from "../lib/keycodes";
 
 type Listener = (payload: unknown) => void;
@@ -48,6 +51,22 @@ export function mockListen(event: string, handler: (payload: unknown) => void): 
 
 const MATRIX_CELLS = 147;
 const LAYERS = 5;
+
+function idleRhythm(): RhythmStatus {
+  return {
+    running: false,
+    paused: false,
+    mode: "compact",
+    target_fps: RHYTHM_DEFAULTS.fps,
+    fps: 0,
+    packets_per_second: 0,
+    device: null,
+    levels: new Array<number>(RHYTHM_BAND_COUNT).fill(0),
+    frames_total: 0,
+    packets_total: 0,
+    error: null,
+  };
+}
 
 /** 每个命令的调用次数；冒烟脚本用 `window.__nut108Mock.calls` 断言「零写命令」。 */
 const calls: Record<string, number> = {};
@@ -91,18 +110,51 @@ const state = {
     [{ kind: "down", keycode: 0xe1 }, { kind: "tap", keycode: 0x1e }, { kind: "up", keycode: 0xe1 }],
   ] as MacroAction[][],
   sleep: 7,
-  rhythm: {
-    running: false,
-    mode: "compact",
-    fps: 0,
-    packets_per_second: 0,
-    device: null,
-    error: null,
-  } as RhythmStatus,
+  rhythm: idleRhythm(),
+  settings: {
+    rhythm: { ...RHYTHM_DEFAULTS },
+    autostart: false,
+    startup_mode: "normal",
+  } as AppSettings,
+  devices: [
+    { name: "扬声器 (测试输出)", id: "mock-default", is_default: true },
+    { name: "耳机 (USB)", id: "mock-headset", is_default: false },
+  ] as RhythmDeviceInfo[],
   /** 方向键装饰灯：外部芯片没有读回通道，这里只记「按了几次」便于肉眼核对。 */
   arrowLight: { mode: 0, brightness: 0 },
   profiles: [] as MockProfile[],
 };
+
+let rhythmTimer: ReturnType<typeof setInterval> | null = null;
+
+function fakeLevels(tick: number): number[] {
+  return Array.from({ length: RHYTHM_BAND_COUNT }, (_, band) =>
+    Math.max(0, Math.round(70 + 62 * Math.sin((tick + band * 2) / 3.5))),
+  );
+}
+
+function startRhythmTimer(): void {
+  stopRhythmTimer();
+  let tick = 0;
+  rhythmTimer = setInterval(() => {
+    if (!state.rhythm.running || state.rhythm.paused) {
+      return;
+    }
+    state.rhythm.levels = fakeLevels(tick++);
+    state.rhythm.fps = state.rhythm.target_fps;
+    state.rhythm.packets_per_second = state.rhythm.target_fps * 5;
+    state.rhythm.frames_total += 1;
+    state.rhythm.packets_total += 5;
+    emit("rhythm-status-changed", { ...state.rhythm });
+  }, 120);
+}
+
+function stopRhythmTimer(): void {
+  if (rhythmTimer !== null) {
+    clearInterval(rhythmTimer);
+    rhythmTimer = null;
+  }
+}
 
 const device: DeviceInfo = {
   path: "mock://nut108",
@@ -302,6 +354,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         last_error: null,
         keycodes: KEYCODES,
         data_dir: "（浏览器预览，无数据目录）",
+        settings: state.settings,
       };
       return payload as T;
     }
@@ -317,14 +370,8 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case "disconnect_device": {
       state.connected = false;
-      state.rhythm = {
-        running: false,
-        mode: "compact",
-        fps: 0,
-        packets_per_second: 0,
-        device: null,
-        error: null,
-      };
+      stopRhythmTimer();
+      state.rhythm = idleRhythm();
       state.revision += 1;
       const next = snapshot();
       emit("device-state-changed", next);
@@ -332,31 +379,77 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case "rhythm_status":
       return { ...state.rhythm } as T;
+    case "rhythm_devices":
+      return state.devices.map((item) => ({ ...item })) as T;
+    case "get_app_settings":
+      return { ...state.settings, rhythm: { ...state.settings.rhythm } } as T;
+    case "update_app_settings": {
+      const next = args?.["settings"] as AppSettings | undefined;
+      if (!next) {
+        fail("protocol", "缺少 settings");
+      }
+      state.settings = {
+        autostart: next.autostart,
+        startup_mode: next.startup_mode,
+        rhythm: { ...next.rhythm },
+      };
+      return { ...state.settings, rhythm: { ...state.settings.rhythm } } as T;
+    }
+    case "reset_app_settings": {
+      state.settings = {
+        rhythm: { ...RHYTHM_DEFAULTS },
+        autostart: false,
+        startup_mode: "normal",
+      };
+      return { ...state.settings, rhythm: { ...state.settings.rhythm } } as T;
+    }
     case "start_rhythm": {
       if (!state.connected) {
         fail("disconnected", "未连接设备");
       }
+      if (state.rhythm.running && state.rhythm.paused) {
+        state.rhythm.paused = false;
+        state.rhythm.fps = 0;
+        state.rhythm.packets_per_second = 0;
+        emit("rhythm-status-changed", { ...state.rhythm });
+        return { ...state.rhythm } as T;
+      }
+      if (state.rhythm.running) {
+        return { ...state.rhythm } as T;
+      }
+      const settings = state.settings.rhythm;
       state.rhythm = {
+        ...idleRhythm(),
         running: true,
         mode: "compact",
-        fps: 30,
-        packets_per_second: 150,
-        device: "扬声器 (测试输出)",
-        error: null,
+        target_fps: settings.fps,
+        device: settings.device ?? state.devices[0]?.name ?? "系统默认输出",
+        levels: fakeLevels(0),
       };
-      emit("rhythm-status-changed", state.rhythm);
+      startRhythmTimer();
+      emit("rhythm-status-changed", { ...state.rhythm });
+      return { ...state.rhythm } as T;
+    }
+    case "pause_rhythm": {
+      state.rhythm.paused = true;
+      state.rhythm.fps = 0;
+      state.rhythm.packets_per_second = 0;
+      state.rhythm.levels = new Array<number>(RHYTHM_BAND_COUNT).fill(0);
+      emit("rhythm-status-changed", { ...state.rhythm });
+      return { ...state.rhythm } as T;
+    }
+    case "resume_rhythm": {
+      state.rhythm.paused = false;
+      state.rhythm.fps = 0;
+      state.rhythm.packets_per_second = 0;
+      emit("rhythm-status-changed", { ...state.rhythm });
       return { ...state.rhythm } as T;
     }
     case "stop_rhythm": {
-      state.rhythm = {
-        running: false,
-        mode: "compact",
-        fps: 0,
-        packets_per_second: 0,
-        device: null,
-        error: null,
-      };
-      emit("rhythm-status-changed", state.rhythm);
+      stopRhythmTimer();
+      state.rhythm = idleRhythm();
+      state.rhythm.target_fps = state.settings.rhythm.fps;
+      emit("rhythm-status-changed", { ...state.rhythm });
       return { ...state.rhythm } as T;
     }
     case "read_keymap": {

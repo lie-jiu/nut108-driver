@@ -15,6 +15,8 @@ use nut108_runtime::connect::data_dir;
 use nut108_runtime::lease::FileLease;
 use nut108_runtime::profile_store::ProfileStore;
 
+use crate::settings::{self as app_settings, AppSettings};
+
 /// 一次设备会话；字段顺序即 drop 顺序，先停 actor 再放租约。
 #[derive(Debug)]
 pub struct DeviceSession {
@@ -49,16 +51,26 @@ impl DeviceSession {
 /// 律动运行状态（前端开关与状态条共用）。
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct RhythmStatus {
-    /// 是否正在推流。
+    /// 是否有一路律动会话（暂停时仍为 true）。
     pub running: bool,
+    /// 暂停保持：采集线程继续排空缓冲，但不发 HID 帧，键盘保留最后一帧。
+    pub paused: bool,
     /// `compact` / `full`。
     pub mode: String,
-    /// 最近一秒实际发送帧率。
+    /// 目标帧率（来自设置）。
+    pub target_fps: u8,
+    /// 最近一秒实际发送帧率；暂停/停止为 0。
     pub fps: f32,
-    /// 最近一秒 HID 包率。
+    /// 最近一秒 HID 包率；暂停/停止为 0。
     pub packets_per_second: f32,
     /// 当前采集的输出设备描述。
     pub device: Option<String>,
+    /// 最近一帧的 21 段电平（0–255，与 `0x2B` 同口径）。
+    pub levels: [u8; 21],
+    /// 本次会话累计发送的帧数。
+    pub frames_total: u64,
+    /// 本次会话累计发送的 HID 帧数。
+    pub packets_total: u64,
     /// 停止原因；正常停止为 `None`。
     pub error: Option<String>,
 }
@@ -67,10 +79,15 @@ impl Default for RhythmStatus {
     fn default() -> Self {
         Self {
             running: false,
+            paused: false,
             mode: "compact".into(),
+            target_fps: 30,
             fps: 0.0,
             packets_per_second: 0.0,
             device: None,
+            levels: [0; 21],
+            frames_total: 0,
+            packets_total: 0,
             error: None,
         }
     }
@@ -81,6 +98,8 @@ impl Default for RhythmStatus {
 pub struct RhythmSession {
     /// 停止标志。
     pub stop: Arc<AtomicBool>,
+    /// 暂停标志：线程仍排空 WASAPI，但不发 HID 帧。
+    pub pause: Arc<AtomicBool>,
     /// 采集 + 推流线程。
     pub thread: Option<JoinHandle<()>>,
     /// 线程回写、命令读取的状态。
@@ -112,6 +131,8 @@ pub struct AppState {
     pub last_error: Arc<Mutex<Option<String>>>,
     /// 当前律动会话；`None` 表示未运行。
     pub rhythm: Arc<Mutex<Option<RhythmSession>>>,
+    /// M7 设置：律动调参、开机自启与启动模式。
+    pub settings: Arc<Mutex<AppSettings>>,
 }
 
 impl AppState {
@@ -128,6 +149,8 @@ impl AppState {
         } else {
             ProfileStore::open_default()
         };
+        let settings_path = app_settings::settings_path(portable, &data_dir(), &program_dir()?);
+        let settings = app_settings::load(&settings_path);
 
         Ok(Self {
             session: Arc::new(Mutex::new(None)),
@@ -136,7 +159,22 @@ impl AppState {
             portable,
             last_error: Arc::new(Mutex::new(None)),
             rhythm: Arc::new(Mutex::new(None)),
+            settings: Arc::new(Mutex::new(settings)),
         })
+    }
+
+    /// 设置文件路径；普通模式在数据目录，便携模式在程序目录。
+    pub fn settings_path(&self) -> Result<PathBuf> {
+        Ok(app_settings::settings_path(
+            self.portable,
+            &data_dir(),
+            &program_dir()?,
+        ))
+    }
+
+    /// 持久化设置。命令层负责在成功后同步自启开关。
+    pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
+        app_settings::save(&self.settings_path()?, settings)
     }
 
     /// 停止律动（幂等）。可安全用于断开设备与关窗路径。

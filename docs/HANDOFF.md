@@ -36,10 +36,29 @@
 
 **仍未验**：装饰灯肉眼是否真的换了预设/加亮、按 `Fn+[` 后 D2 是否不卡高——外部芯片没有读回通道，这两项只能人眼看。
 
+## 0.2 M7 律动页（2026-12-02 代码完成）
+
+**代码完成、离线门禁与 UI 冒烟通过；真机状态矩阵与登录自启未验。** 完整落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)。
+
+| 层 | 落点 |
+|---|---|
+| audio | `AudioConfig::validate()` 成为 CLI/GUI 共用的参数范围（fps 1–30 / gain 0–3 / desat 0–1 / tilt −30..30 / floor 0–1 / peak 0–2）；`WasapiLoopback::list_render_devices()` 枚举输出端点并标记默认设备 |
+| app | `settings.rs`：`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录），默认参数与固件第六版一致；`autostart.rs`：HKCU `Run` 项 `NUT108 Driver`，值带 `--autostart`，便携模式额外带 `--portable`（否则重启后读不到程序目录里的设置），关闭即删 |
+| app 命令 | `get_app_settings` / `update_app_settings`（先写注册表再落盘）/ `reset_app_settings`（删 Run 项 + 写回默认 `settings.json`）、`rhythm_devices`、`pause_rhythm` / `resume_rhythm`；`start_rhythm` 改为读设置、校验 fps ≤ 模式上限、设备名可选；`RhythmStatus` 增 `paused` / `target_fps` / `levels[21]` / 累计帧包数 |
+| runtime 语义 | 暂停只停 HID 发送，采集线程继续排空 WASAPI（不分析），键盘保留最后一帧，包/s 归 0；恢复重置统计窗口；停止发 `0x26` 交还固件；断连走 `stop_rhythm()`，不自动续播；显式选设备后不随系统默认输出切换 |
+| web | 新增独立「律动」页（`web/src/pages/RhythmPage.tsx`）与导航；21 段电平柱、参数滑条、设备选择、启停/暂停/继续、开机自启与启动模式；「保存并重启」在律动运行时做 `update_app_settings` → `stop_rhythm` → `start_rhythm`，让新参数立即生效（参数只在启动时读取）；「恢复默认」带确认框，调 `reset_app_settings` 并按默认参数重启；灯效页保留快捷开关并加跳转；mock 支持新命令与模拟电平 |
+
+**启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
+
+**门禁**：`cargo test --workspace` 全绿（app 8 / audio 11 + 2 集成 / core 68 / runtime 54 + 集成）；`cargo clippy --workspace --all-targets --all-features -- -D warnings` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **29/29**（新增律动页 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次）。
+
+**仍未验**：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
 **M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
+**M7 代码完成**：独立律动页与设置持久化、暂停/停止、21 段电平、开机自启均已落地；离线门禁与 UI 冒烟通过，真机状态矩阵/登录自启/30 分钟门禁未验。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
@@ -227,13 +246,15 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
 
-**下一步建议顺序**（2026-12-01 更新；固件律动已就绪）：
-0. **M6 收尾门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。代码与 60 s 已过。
-1. 烈酒用新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常。
-2. 真机复验三项新口径：写入中拔线后关窗 ≤3 s 退出（退出看门狗）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
-3. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
-4. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
-5. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
+**下一步建议顺序**（2026-12-02 更新；M7 代码已落地）：
+0. **M6 + M7 合并门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。
+1. **M7 真机状态矩阵**：最小化 / 暂停 / 停止 / 关窗隐藏到托盘 / 托盘退出五种状态各采 CPU、内存与包/s；确认空闲态包/s 为 0、托盘退出无残留进程/句柄。
+2. **M7 自启实测**：开自启 + `startup_mode=rhythm`，登录/重启后自动进律动；设备未插时停在暂停态、只提示一次；关闭开关后 Run 项被删除且不再自启。
+3. 烈酒用新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常；律动页设备/参数/暂停都点一遍。
+4. 真机复验三项新口径：写入中拔线后关窗 ≤3 s 退出（退出看门狗）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
+5. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
+6. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
+7. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
 
 旧清单（已完成，留作追溯）：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵中的「不可用」与「上下文丢失」；③ 1080p+125% 三视口采样；④ M5 打包前补 `tauri-plugin-dialog`。
 
@@ -269,10 +290,14 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 心跳只在 `Error::Transport` 时判掉线；超时可能只是官方页面把响应读走，误判会让 GUI 反复闪断。
 - RGB `(5,6)` 特判：官方 `setKeyColor` 会连带写 `(4..8,6)` 五格并保存，**M4 未照抄也未实测**；逐键上色若发现第 6 行某几格总被一起改，先查这里。
 - 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。**69 前缀固件回 `[0x21,69,0,2]`**（旧 0.1.0 回全 0），用它判 `0x2A`/`0x2B` 支持；SignalRGB 兼容性判定另走 `0x22=1.0.6`，两者互不影响。
+- **`RuntimeClient` 克隆退出不能关 actor（2026-12-02 M7 实测踩到）**：旧 `Drop` 只要任一 client 句柄析构就发 `Shutdown`，律动线程结束时它那份克隆会把 GUI 还在用的 actor 关掉，后续命令报「actor 已退出」。现在 `tx` 用 `Arc<Sender<Request>>` 包一层，`Drop` 只在 `Arc::strong_count == 1` 时发 `Shutdown`；回归用例 `dropping_a_cloned_client_does_not_shut_down_actor`。
 - **律动三坑（2026-12-01 固件定案，M6 必读）**：① 断灯真凶不是带宽——1000 包/s 实测零丢包，旧「200 包/s 墙」是肉眼数灯误判；真凶是 16 ms flush 快照落在半成品帧缓冲 + 凹陷填补在平滑之前。② `0x24` 颜色、`0x2B` 电平、`0x2A` 提交必须按序发；`0x24`/`0x2A`/`0x2B` 都无成功响应，错误帧异步回。③ 柱子高度取 `smoothed` 与 `--peak` 无关，`--peak` 只压发光亮度；`--floor` 默认 0 是产品语义。
 - **M8 的 `0x2A`/`0x2B` 已作废**：这两个命令号已被固件律动占用（帧提交 / 频段电平），读色/连接方式/电量调研必须重新分配命令号。
 - **`0x2C` 方向键装饰灯三坑**：① 只能「下一档 / 加亮度」，固件和外部芯片都没有读回通道，UI 不要做「当前第几档」；② 固件是**同步**发脉冲（50/100 ms 阻塞），响应在脉冲结束后才回，别把它塞进 30 fps 推流；③ 能力位是 `supports_arrow_light`（69.0.3 起），老固件必须置灰并提示刷机，不要靠「发一帧试试」探测——老固件对未知命令回 `0xFE`/不回包，会被当成协议错误弹窗。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
+- **启动连接慢 = 设备数据被读两遍（2026-12-02）**：StrictMode 在 dev 下双调用 `bootstrap()`，且 `device-state-changed` 与 `connect()` 都会触发 `refreshDeviceData()`。现在 `bootstrap` 幂等、`refreshDeviceData` 按 `snapshot.revision` 去重并把键位读取与其他只读项并行；WASAPI 设备枚举也推迟到律动页挂载。UI 冒烟断言 `read_keymap` 启动只调用 1 次。
+- **删 HKCU Run 项要用 `KEY_SET_VALUE` 打开（2026-12-02）**：`RegKey::open_subkey()` 默认只有 `KEY_READ`，紧接着 `delete_value()` 会报 `os error 5 / 拒绝访问`。改用 `open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)`；键不存在仍按幂等成功处理。
+- **React 19 的 `event.currentTarget` 在 `setState` updater 里是 null（2026-12-02）**：`setDraft(current => ({ autostart: event.currentTarget.checked }))` 会在下一次渲染执行 updater 时读到 null，直接报 `Cannot read properties of null (reading 'checked')`，界面看起来就是「保存配置没生效」。事件处理里先 `const checked = event.currentTarget.checked` 再进 updater；`ui-smoke` 已加自启切换 + 保存断言。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
 - **typescript-eslint 8.74 不支持 TS 7**（启动即报 `does not support TS 7.0`）→ 前端 lint 用 oxlint（`.oxlintrc.json`）。oxlint 要关 `react/react-in-jsx-scope`（automatic runtime）与 `react/set-state-in-effect`（从 store 同步草稿）。
 - **Tauri debug 构建走 `devUrl`**（`http://localhost:1420/`），不是 `web/dist`：窗口空白先查 `pnpm dev` 是否在跑。要验证打包进二进制的资源必须 `--release`。

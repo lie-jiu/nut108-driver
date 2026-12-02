@@ -58,6 +58,36 @@ impl AudioConfig {
     pub fn hop_size(self) -> usize {
         crate::SAMPLE_RATE as usize / usize::from(self.fps.max(1))
     }
+
+    /// 校验 CLI 与 GUI 共用的调参范围。
+    ///
+    /// 范围放宽到算法能稳定工作的边界，默认值仍取固件第六版调参；
+    /// GUI 滑条和 CLI 参数都走这里，避免「界面能设、命令行拒绝」的分叉。
+    pub fn validate(self) -> crate::Result<()> {
+        let finite = |value: f32| value.is_finite();
+        if !(1..=30).contains(&self.fps) {
+            return Err(crate::AudioError::Config(format!(
+                "fps 必须在 1..=30，收到 {}",
+                self.fps
+            )));
+        }
+        if !finite(self.gain) || !(0.0..=3.0).contains(&self.gain) {
+            return Err(crate::AudioError::Config("gain 必须在 0..=3".into()));
+        }
+        if !finite(self.desat) || !(0.0..=1.0).contains(&self.desat) {
+            return Err(crate::AudioError::Config("desat 必须在 0..=1".into()));
+        }
+        if !finite(self.tilt_db) || !(-30.0..=30.0).contains(&self.tilt_db) {
+            return Err(crate::AudioError::Config("tilt 必须在 -30..=30 dB".into()));
+        }
+        if !finite(self.floor) || !(0.0..=1.0).contains(&self.floor) {
+            return Err(crate::AudioError::Config("floor 必须在 0..=1".into()));
+        }
+        if !finite(self.peak) || !(0.0..=2.0).contains(&self.peak) {
+            return Err(crate::AudioError::Config("peak 必须在 0..=2".into()));
+        }
+        Ok(())
+    }
 }
 
 /// 一帧分析结果。颜色只含 21 个锚点；full 模式由 [`full_colors`] 铺开。

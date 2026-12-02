@@ -4,11 +4,12 @@ import type { ReactElement } from "react";
 import { STAGE_LABEL, type DeviceState } from "../api/types";
 import { useApp } from "../store/app";
 
-export type Page = "keymap" | "lighting" | "macro" | "profiles";
+export type Page = "keymap" | "lighting" | "rhythm" | "macro" | "profiles";
 
 const PAGE_LABEL: Record<Page, string> = {
   keymap: "改键",
   lighting: "灯效",
+  rhythm: "律动",
   macro: "宏",
   profiles: "配置",
 };
@@ -38,6 +39,14 @@ function LightingIcon() {
   );
 }
 
+function RhythmIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.7">
+      <path d="M3 13h2l2-6 3 12 3-15 3 12 2-5h3" />
+    </svg>
+  );
+}
+
 function MacroIcon() {
   return (
     <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.7">
@@ -60,6 +69,7 @@ function ProfilesIcon() {
 const PAGE_ICON: Record<Page, () => ReactElement> = {
   keymap: KeymapIcon,
   lighting: LightingIcon,
+  rhythm: RhythmIcon,
   macro: MacroIcon,
   profiles: ProfilesIcon,
 };

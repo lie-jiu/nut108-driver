@@ -4,6 +4,8 @@
 //! Tauri 依赖以可选 feature 引入：不启用时 workspace 只需 Rust 工具链即可
 //! `fmt / clippy / test`；启用 `--features tauri` 时才有窗口、托盘与单实例。
 
+pub mod autostart;
+pub mod settings;
 pub mod state;
 
 #[cfg(feature = "tauri")]
@@ -51,8 +53,14 @@ pub fn run() {
             commands::read_sleep,
             commands::write_sleep,
             commands::start_rhythm,
+            commands::pause_rhythm,
+            commands::resume_rhythm,
             commands::stop_rhythm,
             commands::rhythm_status,
+            commands::rhythm_devices,
+            commands::get_app_settings,
+            commands::update_app_settings,
+            commands::reset_app_settings,
             commands::profile_list,
             commands::profile_show,
             commands::profile_save,

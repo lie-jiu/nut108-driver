@@ -10,6 +10,7 @@ import { KeymapPage } from "./pages/KeymapPage";
 import { LightingPage } from "./pages/LightingPage";
 import { MacroPage } from "./pages/MacroPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
+import { RhythmPage } from "./pages/RhythmPage";
 import { useApp } from "./store/app";
 import "./styles.css";
 
@@ -42,7 +43,12 @@ export default function App() {
   const [page, setPage] = useState<Page>(() => {
     // `?page=lighting` 方便截图与排障
     const requested = new URLSearchParams(window.location.search).get("page");
-    if (requested === "lighting" || requested === "macro" || requested === "profiles") {
+    if (
+      requested === "lighting" ||
+      requested === "rhythm" ||
+      requested === "macro" ||
+      requested === "profiles"
+    ) {
       return requested;
     }
     return "keymap";
@@ -64,6 +70,8 @@ export default function App() {
               <KeymapPage page={page} onPage={setPage} />
             ) : page === "lighting" ? (
               <LightingPage page={page} onPage={setPage} />
+            ) : page === "rhythm" ? (
+              <RhythmPage page={page} onPage={setPage} />
             ) : page === "macro" ? (
               <MacroPage page={page} onPage={setPage} />
             ) : (

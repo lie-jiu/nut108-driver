@@ -538,9 +538,19 @@ export function LightingPage({ page, onPage }: Props) {
             <Row label="说明">
               <Text size="xs" c="dimmed" className="control-note">
                 compact 模式只推 21 个锚点（3 包 + 电平 + 提交），键区由固件按列从下往上点亮；
-                运行期间灯效写入会被禁用，停止后自动交还固件灯效。律动页的完整调参
-                （gain / tilt / peak / 设备选择）属 M7。
+                运行期间灯效写入会被禁用，停止后自动交还固件灯效。设备选择、gain / tilt / peak
+                与 21 段电平已移到左侧「律动」页。
               </Text>
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color="gray"
+                onClick={() => {
+                  onPage("rhythm");
+                }}
+              >
+                打开律动页
+              </Button>
             </Row>
           </>
         ) : null}

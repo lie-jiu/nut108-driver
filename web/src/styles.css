@@ -1067,11 +1067,50 @@ textarea {
   background: transparent;
 }
 
+/* ---------- M7 律动页：21 段电平 ---------- */
+
+.rhythm-spectrum {
+  position: absolute;
+  inset: 56px 48px 42px;
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(4px, 0.8vw, 12px);
+  padding-bottom: 18px;
+}
+
+.rhythm-spectrum-slot {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  min-width: 0;
+}
+
+.rhythm-spectrum-bar {
+  width: 100%;
+  max-width: 30px;
+  min-height: 2px;
+  border-radius: 3px 3px 1px 1px;
+  background: linear-gradient(180deg, #f3c6b9 0%, #dd8878 42%, #7f4338 100%);
+  box-shadow: 0 0 12px rgba(221, 136, 120, 0.28);
+  transition: height 100ms linear;
+}
+
+.rhythm-spectrum-index {
+  position: absolute;
+  bottom: -16px;
+  color: #6f6b6a;
+  font-size: 9px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kb2d-key,
   .pane-rail-item,
   .picker-item,
-  .layer-button {
+  .layer-button,
+  .rhythm-spectrum-bar {
     transition: none;
   }
 }

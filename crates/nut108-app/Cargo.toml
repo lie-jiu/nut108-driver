@@ -23,6 +23,10 @@ tauri-plugin-single-instance = { version = "2", optional = true }
 # 与 tauri 2.13 的 gtk 0.19 在同一个 links = "gtk-3" 上冲突，直接解析失败。
 tauri-plugin-dialog = { version = "2", default-features = false, optional = true }
 
+# M7 开机自启只写 HKCU Run 项；winreg 已在依赖树里，显式声明避免靠传递依赖。
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [build-dependencies]
 # build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
 # 设为 optional 并并入 tauri feature：默认构建不编译它，也不会触发 unused 误报。

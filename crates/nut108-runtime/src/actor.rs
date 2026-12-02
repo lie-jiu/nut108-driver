@@ -4,6 +4,7 @@
 //! 所有出口（成功、读回不符、传输错误、断连）都走 `end_transaction`，
 //! 不允许把 `Servicing` 留在快照里。
 
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -751,11 +752,15 @@ impl<T: HidTransport> Actor<T> {
 
 /// 前端/CLI 持有的客户端句柄。
 ///
-/// `Clone` 只复制命令发送端，**不复制事件接收器**：事件仍归原句柄所有，
+/// `Clone` 共享同一个命令发送端，**不复制事件接收器**：事件仍归原句柄所有，
 /// 后台任务（如律动线程）只发命令，不参与状态事件消费。
+///
+/// 发送端用 `Arc` 包一层，是为了让 `Drop` 只在**最后一个**句柄消失时才发
+/// `Shutdown`。否则律动线程结束时它的 client 克隆会直接把 GUI 正在用的 actor
+/// 关掉，后续命令报「actor 已退出」。
 #[derive(Debug)]
 pub struct RuntimeClient {
-    tx: Sender<Request>,
+    tx: Arc<Sender<Request>>,
     /// 状态事件接收器；GUI 用 [`Self::take_events`] 交给转发线程后为 `None`。
     events: Option<Receiver<Snapshot>>,
 }
@@ -763,7 +768,7 @@ pub struct RuntimeClient {
 impl Clone for RuntimeClient {
     fn clone(&self) -> Self {
         Self {
-            tx: self.tx.clone(),
+            tx: Arc::clone(&self.tx),
             events: None,
         }
     }
@@ -791,7 +796,7 @@ impl RuntimeClient {
 
         (
             Self {
-                tx,
+                tx: Arc::new(tx),
                 events: Some(event_rx),
             },
             handle,
@@ -829,7 +834,7 @@ impl RuntimeClient {
 
         Ok((
             Self {
-                tx,
+                tx: Arc::new(tx),
                 events: Some(event_rx),
             },
             handle,
@@ -1057,6 +1062,11 @@ impl RuntimeClient {
 
 impl Drop for RuntimeClient {
     fn drop(&mut self) {
+        // 只有最后一个句柄消失才关 actor。律动线程会在结束时丢掉自己的克隆，
+        // 那不该影响 GUI 里仍活着的会话。
+        if Arc::strong_count(&self.tx) != 1 {
+            return;
+        }
         let (reply_tx, _reply_rx) = channel();
         let _ = self.tx.send(Request::Shutdown(reply_tx));
     }

@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { asApiError, call, subscribe } from "../api/client";
 import type {
+  AppSettings,
   ApplyOutcome,
   ApplyProgress,
   ArrowLightAction,
@@ -17,10 +18,12 @@ import type {
   MacroAction,
   MacroView,
   ProfileSummary,
+  RhythmDeviceInfo,
   RhythmStatus,
   Snapshot,
   WriteFailed,
 } from "../api/types";
+import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS } from "../api/types";
 
 /** 前端使用的键位布局（camelCase）。 */
 export interface KeyboardKey {
@@ -118,6 +121,10 @@ interface AppStore {
   macros: MacroView | null;
   sleep: number | null;
   rhythm: RhythmStatus;
+  /** M7 设置：律动调参、开机自启、启动模式。 */
+  settings: AppSettings;
+  /** 可选的输出回环设备（Windows WASAPI）。 */
+  rhythmDevices: RhythmDeviceInfo[];
   profiles: ProfileSummary[];
   brokenProfiles: string[];
   version: string;
@@ -142,6 +149,12 @@ interface AppStore {
   writeMacros: (macros: MacroAction[][]) => Promise<void>;
   writeSleep: (minutes: number) => Promise<void>;
   setRhythm: (running: boolean) => Promise<void>;
+  pauseRhythm: () => Promise<void>;
+  resumeRhythm: () => Promise<void>;
+  updateSettings: (settings: AppSettings) => Promise<boolean>;
+  saveAndRestartRhythm: (settings: AppSettings) => Promise<boolean>;
+  resetSettings: () => Promise<boolean>;
+  loadRhythmDevices: () => Promise<void>;
   saveProfile: (name: string) => Promise<string | null>;
   renameProfile: (id: string, name: string) => Promise<void>;
   duplicateProfile: (id: string, name: string) => Promise<void>;
@@ -157,8 +170,33 @@ interface AppStore {
 
 const initialSnapshot: Snapshot = { device: null, state: "disconnected", revision: 0 };
 
+function idleRhythm(targetFps = RHYTHM_DEFAULTS.fps): RhythmStatus {
+  return {
+    running: false,
+    paused: false,
+    mode: "compact",
+    target_fps: targetFps,
+    fps: 0,
+    packets_per_second: 0,
+    device: null,
+    levels: new Array<number>(RHYTHM_BAND_COUNT).fill(0),
+    frames_total: 0,
+    packets_total: 0,
+    error: null,
+  };
+}
+
 let subscribed = false;
 let subscribing = false;
+/** 连接事件和 connect() 自身都会触发刷新；合并成一次，避免 startup 读两遍设备。 */
+let refreshing = false;
+/** 同一 revision 的快照只刷一次；mock 太快时并发锁拦不住「事件先到、connect 后到」。 */
+let lastRefreshedRevision = -1;
+/** StrictMode 会在 dev 下双调用 effect；bootstrap 必须幂等。 */
+let bootstrapped = false;
+/** 启动模式为律动时，等设备就绪后只尝试一次；失败不反复弹窗。 */
+let autostartPending = false;
+let autostartAttempted = false;
 
 async function guard<T>(
   set: (partial: Partial<AppStore>) => void,
@@ -189,6 +227,40 @@ export const useApp = create<AppStore>((set, get) => {
     set({ profiles: listing.profiles, brokenProfiles: listing.broken });
   }
 
+  /**
+   * 开机自启 + 启动模式=律动：设备就绪后自动进律动。
+   * 只试一次；失败保留一条错误，不空转重试，也不在设备未就绪时反复提示。
+   */
+  async function tryAutostart(): Promise<void> {
+    if (!autostartPending || autostartAttempted) {
+      return;
+    }
+    autostartAttempted = true;
+    autostartPending = false;
+    try {
+      const status = await call<RhythmStatus>("start_rhythm");
+      set({ rhythm: status });
+    } catch (error) {
+      const shaped = asApiError(error);
+      set({ rhythm: { ...idleRhythm(get().settings.rhythm.fps), error: shaped.message } });
+      notify("error", `自动进入律动失败：${shaped.message}`);
+    }
+  }
+
+  /** 把服务端返回的设置落到 store；运行时按需要重启推流让新参数生效。 */
+  async function applySettings(saved: AppSettings, restart: boolean): Promise<void> {
+    set({
+      settings: saved,
+      rhythm: { ...get().rhythm, target_fps: saved.rhythm.fps },
+    });
+    if (restart && get().rhythm.running) {
+      await call("stop_rhythm");
+      set({ rhythm: idleRhythm(saved.rhythm.fps) });
+      const status = await call<RhythmStatus>("start_rhythm");
+      set({ rhythm: status });
+    }
+  }
+
   return {
     ready: false,
     snapshot: initialSnapshot,
@@ -201,14 +273,13 @@ export const useApp = create<AppStore>((set, get) => {
     rgbReadOnly: null,
     macros: null,
     sleep: null,
-    rhythm: {
-      running: false,
-      mode: "compact",
-      fps: 0,
-      packets_per_second: 0,
-      device: null,
-      error: null,
+    rhythm: idleRhythm(),
+    settings: {
+      rhythm: { ...RHYTHM_DEFAULTS },
+      autostart: false,
+      startup_mode: "normal",
     },
+    rhythmDevices: [],
     profiles: [],
     brokenProfiles: [],
     version: "",
@@ -228,6 +299,10 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     bootstrap: async () => {
+      if (bootstrapped) {
+        return;
+      }
+      bootstrapped = true;
       try {
         const payload = await call<Bootstrap>("get_bootstrap");
         set({
@@ -241,13 +316,23 @@ export const useApp = create<AppStore>((set, get) => {
           dataDir: payload.data_dir,
           portable: payload.portable,
           lastError: payload.last_error,
+          settings: payload.settings,
         });
+        if (payload.settings.autostart && payload.settings.startup_mode === "rhythm") {
+          autostartPending = true;
+          autostartAttempted = false;
+          set({ rhythm: { ...idleRhythm(payload.settings.rhythm.fps), paused: true } });
+        }
         try {
           const rhythm = await call<RhythmStatus>("rhythm_status");
-          set({ rhythm });
+          // 等设备的暂停态不要被后到的旧状态覆盖成「已停止」。
+          if (!autostartPending) {
+            set({ rhythm });
+          }
         } catch {
           // 旧版本或 mock 没有该命令时保持默认关闭
         }
+        // 回环设备枚举推迟到律动页挂载时再做；WASAPI COM 初始化不该挡启动连接。
         if (!subscribed && !subscribing) {
           subscribing = true;
           const unsubs: Array<() => void> = [];
@@ -258,8 +343,11 @@ export const useApp = create<AppStore>((set, get) => {
                   return;
                 }
                 set({ snapshot });
-                if (snapshot.state === "ready" && !get().keymap) {
-                  void get().refreshDeviceData();
+                if (snapshot.state === "ready") {
+                  if (!get().keymap) {
+                    void get().refreshDeviceData();
+                  }
+                  void tryAutostart();
                 }
               }),
             );
@@ -301,8 +389,10 @@ export const useApp = create<AppStore>((set, get) => {
           await get().connect();
         } else {
           await get().refreshDeviceData();
+          void tryAutostart();
         }
       } catch (error) {
+        bootstrapped = false;
         set({ ready: true });
         failure(error);
       }
@@ -327,6 +417,7 @@ export const useApp = create<AppStore>((set, get) => {
 
     disconnect: async () => {
       try {
+        lastRefreshedRevision = -1;
         const snapshot = await guard(set, "正在断开…", () =>
           call<Snapshot>("disconnect_device"),
         );
@@ -339,14 +430,7 @@ export const useApp = create<AppStore>((set, get) => {
           rgbReadOnly: null,
           macros: null,
           sleep: null,
-          rhythm: {
-            running: false,
-            mode: "compact",
-            fps: 0,
-            packets_per_second: 0,
-            device: null,
-            error: null,
-          },
+          rhythm: idleRhythm(get().settings.rhythm.fps),
         });
       } catch (error) {
         failure(error);
@@ -354,21 +438,33 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     refreshDeviceData: async () => {
-      if (get().snapshot.state !== "ready") {
+      const revision = get().snapshot.revision;
+      if (get().snapshot.state !== "ready" || refreshing || revision <= lastRefreshedRevision) {
         return;
       }
-      await get().readKeymap();
+      refreshing = true;
+      lastRefreshedRevision = revision;
       try {
-        const [lighting, rgb, macros, sleep, capabilities] = await Promise.all([
-          call<LightingState>("read_lighting"),
-          call<HsColor[]>("read_rgb", { record: 0 }),
-          call<MacroView>("read_macros"),
-          call<number>("read_sleep"),
-          call<DeviceCapabilities | null>("device_capabilities"),
+        // 键位不再先独占一轮：四项只读都是独立快照，actor 会串行化 HID，
+        // 但前端不用等 30 次键位事务结束才发宏/RGB 的读取。
+        await Promise.all([
+          get().readKeymap(),
+          (async () => {
+            const [lighting, rgb, macros, sleep, capabilities] = await Promise.all([
+              call<LightingState>("read_lighting"),
+              call<HsColor[]>("read_rgb", { record: 0 }),
+              call<MacroView>("read_macros"),
+              call<number>("read_sleep"),
+              call<DeviceCapabilities | null>("device_capabilities"),
+            ]);
+            set({ lighting, rgb, macros, sleep, capabilities });
+          })(),
         ]);
-        set({ lighting, rgb, macros, sleep, capabilities });
       } catch (error) {
+        lastRefreshedRevision = -1;
         failure(error);
+      } finally {
+        refreshing = false;
       }
     },
 
@@ -510,6 +606,82 @@ export const useApp = create<AppStore>((set, get) => {
         } else {
           notify("success", running ? "音乐律动已启动" : "已停止，灯效交还固件");
         }
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    pauseRhythm: async () => {
+      try {
+        const status = await call<RhythmStatus>("pause_rhythm");
+        set({ rhythm: status });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    resumeRhythm: async () => {
+      try {
+        const status = await call<RhythmStatus>("resume_rhythm");
+        set({ rhythm: status });
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    updateSettings: async (settings) => {
+      try {
+        const saved = await guard(set, "正在保存律动设置…", () =>
+          call<AppSettings>("update_app_settings", { settings }),
+        );
+        set({
+          settings: saved,
+          rhythm: { ...get().rhythm, target_fps: saved.rhythm.fps },
+        });
+        notify("success", saved.autostart ? "设置已保存，开机自启已开启" : "设置已保存");
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
+      }
+    },
+
+    /**
+     * 保存设置并重启律动：参数在 start_rhythm 时才从设置里读，
+     * 正在推流时单保存不会改变当前这轮，必须 stop → start 才生效。
+     */
+    saveAndRestartRhythm: async (settings) => {
+      try {
+        await guard(set, "正在保存并重启律动…", async () => {
+          const saved = await call<AppSettings>("update_app_settings", { settings });
+          await applySettings(saved, true);
+        });
+        notify("success", "设置已保存并重启律动");
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
+      }
+    },
+
+    resetSettings: async () => {
+      try {
+        await guard(set, "正在恢复默认设置…", async () => {
+          const defaults = await call<AppSettings>("reset_app_settings");
+          await applySettings(defaults, true);
+        });
+        notify("success", "已恢复默认设置，开机自启已关闭");
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
+      }
+    },
+
+    loadRhythmDevices: async () => {
+      try {
+        const devices = await call<RhythmDeviceInfo[]>("rhythm_devices");
+        set({ rhythmDevices: devices });
       } catch (error) {
         failure(error);
       }

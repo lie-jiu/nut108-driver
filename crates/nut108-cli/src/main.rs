@@ -494,9 +494,10 @@ fn rhythm(
     use nut108_audio::wasapi::WasapiLoopback;
     use nut108_runtime::stream::StreamMode;
 
-    if fps == 0 || fps > 30 {
-        return Err(Error::Audio("fps 必须在 1..=30".into()));
-    }
+    // GUI 与 CLI 共用同一套范围；这里仍按 fps 参数先校验，错误文案与 GUI 一致。
+    config
+        .validate()
+        .map_err(|error| Error::Audio(error.to_string()))?;
     let connection = connect()?;
     let handshake = connection.client.probe()?;
     if handshake.capabilities.firmware_kind != nut108_core::types::FirmwareKind::SignalRgb {

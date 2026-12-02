@@ -30,6 +30,8 @@ use nut108_runtime::connect::{connect_reconnecting, data_dir};
 use nut108_runtime::profile_store::{DeviceScope, ImportOutcome, Profile, ProfileSummary};
 use nut108_runtime::{DeviceState, ReconnectPolicy};
 
+use crate::autostart;
+use crate::settings::AppSettings;
 use crate::state::{AppState, DeviceSession, RhythmSession, RhythmStatus};
 
 /// 命令层错误：稳定 code + 中文消息。
@@ -127,6 +129,8 @@ pub struct Bootstrap {
     pub keycodes: Vec<KeycodeEntry>,
     /// 数据目录（方案与备份所在）。
     pub data_dir: String,
+    /// M7 设置（律动调参 / 自启 / 启动模式）。
+    pub settings: AppSettings,
 }
 
 /// 键码目录项。
@@ -237,6 +241,9 @@ pub fn get_bootstrap(state: State<'_, AppState>) -> ApiResult<Bootstrap> {
     let app = state.inner();
     let listing = app.profiles.list().map_err(ApiError::from)?;
     let last_error = lock(&app.last_error)?.clone();
+    let mut settings = lock(&app.settings)?.clone();
+    // 用户可能手动删过注册表启动项；以实际状态为准，避免 UI 显示不一致。
+    settings.autostart = autostart::is_enabled().unwrap_or(settings.autostart);
     Ok(Bootstrap {
         snapshot: snapshot_of(app),
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -254,6 +261,7 @@ pub fn get_bootstrap(state: State<'_, AppState>) -> ApiResult<Bootstrap> {
             || app.profiles.root().display().to_string(),
             |path| path.display().to_string(),
         ),
+        settings,
     })
 }
 
@@ -824,11 +832,89 @@ fn catalog_entries() -> Vec<KeycodeEntry> {
     unique
 }
 
+/// 律动页设备下拉项（Windows WASAPI 输出端点）。
+#[derive(Debug, Serialize)]
+pub struct RhythmDeviceInfo {
+    /// 友好名，设置里保存的就是这个名字。
+    pub name: String,
+    /// 端点 ID，用来标记默认设备。
+    pub id: String,
+    /// 是否为当前系统默认输出。
+    pub is_default: bool,
+}
+
+/// 读取 M7 设置；`autostart` 以注册表实际状态为准。
+#[tauri::command]
+pub fn get_app_settings(state: State<'_, AppState>) -> ApiResult<AppSettings> {
+    let mut settings = lock(&state.settings)?.clone();
+    settings.autostart = autostart::is_enabled().unwrap_or(settings.autostart);
+    Ok(settings)
+}
+
+/// 写入 M7 设置并同步开机自启。
+///
+/// 先改注册表再落盘：注册表是外部可见状态，写失败就不持久化，
+/// 下次打开还能从磁盘读回旧值。关闭自启是幂等的。
+#[tauri::command]
+pub fn update_app_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> ApiResult<AppSettings> {
+    settings.validate()?;
+    if settings.autostart {
+        let exe = std::env::current_exe()
+            .map_err(|error| ApiError::new("io", format!("取可执行文件路径失败: {error}")))?;
+        autostart::enable(&exe, state.portable)?;
+    } else {
+        autostart::disable()?;
+    }
+    state.save_settings(&settings)?;
+    *lock(&state.settings)? = settings.clone();
+    Ok(settings)
+}
+
+/// 恢复默认 M7 设置：律动参数回到固件第六版调参，关闭开机自启。
+///
+/// 只动主机侧 `settings.json` / Run 项，不碰设备、方案或 EEPROM。
+#[tauri::command]
+pub fn reset_app_settings(state: State<'_, AppState>) -> ApiResult<AppSettings> {
+    // 先关外部可见的自启项，再落盘；失败时不把「已恢复」写进内存。
+    autostart::disable()?;
+    let settings = AppSettings::default();
+    state.save_settings(&settings)?;
+    *lock(&state.settings)? = settings.clone();
+    Ok(settings)
+}
+
+/// 枚举可选的输出回环设备。非 Windows 返回错误，由 UI 禁用选择器。
+#[tauri::command]
+pub fn rhythm_devices() -> ApiResult<Vec<RhythmDeviceInfo>> {
+    #[cfg(windows)]
+    {
+        let devices = nut108_audio::wasapi::WasapiLoopback::list_render_devices()
+            .map_err(|error| ApiError::new("audio", error.to_string()))?;
+        Ok(devices
+            .into_iter()
+            .map(|device| RhythmDeviceInfo {
+                name: device.name,
+                id: device.id,
+                is_default: device.is_default,
+            })
+            .collect())
+    }
+    #[cfg(not(windows))]
+    {
+        Err(ApiError::new("audio", "音乐律动仅支持 Windows WASAPI"))
+    }
+}
+
 fn emit_rhythm(app: &AppHandle, status: &RhythmStatus) {
     let _ = app.emit("rhythm-status-changed", status);
 }
 
 /// 开始音乐律动。后台线程负责采集 + 分析 + 推流，前端只拿状态。
+///
+/// 已暂停的会话再次调用 `start` 视为恢复，不会重复开一路采集。
 #[tauri::command]
 pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
     #[cfg(not(windows))]
@@ -843,10 +929,36 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
 
         let app_state = state.inner().clone();
         run_blocking(move || {
+            let settings = lock(&app_state.settings)?.clone();
+            settings.validate()?;
+            let config = AudioConfig {
+                fps: settings.rhythm.fps,
+                gain: settings.rhythm.gain,
+                desat: settings.rhythm.desat,
+                tilt_db: settings.rhythm.tilt_db,
+                floor: settings.rhythm.floor,
+                peak: settings.rhythm.peak,
+            };
+            config
+                .validate()
+                .map_err(|error| ApiError::new("audio", error.to_string()))?;
+            let device_name = settings.rhythm.device.clone();
+
             let mut guard = lock(&app_state.rhythm)?;
             if let Some(existing) = guard.as_ref() {
                 let status = lock(&existing.status)?.clone();
                 if status.running {
+                    if status.paused {
+                        existing.pause.store(false, Ordering::Release);
+                        let mut resumed = status;
+                        resumed.paused = false;
+                        {
+                            let mut status_guard = lock(&existing.status)?;
+                            *status_guard = resumed.clone();
+                        }
+                        emit_rhythm(&app, &resumed);
+                        return Ok(resumed);
+                    }
                     return Ok(status);
                 }
             }
@@ -859,22 +971,41 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
                 session.as_ref().ok_or_else(disconnected)?.client.clone()
             };
             let plan = client.start_stream(true)?;
+            if config.fps > plan.mode.max_fps() {
+                let _ = client.stop_stream();
+                return Err(ApiError::new(
+                    "audio",
+                    format!(
+                        "{:?} 模式上限 {} fps，设置 {fps}",
+                        plan.mode,
+                        plan.mode.max_fps(),
+                        fps = config.fps
+                    ),
+                ));
+            }
             let initial = RhythmStatus {
                 running: true,
+                paused: false,
                 mode: match plan.mode {
                     StreamMode::Compact => "compact".into(),
                     StreamMode::Full => "full".into(),
                 },
+                target_fps: config.fps,
                 fps: 0.0,
                 packets_per_second: 0.0,
                 device: None,
+                levels: [0; 21],
+                frames_total: 0,
+                packets_total: 0,
                 error: None,
             };
             let status = Arc::new(Mutex::new(initial.clone()));
             emit_rhythm(&app, &initial);
 
             let stop = Arc::new(AtomicBool::new(false));
+            let pause = Arc::new(AtomicBool::new(false));
             let thread_stop = stop.clone();
+            let thread_pause = pause.clone();
             let thread_status = status.clone();
             let thread_app = app.clone();
             let thread = thread::Builder::new()
@@ -883,8 +1014,10 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
                     rhythm_loop(
                         client,
                         plan,
-                        AudioConfig::default(),
+                        config,
+                        device_name,
                         thread_stop,
+                        thread_pause,
                         thread_status,
                         thread_app,
                     );
@@ -892,6 +1025,7 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
                 .map_err(|error| ApiError::new("internal", format!("启动律动线程失败：{error}")))?;
             *guard = Some(RhythmSession {
                 stop,
+                pause,
                 thread: Some(thread),
                 status: status.clone(),
             });
@@ -899,6 +1033,41 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
         })
         .await
     }
+}
+
+/// 暂停：采集线程继续排空 WASAPI，但不发 HID 帧，键盘保持最后一帧。
+#[tauri::command]
+pub fn pause_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
+    let guard = lock(&state.rhythm)?;
+    let Some(rhythm) = guard.as_ref() else {
+        return Ok(RhythmStatus::default());
+    };
+    rhythm.pause.store(true, Ordering::Release);
+    let mut status = lock(&rhythm.status)?.clone();
+    status.paused = true;
+    status.fps = 0.0;
+    status.packets_per_second = 0.0;
+    status.levels = [0; 21];
+    *lock(&rhythm.status)? = status.clone();
+    emit_rhythm(&app, &status);
+    Ok(status)
+}
+
+/// 恢复：清掉暂停标志，推流循环在下一轮重置统计窗口。
+#[tauri::command]
+pub fn resume_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
+    let guard = lock(&state.rhythm)?;
+    let Some(rhythm) = guard.as_ref() else {
+        return Ok(RhythmStatus::default());
+    };
+    rhythm.pause.store(false, Ordering::Release);
+    let mut status = lock(&rhythm.status)?.clone();
+    status.paused = false;
+    status.fps = 0.0;
+    status.packets_per_second = 0.0;
+    *lock(&rhythm.status)? = status.clone();
+    emit_rhythm(&app, &status);
+    Ok(status)
 }
 
 /// 停止音乐律动并交还固件灯效。
@@ -910,15 +1079,20 @@ pub async fn stop_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResul
             let mut guard = lock(&app_state.rhythm)?;
             guard.take()
         };
-        let mut idle = RhythmStatus::default();
+        let mut idle = RhythmStatus {
+            target_fps: lock(&app_state.settings)?.rhythm.fps,
+            ..RhythmStatus::default()
+        };
         if let Some(mut rhythm) = taken {
             rhythm.stop();
             if let Ok(status) = rhythm.status.lock() {
                 idle = status.clone();
             }
             idle.running = false;
+            idle.paused = false;
             idle.fps = 0.0;
             idle.packets_per_second = 0.0;
+            idle.levels = [0; 21];
         }
         if let Ok(session) = lock(&app_state.session)
             && let Some(session) = session.as_ref()
@@ -938,7 +1112,10 @@ pub fn rhythm_status(state: State<'_, AppState>) -> ApiResult<RhythmStatus> {
     let guard = lock(&state.inner().rhythm)?;
     match guard.as_ref() {
         Some(rhythm) => Ok(lock(&rhythm.status)?.clone()),
-        None => Ok(RhythmStatus::default()),
+        None => Ok(RhythmStatus {
+            target_fps: lock(&state.settings)?.rhythm.fps,
+            ..RhythmStatus::default()
+        }),
     }
 }
 
@@ -954,7 +1131,9 @@ fn rhythm_loop(
     client: RuntimeClient,
     plan: nut108_runtime::stream::StreamPlan,
     config: nut108_audio::AudioConfig,
+    device_name: Option<String>,
     stop: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
     status: Arc<Mutex<RhythmStatus>>,
     app: AppHandle,
 ) {
@@ -962,6 +1141,7 @@ fn rhythm_loop(
     use nut108_audio::wasapi::WasapiLoopback;
     use nut108_runtime::stream::StreamMode;
 
+    let open_device = device_name.clone();
     let set_device = |description: String| {
         if let Ok(mut guard) = status.lock() {
             guard.device = Some(description);
@@ -983,8 +1163,24 @@ fn rhythm_loop(
         }
     };
 
+    // 21 段电平每 100 ms 推一次给 UI；比逐帧发事件轻，肉眼仍是实时的。
+    let mut last_level_emit = Instant::now();
+    let mut emit_levels = |levels: [u8; 21]| {
+        let now = Instant::now();
+        if now.duration_since(last_level_emit) < Duration::from_millis(100) {
+            return;
+        }
+        last_level_emit = now;
+        if let Ok(mut guard) = status.lock() {
+            guard.levels = levels;
+            let snapshot = guard.clone();
+            emit_rhythm(&app, &snapshot);
+        }
+    };
+
     let open = || -> std::result::Result<(WasapiLoopback, nut108_audio::Processor), String> {
-        let capture = WasapiLoopback::open(None).map_err(|error| error.to_string())?;
+        let capture =
+            WasapiLoopback::open(open_device.as_deref()).map_err(|error| error.to_string())?;
         let processor =
             nut108_audio::Processor::new(capture.sample_rate(), capture.channels(), config)
                 .map_err(|error| error.to_string())?;
@@ -1008,9 +1204,11 @@ fn rhythm_loop(
     let mut cleared = false;
     let mut window_frames = 0u64;
     let mut window_packets = 0u64;
+    let mut was_paused = false;
 
     while !stop.load(Ordering::Acquire) {
-        if last_device_check.elapsed() >= Duration::from_millis(500) {
+        // 显式选了设备就锁定它；只有「跟随默认输出」才在切换端点时自动重开。
+        if device_name.is_none() && last_device_check.elapsed() >= Duration::from_millis(500) {
             last_device_check = Instant::now();
             if let Ok(current) = WasapiLoopback::default_render_device_id()
                 && current != device_id
@@ -1032,10 +1230,26 @@ fn rhythm_loop(
             }
         }
 
+        let paused = pause.load(Ordering::Acquire);
+        if paused != was_paused {
+            // 暂停/恢复都重置统计窗口，暂停期间包/s 保持 0。
+            was_paused = paused;
+            window = Instant::now();
+            window_frames = 0;
+            window_packets = 0;
+            cleared = false;
+        }
+        if paused {
+            // 继续排空 WASAPI，避免回环缓冲溢出；但不分析、不发 HID，键盘保留最后一帧。
+            let _ = capture.read_block();
+            thread::sleep(Duration::from_millis(6));
+            continue;
+        }
+
         let block = match capture.read_block() {
             Ok(block) => block,
             Err(error) => {
-                // 设备被拔掉/默认端点失效：清屏，半秒后下一轮重试打开当前默认设备。
+                // 设备被拔掉/端点失效：清屏，半秒后下一轮重试打开同一个设备。
                 send_blank(&client, plan);
                 update(true, 0.0, 0.0, Some(error.to_string()));
                 thread::sleep(Duration::from_millis(500));
@@ -1072,6 +1286,7 @@ fn rhythm_loop(
             }
         };
         for frame in analyzed {
+            emit_levels(frame.levels);
             let colors = if plan.mode == StreamMode::Compact {
                 frame.colors.to_vec()
             } else {
@@ -1082,6 +1297,10 @@ fn rhythm_loop(
                 Ok(writes) => {
                     window_frames += 1;
                     window_packets += writes as u64;
+                    if let Ok(mut guard) = status.lock() {
+                        guard.frames_total += 1;
+                        guard.packets_total += writes as u64;
+                    }
                 }
                 Err(error) => {
                     update(false, 0.0, 0.0, Some(error.to_string()));

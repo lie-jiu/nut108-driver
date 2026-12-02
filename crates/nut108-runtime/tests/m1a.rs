@@ -43,6 +43,20 @@ fn probe_reaches_ready_and_emits_monotonic_events() {
 }
 
 #[test]
+fn dropping_a_cloned_client_does_not_shut_down_actor() {
+    // 回归：律动线程持有 RuntimeClient 克隆，它结束时不能把 GUI 的 actor 关掉。
+    let (client, handle) = RuntimeClient::spawn(ScriptedTransport::new(handshake_script()));
+    let clone = client.clone();
+    drop(clone);
+
+    assert_eq!(client.snapshot().unwrap().state, DeviceState::Disconnected);
+    assert!(client.probe().is_ok(), "actor 应仍活着，能继续握手");
+
+    drop(client);
+    handle.join().expect("最后一个客户端退出后 actor 正常退出");
+}
+
+#[test]
 fn write_transaction_writes_then_reads_back() {
     let mut script = handshake_script();
     script.push(Step::response(0x07, &[])); // 写回执

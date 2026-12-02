@@ -4,6 +4,7 @@
 use std::thread;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use wasapi::{
     AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode,
     WaveFormat, initialize_mta,
@@ -11,6 +12,17 @@ use wasapi::{
 
 use crate::engine::Capture;
 use crate::{AudioError, Result};
+
+/// 律动页设备下拉项；`id` 是 WASAPI 端点 ID，`name` 是友好名。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioDeviceInfo {
+    /// 友好名，传给 [`WasapiLoopback::open`] 按名字精确匹配。
+    pub name: String,
+    /// 端点 ID，用于判断是否跟随系统默认输出。
+    pub id: String,
+    /// 当前是否为系统默认输出。
+    pub is_default: bool,
+}
 
 /// 默认输出设备的回环采集。
 pub struct WasapiLoopback {
@@ -137,6 +149,42 @@ impl WasapiLoopback {
         device
             .get_id()
             .map_err(|error| AudioError::Capture(format!("读取默认输出设备 ID 失败: {error}")))
+    }
+
+    /// 枚举可选的输出回环设备；默认输出排第一并打标。
+    pub fn list_render_devices() -> Result<Vec<AudioDeviceInfo>> {
+        let _ = initialize_mta();
+        let enumerator = DeviceEnumerator::new()
+            .map_err(|error| AudioError::Capture(format!("初始化 WASAPI 失败: {error}")))?;
+        let default_id = enumerator
+            .get_default_device(Direction::Render)
+            .ok()
+            .and_then(|device| device.get_id().ok());
+        let collection = enumerator
+            .get_device_collection(Direction::Render)
+            .map_err(|error| AudioError::Capture(error.to_string()))?;
+        let mut devices = Vec::new();
+        for device in &collection {
+            let device = device.map_err(|error| AudioError::Capture(error.to_string()))?;
+            let name = device
+                .get_friendlyname()
+                .unwrap_or_else(|_| "未知输出设备".into());
+            let id = device
+                .get_id()
+                .map_err(|error| AudioError::Capture(format!("读取输出设备 ID 失败: {error}")))?;
+            devices.push(AudioDeviceInfo {
+                name,
+                is_default: default_id.as_deref() == Some(id.as_str()),
+                id,
+            });
+        }
+        devices.sort_by(|left, right| {
+            right
+                .is_default
+                .cmp(&left.is_default)
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        Ok(devices)
     }
 }
 

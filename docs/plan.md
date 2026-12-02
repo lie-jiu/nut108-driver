@@ -4,7 +4,7 @@
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
 >
-> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**，**M6 代码完成**（离线 fixture 与 release 60 s 实机通过，30 分钟门禁未验）（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用；宏页黑屏已修复并真机复测，见状态看板）；测试全绿。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**，**M6 代码完成**（离线 fixture 与 release 60 s 实机通过，30 分钟门禁未验），**M7 代码完成**（独立律动页、设置持久化、暂停/停止语义、21 段电平与开机自启；离线门禁与 UI 冒烟通过，真机未验）。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
 >
 > 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
@@ -25,7 +25,8 @@
 | M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.08 MiB）、便携 exe 12.83 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
 | M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；GUI 灯效页「音乐律动」开关（后台线程 + 1 s 状态事件，关窗/断开先停）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
-| M7–M8 | ☐ 未开始 | v0.2 律动页 / v0.3 DFU。固件侧 69.0.3 已就绪 |
+| M7 v0.2 律动页 | ◐ 代码完成 / 离线门禁通过 | 独立「律动」页：回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计；`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(22)/build、UI 冒烟 29/29 通过。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
+| M8 v0.3 DFU | ☐ 未开始 | 固件侧 69.0.3 已就绪；`0x2A`/`0x2B` 已被律动占用，扩展调研必须换号 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 

@@ -29,12 +29,70 @@ export interface Snapshot {
 /** 后端音乐律动线程状态。 */
 export interface RhythmStatus {
   running: boolean;
+  /** 暂停保持：采集继续排空，但包/s 为 0，键盘保留最后一帧。 */
+  paused: boolean;
   mode: "compact" | "full";
+  /** 设置里的目标帧率（不是实测帧率）。 */
+  target_fps: number;
   fps: number;
   packets_per_second: number;
   device: string | null;
+  /** 最近一帧的 21 段电平（0–255，与 0x2B 同口径）。 */
+  levels: number[];
+  frames_total: number;
+  packets_total: number;
   error: string | null;
 }
+
+/** 21 段频谱段数；与固件 `0x2B` 电平长度一致。 */
+export const RHYTHM_BAND_COUNT = 21;
+
+/** M7 律动调参。默认值与 `nut108_audio::AudioConfig::default()` 一致。 */
+export interface RhythmSettings {
+  device: string | null;
+  fps: number;
+  gain: number;
+  desat: number;
+  tilt_db: number;
+  floor: number;
+  peak: number;
+}
+
+export type StartupMode = "normal" | "rhythm";
+
+/** M7 应用设置：律动调参 + 开机自启 + 启动模式。 */
+export interface AppSettings {
+  rhythm: RhythmSettings;
+  autostart: boolean;
+  startup_mode: StartupMode;
+}
+
+/** WASAPI 输出回环设备下拉项。 */
+export interface RhythmDeviceInfo {
+  name: string;
+  id: string;
+  is_default: boolean;
+}
+
+/** 控件范围与后端 `AudioConfig::validate()` / CLI 参数一致。 */
+export const RHYTHM_RANGES = {
+  fps: { min: 1, max: 30, step: 1 },
+  gain: { min: 0, max: 3, step: 0.05 },
+  desat: { min: 0, max: 1, step: 0.05 },
+  tilt_db: { min: -30, max: 30, step: 1 },
+  floor: { min: 0, max: 1, step: 0.05 },
+  peak: { min: 0, max: 2, step: 0.05 },
+} as const;
+
+export const RHYTHM_DEFAULTS: RhythmSettings = {
+  device: null,
+  fps: 30,
+  gain: 0.6,
+  desat: 0.25,
+  tilt_db: 16,
+  floor: 0,
+  peak: 1,
+};
 
 export interface KeyLayoutItem {
   key_index: number;
@@ -148,6 +206,7 @@ export interface Bootstrap {
   last_error: string | null;
   keycodes: KeycodeEntry[];
   data_dir: string;
+  settings: AppSettings;
 }
 
 export interface ProfileListing {
