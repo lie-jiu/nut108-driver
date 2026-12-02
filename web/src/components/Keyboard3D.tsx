@@ -18,6 +18,8 @@ interface Props {
   anchorColors?: string[];
   /** 关闭动效（reduced-motion）。 */
   reducedMotion?: boolean;
+  /** 选中键后镜头平滑拉近。 */
+  autoFocus?: boolean;
   /** WebGL 上下文丢失时通知外层回退 2D。 */
   onContextLost?: (reason: string) => void;
 }
@@ -33,6 +35,7 @@ export function Keyboard3D({
   markOf,
   anchorColors = [],
   reducedMotion = false,
+  autoFocus = true,
   onContextLost,
 }: Props) {
   const toneMapper = toneOf
@@ -57,6 +60,7 @@ export function Keyboard3D({
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}
       reducedMotion={reducedMotion}
+      autoFocus={autoFocus}
       {...(onContextLost ? { onContextLost } : {})}
     />
   );

@@ -1,0 +1,821 @@
+import { Badge, Button, Group, Popover, Select, Slider, Switch, Text } from "@mantine/core";
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  LIGHTING_RANGES,
+  RHYTHM_RANGES,
+  WEBHID_WARNING,
+  type AppSettings,
+  type HsColor,
+  type LightingState,
+} from "../api/types";
+import { findKeyByIndex, useApp, useConfirm } from "../store/app";
+import { useWorkspace } from "../store/workspace";
+import { hsToCss } from "../lib/layout";
+import {
+  effectOfMode,
+  lightingModeLabel,
+  type LightingModeKey,
+  type LightingModeOption,
+} from "../lib/lightingModes";
+import { Spectrum } from "./Spectrum";
+
+interface Props {
+  mode: LightingModeKey;
+  modes: LightingModeOption[];
+  onModeChange: (mode: LightingModeKey) => void;
+}
+
+function MiniSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="lb-mini">
+      <span className="lb-mini-label">{label}</span>
+      <Slider
+        className="lb-mini-slider"
+        size="xs"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled === true}
+        onChange={onChange}
+        aria-label={label}
+      />
+    </div>
+  );
+}
+
+const PAINT_PRESETS: HsColor[] = [
+  { h: 0, s: 235 },
+  { h: 20, s: 235 },
+  { h: 36, s: 235 },
+  { h: 56, s: 235 },
+  { h: 90, s: 230 },
+  { h: 128, s: 225 },
+  { h: 168, s: 225 },
+  { h: 196, s: 230 },
+  { h: 222, s: 230 },
+  { h: 246, s: 220 },
+];
+
+const FALLBACK_LIGHTING: LightingState = {
+  effect: 2,
+  brightness: 127,
+  speed: 51,
+  color: { h: 8, s: 220 },
+};
+
+/**
+ * 底部灯效设置栏。所有模式互斥，只渲染当前模式的一份配置；
+ * 切换时整个配置区重新挂载并做一次淡入/位移动画，不会留下旧控件。
+ */
+export function LightingBar({ mode, modes, onModeChange }: Props) {
+  const lighting = useApp((state) => state.lighting);
+  const rgb = useApp((state) => state.rgb);
+  const rgbReadOnly = useApp((state) => state.rgbReadOnly);
+  const layout = useApp((state) => state.layout);
+  const rhythm = useApp((state) => state.rhythm);
+  const settings = useApp((state) => state.settings);
+  const devices = useApp((state) => state.rhythmDevices);
+  const snapshot = useApp((state) => state.snapshot);
+  const capabilities = useApp((state) => state.capabilities);
+  const busy = useApp((state) => state.busy);
+  const applyLighting = useApp((state) => state.applyLighting);
+  const applyRgb = useApp((state) => state.applyRgb);
+  const readRgb = useApp((state) => state.readRgb);
+  const loadRhythmDevices = useApp((state) => state.loadRhythmDevices);
+  const setRhythm = useApp((state) => state.setRhythm);
+  const pauseRhythm = useApp((state) => state.pauseRhythm);
+  const resumeRhythm = useApp((state) => state.resumeRhythm);
+  const updateSettings = useApp((state) => state.updateSettings);
+  const saveAndRestartRhythm = useApp((state) => state.saveAndRestartRhythm);
+  const resetSettings = useApp((state) => state.resetSettings);
+  const pulseArrowLight = useApp((state) => state.pulseArrowLight);
+  const notify = useApp((state) => state.notify);
+  const confirm = useConfirm((state) => state.confirm);
+
+  const selectedKey = useWorkspace((state) => state.selectedKey);
+  const effectsExpanded = useWorkspace((state) => state.effectsExpanded);
+  const setEffectsExpanded = useWorkspace((state) => state.setEffectsExpanded);
+  const rgbDraft = useWorkspace((state) => state.rgbDraft);
+  const setRgbDraft = useWorkspace((state) => state.setRgbDraft);
+  const paintColor = useWorkspace((state) => state.paintColor);
+  const setPaintColor = useWorkspace((state) => state.setPaintColor);
+  const rgbRecord = useWorkspace((state) => state.rgbRecord);
+  const setRgbRecord = useWorkspace((state) => state.setRgbRecord);
+  const paintKey = useWorkspace((state) => state.paintKey);
+  const fillRgb = useWorkspace((state) => state.fillRgb);
+  const clearRgb = useWorkspace((state) => state.clearRgb);
+
+  const [draft, setDraft] = useState<LightingState | null>(lighting);
+  const [rhythmDraft, setRhythmDraft] = useState<AppSettings>(settings);
+
+  const modeKind = mode === "rhythm" || mode === "paint" ? mode : "effect";
+  const activeEffect = effectOfMode(mode) ?? draft?.effect ?? FALLBACK_LIGHTING.effect;
+  const isSolid = activeEffect === 2;
+  const deviceReady = snapshot.state === "ready";
+  const disabled = !deviceReady || busy !== null;
+  const arrowSupported = capabilities?.supports_arrow_light === true;
+
+  useEffect(() => {
+    setDraft(lighting);
+  }, [lighting]);
+
+  useEffect(() => {
+    const effect = effectOfMode(mode);
+    if (effect === null) {
+      return;
+    }
+    setDraft((current) => ({
+      ...(current ?? lighting ?? FALLBACK_LIGHTING),
+      effect,
+    }));
+  }, [mode, lighting]);
+
+  useEffect(() => {
+    setRhythmDraft(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    if (rgb) {
+      setRgbDraft(rgb);
+    }
+  }, [rgb, setRgbDraft]);
+
+  useEffect(() => {
+    // 回环设备枚举走 WASAPI COM，等到真正切到律动模式再做，别拖慢首屏 3D。
+    if (modeKind === "rhythm") {
+      void loadRhythmDevices();
+    }
+  }, [modeKind, loadRhythmDevices]);
+
+  const dirtyRhythm = JSON.stringify(rhythmDraft) !== JSON.stringify(settings);
+  const selected = findKeyByIndex(layout, selectedKey);
+  const recordIsWritable = rgbRecord === 0;
+
+  const deviceOptions = useMemo(
+    () => [
+      { value: "", label: "跟随系统默认输出" },
+      ...devices.map((device) => ({
+        value: device.name,
+        label: `${device.name}${device.is_default ? "（默认）" : ""}`,
+      })),
+    ],
+    [devices],
+  );
+
+  const quickModes = modes.filter((item) => item.group === "quick");
+  const effectModes = modes.filter((item) => item.group === "effects");
+  const activeLabel = lightingModeLabel(mode, modes);
+  const dynamicActive = effectModes.some((item) => item.value === mode);
+
+  function changeRhythm(patch: Partial<AppSettings["rhythm"]>): void {
+    setRhythmDraft((current) => ({
+      ...current,
+      rhythm: { ...current.rhythm, ...patch },
+    }));
+  }
+
+  async function writeLighting(): Promise<void> {
+    if (!draft) {
+      return;
+    }
+    const effect = effectOfMode(mode);
+    if (effect === null) {
+      return;
+    }
+    const payload: LightingState = { ...draft, effect };
+    const ok = await confirm({
+      title: `写入「${activeLabel}」并保存？`,
+      body: `${WEBHID_WARNING}\n\n将写入效果 ${payload.effect}、亮度 ${payload.brightness}${
+        isSolid ? "" : `、速度 ${payload.speed}`
+      }、颜色 H${payload.color.h} S${payload.color.s}，并写入 EEPROM（有磨损寿命，避免频繁保存）。固件会量化亮度/饱和度，读回允许 ±4 容差。`,
+      confirmLabel: "写入并保存",
+    });
+    if (!ok) {
+      return;
+    }
+    await applyLighting(payload, true);
+  }
+
+  async function writePainted(): Promise<void> {
+    if (!rgbDraft) {
+      return;
+    }
+    const ok = await confirm({
+      title: "写入逐键颜色（147 格）并保存？",
+      body: `${WEBHID_WARNING}\n\n将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用设置里的配置备份恢复。\n\n记录 1/2/3 只读。`,
+      confirmLabel: "写入 147 格",
+      danger: true,
+    });
+    if (!ok) {
+      return;
+    }
+    await applyRgb(rgbDraft, true);
+  }
+
+  async function toggleRhythm(on: boolean): Promise<void> {
+    if (on && !rhythm.running) {
+      const ok = await confirm({
+        title: "开始音乐律动？",
+        body: `${WEBHID_WARNING}\n\n开始后键盘灯由系统输出回环接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。暂停只冻结灯光，停止才交还固件。`,
+        confirmLabel: "开始律动",
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    await setRhythm(on);
+    if (on) {
+      onModeChange("rhythm");
+    }
+  }
+
+  async function saveRhythm(restart: boolean): Promise<void> {
+    if (!dirtyRhythm) {
+      return;
+    }
+    if (restart && rhythm.running) {
+      if (await saveAndRestartRhythm(rhythmDraft)) {
+        setRhythmDraft(useApp.getState().settings);
+      }
+      return;
+    }
+    if (await updateSettings(rhythmDraft)) {
+      setRhythmDraft(useApp.getState().settings);
+    }
+  }
+
+  async function restoreRhythmDefaults(): Promise<void> {
+    const ok = await confirm({
+      title: "恢复默认律动设置？",
+      body: "将律动参数恢复为固件默认（30 fps / gain 0.6 / desat 0.25 / tilt 16 dB / floor 0 / peak 1），回环设备改为跟随默认输出，并关闭开机自启。不会改动方案、键位或 EEPROM；若律动正在运行，会按默认参数重启一次。",
+      confirmLabel: "恢复默认",
+    });
+    if (!ok) {
+      return;
+    }
+    await resetSettings();
+    setRhythmDraft(useApp.getState().settings);
+  }
+
+  function applyPaintToSelection(): void {
+    if (!selected || !recordIsWritable) {
+      return;
+    }
+    paintKey(selected.matrixCell);
+    notify("info", `已把当前颜色涂到键 ${selectedKey}`);
+  }
+
+  function selectPaintPreset(color: HsColor): void {
+    setPaintColor(color);
+    if (selected && recordIsWritable) {
+      paintKey(selected.matrixCell, color);
+    }
+  }
+
+  function readRecord(): void {
+    void readRgb(rgbRecord);
+    if (rgbRecord !== 0) {
+      notify("info", `正在预览只读记录 ${rgbRecord}`);
+    }
+  }
+
+  return (
+    <section className={`lighting-bar is-${modeKind}`} aria-label="灯效设置" data-testid="lighting-bar">
+      <header className="lb-head">
+        <div className="lb-title">
+          <span className="lb-glyph" aria-hidden>
+            ✦
+          </span>
+          <div>
+            <b>灯效</b>
+            <span>{activeLabel}</span>
+          </div>
+        </div>
+
+        <div className="lb-modes" role="tablist" aria-label="灯效模式">
+          <span className="lb-mode-group-label">常用</span>
+          {quickModes.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={item.value === mode}
+              data-testid={`lighting-mode-${item.value.replace(":", "-")}`}
+              className={[
+                "lb-mode",
+                item.value === mode ? "is-active" : "",
+                item.value === "rhythm" && rhythm.running ? "is-live" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() => {
+                onModeChange(item.value);
+              }}
+            >
+              {item.label}
+              {item.value === "rhythm" && rhythm.running ? <i className="lb-live-dot" /> : null}
+            </button>
+          ))}
+          <span className="lb-mode-sep" aria-hidden />
+          <button
+            type="button"
+            className={effectsExpanded ? "lb-mode-group-toggle is-open" : "lb-mode-group-toggle"}
+            data-testid="toggle-dynamic-effects"
+            aria-expanded={effectsExpanded}
+            aria-label={effectsExpanded ? "收起动态灯效" : "展开动态灯效"}
+            onClick={() => {
+              setEffectsExpanded(!effectsExpanded);
+            }}
+          >
+            <span>动态</span>
+            <span className="lb-group-summary">
+              {effectsExpanded ? "收起" : dynamicActive ? activeLabel : `${effectModes.length} 项`}
+            </span>
+            <span className="lb-group-chevron" aria-hidden>
+              ⌄
+            </span>
+          </button>
+          {effectsExpanded
+            ? effectModes.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={item.value === mode}
+                  data-testid={`lighting-mode-${item.value.replace(":", "-")}`}
+                  className={item.value === mode ? "lb-mode is-active" : "lb-mode"}
+                  onClick={() => {
+                    onModeChange(item.value);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))
+            : null}
+        </div>
+
+        <div className="lb-head-tools">
+          <Badge color={deviceReady ? "teal" : "gray"} variant="light">
+            {deviceReady ? `设备效果 ${lighting?.effect ?? "—"}` : "未连接 · 预览"}
+          </Badge>
+          <Popover width={300} position="top-end" shadow="md" withinPortal>
+            <Popover.Target>
+              <Button size="compact-xs" variant="subtle" color="gray" className="lb-util">
+                装饰灯
+              </Button>
+            </Popover.Target>
+            <Popover.Dropdown className="arrow-light-pop">
+              <Text size="sm" fw={600}>
+                方向键装饰灯
+              </Text>
+              <Text size="xs" c="dimmed" className="arrow-light-note">
+                外部灯控芯片只有一根 D2 脉冲线，没有读回通道：只能「切下一档」和「亮度
+                +」，等价于 Fn+[ / Fn+]。
+              </Text>
+              <Group gap="xs" mt="sm">
+                <Button
+                  size="compact-sm"
+                  disabled={disabled || !arrowSupported}
+                  onClick={() => {
+                    void pulseArrowLight("mode");
+                  }}
+                >
+                  切到下一档
+                </Button>
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  disabled={disabled || !arrowSupported}
+                  onClick={() => {
+                    void pulseArrowLight("brightness");
+                  }}
+                >
+                  亮度 +
+                </Button>
+              </Group>
+              <Text size="xs" c={arrowSupported ? "dimmed" : "orange"} mt="sm">
+                {arrowSupported
+                  ? "50 ms / 100 ms 脉冲；改动不写 EEPROM。"
+                  : `当前固件${capabilities?.firmware_version ? ` ${capabilities.firmware_version.join(".")}` : ""}不支持 0x2C，刷 69.0.3+ 后可用。`}
+              </Text>
+            </Popover.Dropdown>
+          </Popover>
+        </div>
+      </header>
+
+      <div className="lb-body" key={mode}>
+        {modeKind === "effect" ? (
+          <div className="lb-config lb-effect" data-testid="lighting-config-effect">
+            <div className="lb-block" data-testid="lighting-brightness">
+              <div className="lb-block-title">
+                亮度 <b>{draft?.brightness ?? "—"}</b>
+              </div>
+              <Slider
+                className="lb-slider"
+                size="sm"
+                min={LIGHTING_RANGES.brightness.min}
+                max={LIGHTING_RANGES.brightness.max}
+                step={LIGHTING_RANGES.brightness.step}
+                value={draft?.brightness ?? 0}
+                disabled={disabled || !draft}
+                onChange={(value) => {
+                  setDraft((current) => (current ? { ...current, brightness: value } : current));
+                }}
+              />
+              <span className="lb-hint">固件量化亮度；读回允许 ±4 容差</span>
+            </div>
+
+            {isSolid ? null : (
+              <div className="lb-block" data-testid="lighting-speed">
+                <div className="lb-block-title">
+                  速度 <b>{draft?.speed ?? "—"}</b>
+                </div>
+                <Slider
+                  className="lb-slider"
+                  size="sm"
+                  min={LIGHTING_RANGES.speed.min}
+                  max={LIGHTING_RANGES.speed.max}
+                  step={LIGHTING_RANGES.speed.step}
+                  value={draft?.speed ?? 51}
+                  disabled={disabled || !draft}
+                  onChange={(value) => {
+                    setDraft((current) => (current ? { ...current, speed: value } : current));
+                  }}
+                />
+                <span className="lb-hint">单色常量不显示速度；切换模式不会残留旧控件</span>
+              </div>
+            )}
+
+            <div className="lb-block lb-block-color" data-testid="lighting-color">
+              <div className="lb-block-title">
+                颜色
+                <span
+                  className="lb-swatch"
+                  style={{ background: hsToCss(draft?.color ?? FALLBACK_LIGHTING.color) }}
+                />
+              </div>
+              <MiniSlider
+                label={`色相 H ${draft?.color.h ?? "—"}`}
+                value={draft?.color.h ?? 0}
+                min={0}
+                max={255}
+                step={1}
+                disabled={disabled || !draft}
+                onChange={(value) => {
+                  setDraft((current) =>
+                    current ? { ...current, color: { ...current.color, h: value } } : current,
+                  );
+                }}
+              />
+              <MiniSlider
+                label={`饱和度 S ${draft?.color.s ?? "—"}`}
+                value={draft?.color.s ?? 0}
+                min={0}
+                max={255}
+                step={1}
+                disabled={disabled || !draft}
+                onChange={(value) => {
+                  setDraft((current) =>
+                    current ? { ...current, color: { ...current.color, s: value } } : current,
+                  );
+                }}
+              />
+            </div>
+
+            <div className="lb-block lb-block-actions">
+              <div className="lb-action-copy">
+                <b>{activeLabel}</b>
+                <span>
+                  {deviceReady
+                    ? `设备当前效果 ${lighting?.effect ?? "—"}`
+                    : "模型可预览；连接设备后才能写入"}
+                </span>
+              </div>
+              <Button
+                size="compact-sm"
+                disabled={disabled || !draft}
+                onClick={() => {
+                  void writeLighting();
+                }}
+              >
+                应用并保存
+              </Button>
+              <span className="lb-hint">写入 EEPROM 前会弹出官方页面占用提示</span>
+            </div>
+          </div>
+        ) : null}
+
+        {modeKind === "rhythm" ? (
+          <div className="lb-config lb-rhythm" data-testid="lighting-config-rhythm">
+            <div className="lb-block lb-rhythm-live">
+              <div className="lb-block-title">
+                实时状态
+                <Badge
+                  color={rhythm.running ? (rhythm.paused ? "yellow" : "teal") : "gray"}
+                  variant="light"
+                >
+                  {rhythm.paused ? "已暂停" : rhythm.running ? "运行中" : "已停止"}
+                </Badge>
+              </div>
+              <Spectrum compact levels={rhythm.levels} />
+              <div className="lb-stats" data-testid="rhythm-stats">
+                {rhythm.error
+                  ? rhythm.error
+                  : rhythm.running
+                    ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 累计 ${rhythm.frames_total} 帧`
+                    : "启动后由系统输出回环驱动 21 段频谱；静音时 0 包/s"}
+              </div>
+              <div className="lb-inline-actions">
+                <Switch
+                  size="sm"
+                  checked={rhythm.running}
+                  disabled={busy !== null || (!rhythm.running && !deviceReady)}
+                  onChange={(event) => {
+                    void toggleRhythm(event.currentTarget.checked);
+                  }}
+                  aria-label="音乐律动开关"
+                />
+                <Button
+                  size="compact-xs"
+                  variant="light"
+                  disabled={!rhythm.running}
+                  onClick={() => {
+                    void (rhythm.paused ? resumeRhythm() : pauseRhythm());
+                  }}
+                >
+                  {rhythm.paused ? "继续" : "暂停"}
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="gray"
+                  disabled={!rhythm.running}
+                  onClick={() => {
+                    void setRhythm(false);
+                  }}
+                >
+                  停止
+                </Button>
+              </div>
+            </div>
+
+            <div className="lb-block">
+              <div className="lb-block-title">音频响应</div>
+              <Select
+                size="xs"
+                label="回环设备"
+                data={deviceOptions}
+                value={rhythmDraft.rhythm.device ?? ""}
+                disabled={busy !== null}
+                onChange={(value) => {
+                  changeRhythm({ device: value ? value : null });
+                }}
+                aria-label="回环设备"
+              />
+              <MiniSlider
+                label={`目标帧率 ${rhythmDraft.rhythm.fps}`}
+                value={rhythmDraft.rhythm.fps}
+                {...RHYTHM_RANGES.fps}
+                onChange={(value) => {
+                  changeRhythm({ fps: value });
+                }}
+              />
+              <MiniSlider
+                label={`灵敏度 gain ${rhythmDraft.rhythm.gain.toFixed(2)}`}
+                value={rhythmDraft.rhythm.gain}
+                {...RHYTHM_RANGES.gain}
+                onChange={(value) => {
+                  changeRhythm({ gain: value });
+                }}
+              />
+              <MiniSlider
+                label={`去白 desat ${rhythmDraft.rhythm.desat.toFixed(2)}`}
+                value={rhythmDraft.rhythm.desat}
+                {...RHYTHM_RANGES.desat}
+                onChange={(value) => {
+                  changeRhythm({ desat: value });
+                }}
+              />
+            </div>
+
+            <div className="lb-block">
+              <div className="lb-block-title">频谱塑形</div>
+              <MiniSlider
+                label={`低频补偿 tilt ${rhythmDraft.rhythm.tilt_db.toFixed(0)} dB`}
+                value={rhythmDraft.rhythm.tilt_db}
+                {...RHYTHM_RANGES.tilt_db}
+                onChange={(value) => {
+                  changeRhythm({ tilt_db: value });
+                }}
+              />
+              <MiniSlider
+                label={`噪声下限 floor ${rhythmDraft.rhythm.floor.toFixed(2)}`}
+                value={rhythmDraft.rhythm.floor}
+                {...RHYTHM_RANGES.floor}
+                onChange={(value) => {
+                  changeRhythm({ floor: value });
+                }}
+              />
+              <MiniSlider
+                label={`发光缩放 peak ${rhythmDraft.rhythm.peak.toFixed(2)}`}
+                value={rhythmDraft.rhythm.peak}
+                {...RHYTHM_RANGES.peak}
+                onChange={(value) => {
+                  changeRhythm({ peak: value });
+                }}
+              />
+            </div>
+
+            <div className="lb-block lb-block-actions">
+              <div className="lb-action-copy">
+                <b>律动参数</b>
+                <span>{dirtyRhythm ? "有未保存的改动" : "参数已同步"}</span>
+              </div>
+              <Button
+                size="compact-sm"
+                disabled={busy !== null || !dirtyRhythm}
+                onClick={() => {
+                  void saveRhythm(rhythm.running);
+                }}
+              >
+                {rhythm.running ? "保存并重启" : "保存参数"}
+              </Button>
+              <Group gap={6}>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="gray"
+                  disabled={!dirtyRhythm}
+                  onClick={() => {
+                    setRhythmDraft(settings);
+                  }}
+                >
+                  放弃改动
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="orange"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    void restoreRhythmDefaults();
+                  }}
+                  aria-label="恢复默认设置"
+                >
+                  恢复默认
+                </Button>
+              </Group>
+            </div>
+          </div>
+        ) : null}
+
+        {modeKind === "paint" ? (
+          <div className="lb-config lb-paint" data-testid="lighting-config-paint">
+            <div className="lb-block lb-block-color" data-testid="paint-color">
+              <div className="lb-block-title">
+                画笔
+                <span className="lb-swatch" style={{ background: hsToCss(paintColor) }} />
+              </div>
+              <MiniSlider
+                label={`色相 H ${paintColor.h}`}
+                value={paintColor.h}
+                min={0}
+                max={255}
+                step={1}
+                disabled={!recordIsWritable}
+                onChange={(value) => {
+                  setPaintColor({ ...paintColor, h: value });
+                }}
+              />
+              <MiniSlider
+                label={`饱和度 S ${paintColor.s}`}
+                value={paintColor.s}
+                min={0}
+                max={255}
+                step={1}
+                disabled={!recordIsWritable}
+                onChange={(value) => {
+                  setPaintColor({ ...paintColor, s: value });
+                }}
+              />
+              <span className="lb-hint">在模型上点键帽即涂色；也可先选中再点下方按钮</span>
+            </div>
+
+            <div className="lb-block">
+              <div className="lb-block-title">快捷颜色</div>
+              <div className="lb-palette">
+                {PAINT_PRESETS.map((color) => (
+                  <button
+                    key={`${color.h}-${color.s}`}
+                    type="button"
+                    aria-label={`选择颜色 H${color.h} S${color.s}`}
+                    className="lb-paint-swatch"
+                    style={{ background: hsToCss(color) }}
+                    disabled={!recordIsWritable}
+                    onClick={() => {
+                      selectPaintPreset(color);
+                    }}
+                  />
+                ))}
+              </div>
+              <Group gap={6} mt="xs">
+                <Button
+                  size="compact-xs"
+                  variant="light"
+                  disabled={!selected || !recordIsWritable}
+                  onClick={applyPaintToSelection}
+                >
+                  涂到选中键
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  disabled={!recordIsWritable}
+                  onClick={() => {
+                    fillRgb(paintColor);
+                  }}
+                >
+                  填充全部
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="gray"
+                  disabled={!recordIsWritable}
+                  onClick={clearRgb}
+                >
+                  清空
+                </Button>
+              </Group>
+              <span className="lb-hint">
+                {selected ? `选中键 ${selectedKey} · 矩阵 ${selected.matrixCell}` : "尚未选中键"}
+              </span>
+            </div>
+
+            <div className="lb-block lb-block-actions">
+              <div className="lb-block-title">记录与写入</div>
+              <Select
+                size="xs"
+                data={[
+                  { value: "0", label: "记录 0（渲染 / 可写）" },
+                  { value: "1", label: "记录 1（只读）" },
+                  { value: "2", label: "记录 2（只读）" },
+                  { value: "3", label: "记录 3（只读）" },
+                ]}
+                value={String(rgbRecord)}
+                disabled={disabled}
+                onChange={(value) => {
+                  setRgbRecord(value === null ? 0 : Number(value));
+                }}
+                aria-label="RGB 记录"
+              />
+              <Group gap={6} mt={6}>
+                <Button
+                  size="compact-xs"
+                  variant="default"
+                  disabled={disabled}
+                  onClick={readRecord}
+                >
+                  读取记录
+                </Button>
+                <Button
+                  size="compact-xs"
+                  color="orange"
+                  disabled={disabled || !rgbDraft || !recordIsWritable}
+                  onClick={() => {
+                    void writePainted();
+                  }}
+                >
+                  写入 147 格
+                </Button>
+              </Group>
+              <span className="lb-hint">
+                {rgbDraft ? `${rgbDraft.length} 格草稿` : "未读取"} ·{" "}
+                {rgbRecord === 0 ? "只写记录 0" : "只读预览，不能写入"}
+                {rgbRecord !== 0 && rgbReadOnly ? ` · 已读 ${rgbReadOnly.length} 格` : ""}
+              </span>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

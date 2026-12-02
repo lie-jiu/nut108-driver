@@ -4,13 +4,13 @@ import {
   Suspense,
   lazy,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
 
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
+import type { ViewMode } from "../store/workspace";
 import { Keyboard2D } from "./Keyboard2D";
 
 const Keyboard3D = lazy(async () => {
@@ -25,10 +25,6 @@ function hasWebgl(): boolean {
   } catch {
     return false;
   }
-}
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 class StageBoundary extends Component<
@@ -63,9 +59,13 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 3D/2D 偏好由设置与画布共同控制。 */
+  view: ViewMode;
+  onViewChange: (mode: ViewMode) => void;
+  /** 选中键后镜头聚焦；2D 下不生效。 */
+  autoFocus?: boolean;
+  reducedMotion?: boolean;
 }
-
-const MODE_KEY = "nut108.viewMode";
 
 /** 3D/2D 主画布：3D 懒加载，失败或低性能自动退回 2D，功能不丢。 */
 export function KeyboardStage({
@@ -78,39 +78,27 @@ export function KeyboardStage({
   toneOf,
   markOf,
   anchorColors = [],
+  view,
+  onViewChange,
+  autoFocus = true,
+  reducedMotion = false,
 }: Props) {
-  const [webgl, setWebgl] = useState(false);
-  const [mode, setMode] = useState<"3d" | "2d">("3d");
+  const [webgl, setWebgl] = useState(() => hasWebgl());
   // WebGL 能力（探测）与渲染失败（运行时）分开：失败后仍允许重试 3D。
   const [renderFailed, setRenderFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
-  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
 
   useEffect(() => {
     const available = hasWebgl();
     setWebgl(available);
-    const saved = window.localStorage.getItem(MODE_KEY);
-    // `?view=2d` 方便截图与排障，不改变持久化偏好
-    const forced = new URLSearchParams(window.location.search).get("view");
     if (!available) {
-      setMode("2d");
-      setFallbackReason("WebGL 不可用");
-    } else if (forced === "2d" || forced === "3d") {
-      setMode(forced);
-    } else if (saved === "2d" || saved === "3d") {
-      setMode(saved);
+      setFallbackReason("当前环境不支持 WebGL");
     }
   }, []);
 
-  function switchMode(next: "3d" | "2d"): void {
-    setMode(next);
-    window.localStorage.setItem(MODE_KEY, next);
-  }
-
   function fallBack(reason: string): void {
     setRenderFailed(true);
-    setMode("2d");
     setFallbackReason(reason);
   }
 
@@ -119,10 +107,10 @@ export function KeyboardStage({
     setFallbackReason(null);
     setRenderFailed(false);
     setAttempt((value) => value + 1);
-    switchMode("3d");
+    onViewChange("3d");
   }
 
-  const effective = webgl && !renderFailed ? mode : "2d";
+  const effective: ViewMode = webgl && !renderFailed && view === "3d" ? "3d" : "2d";
 
   return (
     <div className="stage">
@@ -140,6 +128,7 @@ export function KeyboardStage({
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
                 reducedMotion={reducedMotion}
+                autoFocus={autoFocus}
                 onContextLost={fallBack}
               />
             </Suspense>
@@ -161,17 +150,12 @@ export function KeyboardStage({
       <div className="stage-toolbar">
         {fallbackReason ? (
           <Text size="xs" c="orange">
-            已回退 2D：{fallbackReason}
+            {fallbackReason}
           </Text>
         ) : null}
-        {effective === "2d" && webgl ? (
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            color="gray"
-            onClick={retry3d}
-          >
-            切回 3D
+        {effective === "2d" && webgl && view === "3d" ? (
+          <Button size="compact-xs" variant="subtle" color="gray" onClick={retry3d}>
+            重试 3D
           </Button>
         ) : null}
         <SegmentedControl
@@ -181,7 +165,7 @@ export function KeyboardStage({
             if (value === "3d") {
               retry3d();
             } else {
-              switchMode("2d");
+              onViewChange("2d");
             }
           }}
           data={[

@@ -11,9 +11,16 @@
  */
 import { PresentationControls, useGLTF } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as THREE from "three";
 
+import { findArrowCluster } from "../../lib/arrowCluster";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
 
 const MODEL_URL = "/models/keyboard_components.glb";
@@ -252,6 +259,7 @@ interface KeycapProps {
   marked: boolean;
   selected: boolean;
   reducedMotion: boolean;
+  meshName: string;
   onSelect: () => void;
 }
 
@@ -266,6 +274,7 @@ function Keycap({
   marked,
   selected,
   reducedMotion,
+  meshName,
   onSelect,
 }: KeycapProps) {
   const mesh = useRef<THREE.Mesh>(null);
@@ -301,6 +310,7 @@ function Keycap({
   return (
     <mesh
       ref={mesh}
+      name={meshName}
       geometry={geometry}
       position={[center[0], center[1], center[2]]}
       scale={scale}
@@ -440,52 +450,10 @@ function makeShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** 方向键组在布局里的包围盒（单位 U，y 向下）。 */
-interface ArrowCluster {
-  left: number;
-  right: number;
-  top: number;
-  /** 上箭头键右沿，用来定上段的收尾。 */
-  upRight: number;
-}
-
 /** 平面上的一个点（Shape 空间或布局空间，看调用处）。 */
 interface PathPoint {
   x: number;
   y: number;
-}
-
-function near(a: number, b: number): boolean {
-  return Math.abs(a - b) < 0.01;
-}
-
-/**
- * 从布局里认出方向键组：一颗左右都没有邻居的 1U 键（上箭头），
- * 正下方一排三颗 1U（左/下/右）。
- *
- * 只按「3×2 都是 1U」找会先撞上 Insert/Home/PgUp + Delete/End/PgDn 那块
- * 导航键区（它同样是个 3×2 方块），灯就画到键区中间去了。上箭头键左右留空
- * 才是方向键组独有的特征。认不出就返回 null、不画灯——宁可不画，也不要把灯画到别处去。
- */
-function findArrowCluster(keys: KeyboardKey[]): ArrowCluster | null {
-  const hasKey = (x: number, y: number): boolean =>
-    keys.some((key) => key.w === 1 && key.h === 1 && near(key.x, x) && near(key.y, y));
-  for (const key of keys) {
-    if (key.w !== 1 || key.h !== 1) {
-      continue;
-    }
-    if (hasKey(key.x - 1, key.y) || hasKey(key.x + 1, key.y)) {
-      continue;
-    }
-    if (
-      hasKey(key.x - 1, key.y + 1) &&
-      hasKey(key.x, key.y + 1) &&
-      hasKey(key.x + 1, key.y + 1)
-    ) {
-      return { left: key.x - 1, right: key.x + 2, top: key.y, upRight: key.x + 1 };
-    }
-  }
-  return null;
 }
 
 /**
@@ -1096,6 +1064,7 @@ function Board({
         entry.geometry ? (
           <Keycap
             key={entry.key.keyIndex}
+            meshName={`nut-key-${entry.key.keyIndex}`}
             geometry={entry.geometry}
             center={entry.center}
             desired={entry.desired}
@@ -1116,9 +1085,41 @@ function Board({
   );
 }
 
-function FitCamera({ width, height }: { width: number; height: number }) {
-  const { camera, size } = useThree();
-  useEffect(() => {
+/** 右侧按键检查器占位：面板 358px + 右边距 16px。 */
+const INSPECTOR_RESERVED_PX = 374;
+
+/**
+ * 相机：空闲时按画布尺寸取全景；选中键后平滑拉近并放到画布左侧。
+ *
+ * 右侧的按键检查器会盖住画布右半边，所以注视点沿屏幕右方向偏移半个面板宽度：
+ * 键帽本身不动，只是出现在左侧剩余区域的中心，不会被面板挡住。
+ *
+ * 键盘由 PresentationControls 旋转，不能只在选中瞬间算一次坐标：每帧都从场景里的
+ * 键帽 mesh 取世界坐标，转盘时镜头会跟着键一起走。`autoFocus` 关掉时只复位全景。
+ */
+function CameraRig({
+  width,
+  height,
+  selected,
+  autoFocus,
+  reducedMotion,
+}: {
+  width: number;
+  height: number;
+  selected: number | null;
+  autoFocus: boolean;
+  reducedMotion: boolean;
+}) {
+  const { camera, size, scene } = useThree();
+  const currentTarget = useRef(new THREE.Vector3(0, -10, 0));
+  const desiredPosition = useRef(new THREE.Vector3());
+  const desiredTarget = useRef(new THREE.Vector3());
+  const focusPoint = useRef(new THREE.Vector3());
+  const viewDirection = useRef(new THREE.Vector3());
+  const screenRight = useRef(new THREE.Vector3());
+  const initialized = useRef(false);
+
+  const framing = useMemo(() => {
     const perspective = camera as THREE.PerspectiveCamera;
     const aspect = size.width / Math.max(size.height, 1);
     const vertical = (perspective.fov * Math.PI) / 180;
@@ -1126,10 +1127,62 @@ function FitCamera({ width, height }: { width: number; height: number }) {
     const distanceForHeight = projectedHeight / 2 / Math.tan(vertical / 2);
     const distanceForWidth = width / 2 / (Math.tan(vertical / 2) * aspect);
     const distance = Math.max(distanceForHeight, distanceForWidth) * 1.22;
-    perspective.position.set(0, distance * 1.08, distance * 0.78);
-    perspective.lookAt(0, -10, 0);
-    perspective.updateProjectionMatrix();
-  }, [camera, size, width, height]);
+    return {
+      position: new THREE.Vector3(0, distance * 1.08, distance * 0.78),
+      target: new THREE.Vector3(0, -10, 0),
+      distance,
+    };
+  }, [camera, size.width, size.height, width, height]);
+
+  useEffect(() => {
+    if (initialized.current) {
+      return;
+    }
+    initialized.current = true;
+    camera.position.copy(framing.position);
+    currentTarget.current.copy(framing.target);
+    camera.lookAt(currentTarget.current);
+  }, [camera, framing]);
+
+  useFrame((_, delta) => {
+    const focusObject =
+      selected !== null && autoFocus ? scene.getObjectByName(`nut-key-${selected}`) : undefined;
+    if (focusObject) {
+      focusObject.updateWorldMatrix(true, false);
+      focusObject.getWorldPosition(focusPoint.current);
+      const direction = viewDirection.current
+        .copy(framing.position)
+        .sub(framing.target)
+        .normalize();
+      // 大约一屏能放下 4–5 颗键，既看清键帽又不至于贴着镜头。
+      const focusDistance = Math.min(180, framing.distance * 0.38);
+
+      // 把半个面板宽度换算成聚焦平面上的世界距离：视角越窄，偏移越大。
+      const perspective = camera as THREE.PerspectiveCamera;
+      const visibleHeight = 2 * focusDistance * Math.tan((perspective.fov * Math.PI) / 360);
+      const canvasWidth = Math.max(size.width, 1);
+      const visibleWidth = visibleHeight * (canvasWidth / Math.max(size.height, 1));
+      const shiftPixels = Math.min(canvasWidth * 0.28, INSPECTOR_RESERVED_PX / 2);
+      const shift = (shiftPixels / canvasWidth) * visibleWidth;
+
+      // forward = -direction；right = forward × up = -(direction × up)。
+      screenRight.current.crossVectors(direction, camera.up).normalize().negate();
+      desiredTarget.current.copy(focusPoint.current).addScaledVector(screenRight.current, shift);
+      desiredPosition.current
+        .copy(focusPoint.current)
+        .addScaledVector(direction, focusDistance)
+        .addScaledVector(screenRight.current, shift);
+    } else {
+      desiredPosition.current.copy(framing.position);
+      desiredTarget.current.copy(framing.target);
+    }
+
+    const t = reducedMotion ? 1 : 1 - Math.exp(-delta * 7);
+    camera.position.lerp(desiredPosition.current, t);
+    currentTarget.current.lerp(desiredTarget.current, t);
+    camera.lookAt(currentTarget.current);
+  });
+
   return null;
 }
 
@@ -1144,6 +1197,8 @@ interface Props {
   /** RGB 锚点颜色（前灯条），空数组用默认彩虹。 */
   anchorColors?: string[];
   reducedMotion?: boolean;
+  /** 选中键后镜头平滑聚焦；关掉只保留选中高亮。 */
+  autoFocus?: boolean;
   /**
    * WebGL 上下文丢失/创建失败时通知外层退回 2D。
    * 回调里不要尝试恢复上下文：外层会卸载本组件再重挂载，比原地恢复更可靠。
@@ -1161,6 +1216,7 @@ export function ViaKeyboard({
   markOf,
   anchorColors = [],
   reducedMotion = false,
+  autoFocus = true,
   onContextLost,
 }: Props) {
   const width = layout.width * UNIT + BEZEL_X * 2;
@@ -1210,7 +1266,13 @@ export function ViaKeyboard({
       <directionalLight position={[-220, 180, 160]} intensity={0.35} color="#dfe8ff" />
       <pointLight position={[-240, 90, 140]} intensity={0.4} color="#bfe6ff" />
       <pointLight position={[240, 80, 140]} intensity={0.3} color="#ffd2b0" />
-      <FitCamera width={width} height={height} />
+      <CameraRig
+        width={width}
+        height={height}
+        selected={selected}
+        autoFocus={autoFocus}
+        reducedMotion={reducedMotion}
+      />
       <PresentationControls
         global
         snap={!reducedMotion}

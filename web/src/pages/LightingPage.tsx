@@ -13,6 +13,7 @@ import { PaneShell } from "../components/PaneShell";
 import type { Page } from "../components/Shell";
 import { hsToCss, hsToHsl, MATRIX_CELLS, shortKeyName } from "../lib/layout";
 import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
+import { useWorkspace } from "../store/workspace";
 
 type Section = "effect" | "paint" | "rhythm" | "arrow" | "read";
 
@@ -53,6 +54,8 @@ export function LightingPage({ page, onPage }: Props) {
   const capabilities = useApp((state) => state.capabilities);
   const pulseArrowLight = useApp((state) => state.pulseArrowLight);
   const confirm = useConfirm((state) => state.confirm);
+  const viewMode = useWorkspace((state) => state.viewMode);
+  const setViewMode = useWorkspace((state) => state.setViewMode);
 
   const [draft, setDraft] = useState<LightingState | null>(null);
   const [rgbDraft, setRgbDraft] = useState<HsColor[] | null>(null);
@@ -224,6 +227,8 @@ export function LightingPage({ page, onPage }: Props) {
         colorOfHsl={colorOfHsl}
         labelOf={labelOf}
         anchorColors={anchorColors}
+        view={viewMode}
+        onViewChange={setViewMode}
       />
 
       <div className="stage-hint">

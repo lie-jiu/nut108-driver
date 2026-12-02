@@ -1,0 +1,214 @@
+import { create } from "zustand";
+
+import type { HsColor } from "../api/types";
+import { MATRIX_CELLS } from "../lib/layout";
+import type { LightingModeKey } from "../lib/lightingModes";
+
+export type ViewMode = "3d" | "2d";
+
+export interface UiPreferences {
+  viewMode: ViewMode;
+  reduceMotion: boolean;
+  /** 选中键后让相机平滑拉近；关掉后仍会打开右侧功能列表。 */
+  autoFocus: boolean;
+  /** 画布上的操作提示。 */
+  showHints: boolean;
+  /** 底栏「动态」灯效列表是否展开；默认折叠，减少常驻按钮数量。 */
+  effectsExpanded: boolean;
+}
+
+interface PersistedPreferences extends UiPreferences {
+  lightingMode?: LightingModeKey;
+}
+
+const STORAGE_KEY = "nut108.workspace";
+
+function readParams(): URLSearchParams | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return new URLSearchParams(window.location.search);
+}
+
+function readSaved(): Partial<PersistedPreferences> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    return JSON.parse(raw) as Partial<PersistedPreferences>;
+  } catch {
+    // localStorage 被禁用或内容损坏时用默认值，不影响主视图
+    return {};
+  }
+}
+
+function defaultPreferences(): UiPreferences {
+  const params = readParams();
+  const forcedView = params?.get("view");
+  const forcedEffects = params?.get("effects");
+  const reduced =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const saved = readSaved();
+  return {
+    viewMode:
+      forcedView === "2d" || forcedView === "3d"
+        ? forcedView
+        : saved.viewMode === "2d" || saved.viewMode === "3d"
+          ? saved.viewMode
+          : "3d",
+    reduceMotion: saved.reduceMotion ?? reduced,
+    autoFocus: saved.autoFocus ?? true,
+    showHints: saved.showHints ?? true,
+    effectsExpanded:
+      forcedEffects === "0"
+        ? false
+        : forcedEffects === "1"
+          ? true
+          : (saved.effectsExpanded ?? false),
+  };
+}
+
+function initialMode(): LightingModeKey {
+  const params = readParams();
+  const forced = params?.get("mode");
+  if (forced === "rhythm" || forced === "paint") {
+    return forced;
+  }
+  if (forced && /^\d+$/.test(forced)) {
+    return `effect:${Number(forced)}`;
+  }
+  const saved = readSaved().lightingMode;
+  if (saved === "rhythm" || saved === "paint") {
+    return saved;
+  }
+  if (typeof saved === "string" && /^effect:\d+$/.test(saved)) {
+    return saved;
+  }
+  return "effect:2";
+}
+
+interface WorkspaceStore extends UiPreferences {
+  lightingMode: LightingModeKey;
+  selectedKey: number | null;
+  /** 逐键上色草稿；null 表示还没读过记录 0。 */
+  rgbDraft: HsColor[] | null;
+  paintColor: HsColor;
+  /** 当前预览的记录号；只有 0 可写。 */
+  rgbRecord: number;
+
+  setViewMode: (mode: ViewMode) => void;
+  setReduceMotion: (value: boolean) => void;
+  setAutoFocus: (value: boolean) => void;
+  setShowHints: (value: boolean) => void;
+  setEffectsExpanded: (value: boolean) => void;
+  setLightingMode: (mode: LightingModeKey) => void;
+  setSelectedKey: (keyIndex: number | null) => void;
+  setRgbDraft: (next: HsColor[] | null | ((current: HsColor[] | null) => HsColor[] | null)) => void;
+  setPaintColor: (color: HsColor) => void;
+  setRgbRecord: (record: number) => void;
+  paintKey: (matrixCell: number, color?: HsColor) => void;
+  fillRgb: (color: HsColor) => void;
+  clearRgb: () => void;
+  resetPreferences: () => void;
+}
+
+function emptyRgb(): HsColor[] {
+  return new Array<HsColor>(MATRIX_CELLS).fill({ h: 0, s: 0 });
+}
+
+const initialPrefs = defaultPreferences();
+
+export const useWorkspace = create<WorkspaceStore>((set, get) => ({
+  ...initialPrefs,
+  lightingMode: initialMode(),
+  selectedKey: null,
+  rgbDraft: null,
+  paintColor: { h: 8, s: 220 },
+  rgbRecord: 0,
+
+  setViewMode: (mode) => {
+    set({ viewMode: mode });
+  },
+  setReduceMotion: (value) => {
+    set({ reduceMotion: value });
+  },
+  setAutoFocus: (value) => {
+    set({ autoFocus: value });
+  },
+  setShowHints: (value) => {
+    set({ showHints: value });
+  },
+  setEffectsExpanded: (value) => {
+    set({ effectsExpanded: value });
+  },
+  setLightingMode: (mode) => {
+    set({ lightingMode: mode });
+  },
+  setSelectedKey: (keyIndex) => {
+    set({ selectedKey: keyIndex });
+  },
+  setRgbDraft: (next) => {
+    set((state) => ({
+      rgbDraft:
+        typeof next === "function"
+          ? next(state.rgbDraft)
+          : next,
+    }));
+  },
+  setPaintColor: (color) => {
+    set({ paintColor: color });
+  },
+  setRgbRecord: (record) => {
+    set({ rgbRecord: record });
+  },
+  paintKey: (matrixCell, color) => {
+    const paint = color ?? get().paintColor;
+    set((state) => {
+      const next = state.rgbDraft ? [...state.rgbDraft] : emptyRgb();
+      next[matrixCell] = paint;
+      return { rgbDraft: next };
+    });
+  },
+  fillRgb: (color) => {
+    set({ rgbDraft: new Array<HsColor>(MATRIX_CELLS).fill(color) });
+  },
+  clearRgb: () => {
+    set({ rgbDraft: emptyRgb() });
+  },
+  resetPreferences: () => {
+    const prefs = defaultPreferences();
+    set({ ...prefs });
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // 忽略存储失败
+    }
+  },
+}));
+
+// 偏好即时落盘；灯效模式也一起记住，下次启动保持同一套配置。
+// 选中键、RGB 草稿等高频字段不落盘，避免每点一次键都写 localStorage。
+let lastPersisted = "";
+useWorkspace.subscribe((state) => {
+  const payload: PersistedPreferences = {
+    viewMode: state.viewMode,
+    reduceMotion: state.reduceMotion,
+    autoFocus: state.autoFocus,
+    showHints: state.showHints,
+    effectsExpanded: state.effectsExpanded,
+    lightingMode: state.lightingMode,
+  };
+  const serialized = JSON.stringify(payload);
+  if (serialized === lastPersisted) {
+    return;
+  }
+  lastPersisted = serialized;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, serialized);
+  } catch {
+    // localStorage 不可用时只是不记忆偏好
+  }
+});

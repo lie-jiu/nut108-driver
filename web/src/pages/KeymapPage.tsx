@@ -8,6 +8,7 @@ import { KeyboardStage } from "../components/KeyboardStage";
 import { PaneShell } from "../components/PaneShell";
 import type { Page } from "../components/Shell";
 import { findKeyByIndex, useApp, useConfirm, type KeyboardKey } from "../store/app";
+import { useWorkspace } from "../store/workspace";
 
 const IDLE_COLOR = "#2b2e35";
 const IDLE_HSL: [number, number, number] = [0.58, 0.06, 0.18];
@@ -36,6 +37,8 @@ export function KeymapPage({ page, onPage }: Props) {
   const applyLayer = useApp((state) => state.applyLayer);
   const readKeymap = useApp((state) => state.readKeymap);
   const confirm = useConfirm((state) => state.confirm);
+  const viewMode = useWorkspace((state) => state.viewMode);
+  const setViewMode = useWorkspace((state) => state.setViewMode);
 
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -210,6 +213,8 @@ export function KeymapPage({ page, onPage }: Props) {
         labelOf={labelOf}
         toneOf={keycapTone}
         markOf={markOf}
+        view={viewMode}
+        onViewChange={setViewMode}
       />
 
       <div className="stage-hint">
