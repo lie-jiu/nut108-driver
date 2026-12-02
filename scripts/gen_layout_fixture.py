@@ -5,7 +5,7 @@
 
   1. nut108-via-v3.json    @ lie-jiu/nut108-via 6925aee（109 键 + 21 锚点的坐标与矩阵单元）
   2. nut108_keyboard.json  @ lie-jiu/nut108-signalrgb 2d28bf8（rgb_matrix.layout 230 项）
-  3. signalrgb.c           @ 同上（signalrgb_led_map / signalrgb_key_anchor 两张表）
+  3. signalrgb.c           @ 同上（signalrgb_led_map / signalrgb_key_anchor / key_rank / anchor_key_count）
 
 用法：
   python scripts/gen_layout_fixture.py \
@@ -109,6 +109,18 @@ def main() -> None:
     source = src_path.read_text(encoding="utf-8")
     led_map = parse_c_array(source, "signalrgb_led_map", LOGICAL_LED_COUNT)
     key_anchor = parse_c_array(source, "signalrgb_key_anchor", KEY_COUNT)
+    # 从下往上亮的两张表直接取固件常量的真值。不要用 VIA 的 row/col 自己推：
+    # 固件按物理灯坐标排序，KLE 里 78/80 两颗键的 row 与视觉顺序不一致，
+    # 推导出来的 rank 会与固件差 2 颗（实测 2026-12-02）。
+    anchor_key_count = parse_c_array(source, "signalrgb_anchor_key_count", ANCHOR_COUNT)
+    key_rank = parse_c_array(source, "signalrgb_key_rank", KEY_COUNT)
+    count_check = Counter(key_anchor)
+    if any(count_check[a] != anchor_key_count[a] for a in range(ANCHOR_COUNT)):
+        raise SystemExit("anchor_key_count 与 key_anchor 统计不一致")
+    for a in range(ANCHOR_COUNT):
+        ranks = sorted(key_rank[i] for i in range(KEY_COUNT) if key_anchor[i] == a)
+        if ranks != list(range(anchor_key_count[a])):
+            raise SystemExit(f"锚点 {a} 的 key_rank 不是 0..{anchor_key_count[a] - 1} 的排列")
 
     if len(led_layout) != 230:
         raise SystemExit(f"物理灯布局应为 230 项，实际 {len(led_layout)}")
@@ -218,6 +230,9 @@ def main() -> None:
         "key_anchor": [
             {"key_index": i, "anchor_index": a} for i, a in enumerate(key_anchor)
         ],
+        # 律动预览：主机展开必须与固件 signalrgb_expand_compact 完全一致。
+        "anchor_key_count": anchor_key_count,
+        "key_rank": key_rank,
     }
 
     out_path = Path(args.out)

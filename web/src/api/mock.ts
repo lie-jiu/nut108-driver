@@ -18,6 +18,7 @@ import type {
   KeyLayout,
   Keymap,
   KeycodeEntry,
+  LedFrame,
   LightingState,
   MacroAction,
   MacroView,
@@ -126,6 +127,70 @@ const state = {
 };
 
 let rhythmTimer: ReturnType<typeof setInterval> | null = null;
+let ledPreviewTimer: ReturnType<typeof setInterval> | null = null;
+let ledSeq = 0;
+
+/** 浏览器预览用的最小 HSV→RGB；只为了 mock 帧有颜色，不追求与固件一致。 */
+function mockBandColor(band: number, level: number, tick: number): [number, number, number] {
+  const hue = ((band * 37 + tick * 9) % 360) / 60;
+  const saturation = 0.85;
+  const value = 0.35 + (level / 255) * 0.65;
+  const sector = Math.floor(hue) % 6;
+  const fraction = hue - Math.floor(hue);
+  const p = value * (1 - saturation);
+  const q = value * (1 - saturation * fraction);
+  const t = value * (1 - saturation * (1 - fraction));
+  const table: Array<[number, number, number]> = [
+    [value, t, p],
+    [q, value, p],
+    [p, value, t],
+    [p, q, value],
+    [t, p, value],
+    [value, p, q],
+  ];
+  const rgb = table[sector] ?? [value, p, p];
+  return [rgb[0], rgb[1], rgb[2]].map((channel) =>
+    Math.round(channel * 255),
+  ) as [number, number, number];
+}
+
+/** 按 fixture 的固件表展开 130 颗逻辑灯，形状与真实 `led-frame` 一致。 */
+function mockLedFrame(levels: number[], tick: number): LedFrame {
+  const colors = new Array<number>(130 * 3).fill(0);
+  const anchors = (fixture as unknown as { anchors: unknown[] }).anchors;
+  for (let band = 0; band < anchors.length; band += 1) {
+    const [red, green, blue] = mockBandColor(band, levels[band] ?? 0, tick);
+    const base = (109 + band) * 3;
+    colors[base] = red;
+    colors[base + 1] = green;
+    colors[base + 2] = blue;
+  }
+  const table = fixture as unknown as {
+    key_anchor: Array<{ anchor_index: number }>;
+    key_rank: number[];
+    anchor_key_count: number[];
+  };
+  table.key_anchor.forEach((link, key) => {
+    const anchor = link.anchor_index;
+    const lit = Math.round(((levels[anchor] ?? 0) * (table.anchor_key_count[anchor] ?? 0)) / 255);
+    if ((table.key_rank[key] ?? 255) >= lit) {
+      return;
+    }
+    const from = (109 + anchor) * 3;
+    colors[key * 3] = colors[from] ?? 0;
+    colors[key * 3 + 1] = colors[from + 1] ?? 0;
+    colors[key * 3 + 2] = colors[from + 2] ?? 0;
+  });
+  ledSeq += 1;
+  return {
+    source: "stream",
+    seq: ledSeq,
+    colors,
+    levels: [...levels],
+    mode: "compact",
+    at_ms: Date.now(),
+  };
+}
 
 function fakeLevels(tick: number): number[] {
   return Array.from({ length: RHYTHM_BAND_COUNT }, (_, band) =>
@@ -146,6 +211,7 @@ function startRhythmTimer(): void {
     state.rhythm.frames_total += 1;
     state.rhythm.packets_total += 5;
     emit("rhythm-status-changed", { ...state.rhythm });
+    emit("led-frame", mockLedFrame(state.rhythm.levels, tick));
   }, 120);
 }
 
@@ -153,6 +219,30 @@ function stopRhythmTimer(): void {
   if (rhythmTimer !== null) {
     clearInterval(rhythmTimer);
     rhythmTimer = null;
+  }
+}
+
+function startLedPreviewTimer(): void {
+  stopLedPreviewTimer();
+  let tick = 0;
+  ledPreviewTimer = setInterval(() => {
+    if (!state.connected || state.rhythm.running) {
+      return;
+    }
+    const levels = fakeLevels(tick++);
+    emit("led-frame", {
+      ...mockLedFrame(levels, tick),
+      source: "readback",
+      mode: "effect",
+      levels: null,
+    });
+  }, 120);
+}
+
+function stopLedPreviewTimer(): void {
+  if (ledPreviewTimer !== null) {
+    clearInterval(ledPreviewTimer);
+    ledPreviewTimer = null;
   }
 }
 
@@ -373,6 +463,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case "disconnect_device": {
       state.connected = false;
       stopRhythmTimer();
+      stopLedPreviewTimer();
       state.rhythm = idleRhythm();
       state.revision += 1;
       const next = snapshot();
@@ -406,6 +497,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return { ...state.settings, rhythm: { ...state.settings.rhythm } } as T;
     }
     case "start_rhythm": {
+      stopLedPreviewTimer();
       if (!state.connected) {
         fail("disconnected", "未连接设备");
       }
@@ -447,11 +539,30 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       emit("rhythm-status-changed", { ...state.rhythm });
       return { ...state.rhythm } as T;
     }
+    case "start_led_preview": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      if (state.rhythm.running) {
+        fail("device-busy", "律动运行中不能回读灯色");
+      }
+      startLedPreviewTimer();
+      return null as T;
+    }
+    case "stop_led_preview": {
+      stopLedPreviewTimer();
+      return null as T;
+    }
+    case "led_preview_status": {
+      return (ledPreviewTimer !== null) as T;
+    }
     case "stop_rhythm": {
       stopRhythmTimer();
+      stopLedPreviewTimer();
       state.rhythm = idleRhythm();
       state.rhythm.target_fps = state.settings.rhythm.fps;
       emit("rhythm-status-changed", { ...state.rhythm });
+      emit("led-frame", { ...mockLedFrame(new Array<number>(RHYTHM_BAND_COUNT).fill(0), 0), mode: "effect" });
       return { ...state.rhythm } as T;
     }
     case "read_keymap": {

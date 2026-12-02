@@ -51,6 +51,8 @@ interface Props {
   selected: number | null;
   onSelect: (keyIndex: number) => void;
   colorOf: (key: KeyboardKey) => string;
+  /** 2D 回退用的实时灯色；3D 光晕直接读 liveFrame store，不走 React。 */
+  liveColorOf?: (key: KeyboardKey) => string;
   labelOf?: (key: KeyboardKey) => string;
   /** 3D 需要 HSL 三元组。 */
   colorOfHsl: (key: KeyboardKey) => [number, number, number];
@@ -59,6 +61,8 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 装饰灯预览色；硬件无读回，仅本地示意。 */
+  arrowLightColor?: string;
   /** 3D/2D 偏好由设置与画布共同控制。 */
   view: ViewMode;
   onViewChange: (mode: ViewMode) => void;
@@ -73,11 +77,13 @@ export function KeyboardStage({
   selected,
   onSelect,
   colorOf,
+  liveColorOf,
   labelOf,
   colorOfHsl,
   toneOf,
   markOf,
   anchorColors = [],
+  arrowLightColor,
   view,
   onViewChange,
   autoFocus = true,
@@ -127,6 +133,7 @@ export function KeyboardStage({
                 {...(toneOf ? { toneOf } : {})}
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
+                {...(arrowLightColor ? { arrowLightColor } : {})}
                 reducedMotion={reducedMotion}
                 autoFocus={autoFocus}
                 onContextLost={fallBack}
@@ -139,7 +146,8 @@ export function KeyboardStage({
               layout={layout}
               selected={selected}
               onSelect={onSelect}
-              colorOf={colorOf}
+              colorOf={liveColorOf ?? colorOf}
+              live={Boolean(liveColorOf)}
               {...(labelOf ? { labelOf } : {})}
               {...(toneOf ? { toneOf } : {})}
             />

@@ -24,7 +24,8 @@ import type {
   Snapshot,
   WriteFailed,
 } from "../api/types";
-import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS } from "../api/types";
+import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, type LedFrame } from "../api/types";
+import { clearLiveFrame, setLiveFrame } from "./liveFrame";
 
 /** 前端使用的键位布局（camelCase）。 */
 export interface KeyboardKey {
@@ -119,6 +120,8 @@ interface AppStore {
   deviceStatus: DeviceStatus | null;
   /** 设备当前实际灯色（`0x2D` 只读预览，130 颗）；未读取为 null。 */
   deviceColors: [number, number, number][] | null;
+  /** 固件效果实时回读预览开关；律动运行时自动关闭。 */
+  ledPreview: boolean;
   /** 记录 0：唯一可写、可编辑的 RGB 数据。 */
   rgb: HsColor[] | null;
   /** 记录 1-3：只读快照，绝不进入 rgbDraft / 写入路径。 */
@@ -158,6 +161,8 @@ interface AppStore {
   writeMacros: (macros: MacroAction[][]) => Promise<void>;
   writeSleep: (minutes: number) => Promise<void>;
   setRhythm: (running: boolean) => Promise<void>;
+  /** 开/关固件效果回读预览（`0x2D` 只读）。 */
+  setLedPreview: (enabled: boolean) => Promise<void>;
   pauseRhythm: () => Promise<void>;
   resumeRhythm: () => Promise<void>;
   updateSettings: (settings: AppSettings) => Promise<boolean>;
@@ -280,6 +285,7 @@ export const useApp = create<AppStore>((set, get) => {
     capabilities: null,
     deviceStatus: null,
     deviceColors: null,
+    ledPreview: false,
     rgb: null,
     rgbReadOnly: null,
     macros: null,
@@ -343,6 +349,12 @@ export const useApp = create<AppStore>((set, get) => {
         } catch {
           // 旧版本或 mock 没有该命令时保持默认关闭
         }
+        try {
+          const ledPreview = await call<boolean>("led_preview_status");
+          set({ ledPreview });
+        } catch {
+          // 老后端没有预览命令：保持关闭
+        }
         // 回环设备枚举推迟到律动页挂载时再做；WASAPI COM 初始化不该挡启动连接。
         if (!subscribed && !subscribing) {
           subscribing = true;
@@ -354,6 +366,9 @@ export const useApp = create<AppStore>((set, get) => {
                   return;
                 }
                 set({ snapshot });
+                if (snapshot.state === "disconnected") {
+                  clearLiveFrame();
+                }
                 if (snapshot.state === "ready") {
                   if (!get().keymap) {
                     void get().refreshDeviceData();
@@ -380,7 +395,14 @@ export const useApp = create<AppStore>((set, get) => {
             );
             unsubs.push(
               await subscribe<RhythmStatus>("rhythm-status-changed", (rhythm) => {
+                // 暂停保留最后一帧；停止/异常退出时清掉预览，避免画布留旧色。
+                if (!rhythm.running) {
+                  clearLiveFrame();
+                }
                 set({ rhythm });
+              }),
+              await subscribe<LedFrame>("led-frame", (frame) => {
+                setLiveFrame(frame);
               }),
             );
             // 全部监听成功后才置位：任一失败都保留 subscribed=false 供下次重试
@@ -639,11 +661,23 @@ export const useApp = create<AppStore>((set, get) => {
           running ? "正在启动音乐律动…" : "正在停止音乐律动…",
           () => call<RhythmStatus>(running ? "start_rhythm" : "stop_rhythm"),
         );
-        set({ rhythm: status });
+        set(running ? { rhythm: status, ledPreview: false } : { rhythm: status });
         if (status.error) {
           notify("error", status.error);
         } else {
           notify("success", running ? "音乐律动已启动" : "已停止，灯效交还固件");
+        }
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    setLedPreview: async (enabled) => {
+      try {
+        await call(enabled ? "start_led_preview" : "stop_led_preview");
+        set({ ledPreview: enabled });
+        if (!enabled) {
+          clearLiveFrame();
         }
       } catch (error) {
         failure(error);

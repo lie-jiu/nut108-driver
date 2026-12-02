@@ -15,6 +15,10 @@ export interface UiPreferences {
   showHints: boolean;
   /** 底栏「动态」灯效列表是否展开；默认折叠，减少常驻按钮数量。 */
   effectsExpanded: boolean;
+  /** 3D 装饰灯的示意颜色；硬件无读回，只能手动选，不影响设备。 */
+  arrowLightColor: string;
+  /** 实时预览的显示增益（仅提亮 3D，不写设备）；暗效果下真机值常只有 10/255。 */
+  previewGain: number;
 }
 
 interface PersistedPreferences extends UiPreferences {
@@ -68,6 +72,17 @@ function defaultPreferences(): UiPreferences {
         : forcedEffects === "1"
           ? true
           : (saved.effectsExpanded ?? false),
+    arrowLightColor:
+      typeof saved.arrowLightColor === "string" && /^#[0-9a-fA-F]{6}$/.test(saved.arrowLightColor)
+        ? saved.arrowLightColor
+        : "#3ad9ef",
+    previewGain:
+      typeof saved.previewGain === "number" &&
+      Number.isFinite(saved.previewGain) &&
+      saved.previewGain >= 1 &&
+      saved.previewGain <= 4
+        ? saved.previewGain
+        : 2.5,
   };
 }
 
@@ -104,6 +119,8 @@ interface WorkspaceStore extends UiPreferences {
   setAutoFocus: (value: boolean) => void;
   setShowHints: (value: boolean) => void;
   setEffectsExpanded: (value: boolean) => void;
+  setArrowLightColor: (value: string) => void;
+  setPreviewGain: (value: number) => void;
   setLightingMode: (mode: LightingModeKey) => void;
   setSelectedKey: (keyIndex: number | null) => void;
   setRgbDraft: (next: HsColor[] | null | ((current: HsColor[] | null) => HsColor[] | null)) => void;
@@ -143,6 +160,12 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
   setEffectsExpanded: (value) => {
     set({ effectsExpanded: value });
+  },
+  setArrowLightColor: (value) => {
+    set({ arrowLightColor: value });
+  },
+  setPreviewGain: (value) => {
+    set({ previewGain: Math.min(4, Math.max(1, value)) });
   },
   setLightingMode: (mode) => {
     set({ lightingMode: mode });
@@ -199,6 +222,8 @@ useWorkspace.subscribe((state) => {
     autoFocus: state.autoFocus,
     showHints: state.showHints,
     effectsExpanded: state.effectsExpanded,
+    arrowLightColor: state.arrowLightColor,
+    previewGain: state.previewGain,
     lightingMode: state.lightingMode,
   };
   const serialized = JSON.stringify(payload);

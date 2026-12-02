@@ -14,14 +14,18 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import * as THREE from "three";
 
+import { KEY_LED_COUNT } from "../../api/types";
 import { findArrowCluster } from "../../lib/arrowCluster";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
+import { currentLiveFrame, liveRgbCss } from "../../store/liveFrame";
+import { useWorkspace } from "../../store/workspace";
 
 const MODEL_URL = "/models/keyboard_components.glb";
 /**
@@ -355,22 +359,27 @@ function Keycap({
  * 前脸导光条的一段。真机是 4 段，每段内部是连续渐变，段与段之间有黑色断口。
  * `colors` 来自 RGB 记录第 6 行的锚点（一段 5–6 颗），没有数据时退回彩虹。
  */
+function paintLightBar(canvas: HTMLCanvasElement, colors: string[]): void {
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return;
+  }
+  const gradient = context.createLinearGradient(0, 0, canvas.width, 0);
+  const stops = colors.length
+    ? colors
+    : ["#ff3b30", "#ff9f0a", "#ffe83b", "#3ddc84", "#32d4e0", "#4a7dff", "#c04bff"];
+  stops.forEach((color, index) => {
+    gradient.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color);
+  });
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+}
+
 function makeLightBarTexture(colors: string[]): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 8;
-  const context = canvas.getContext("2d");
-  if (context) {
-    const gradient = context.createLinearGradient(0, 0, canvas.width, 0);
-    const stops = colors.length
-      ? colors
-      : ["#ff3b30", "#ff9f0a", "#ffe83b", "#3ddc84", "#32d4e0", "#4a7dff", "#c04bff"];
-    stops.forEach((color, index) => {
-      gradient.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color);
-    });
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-  }
+  paintLightBar(canvas, colors);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -837,6 +846,148 @@ function ArrowSquareLight({ keys, width, height, color }: ArrowLightProps) {
   );
 }
 
+/** 键帽下方漫反射用的径向渐变贴图（白色 + alpha，颜色由 instanceColor 给）。 */
+function makeKeyGlowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 63);
+    gradient.addColorStop(0, "rgba(255,255,255,0.95)");
+    gradient.addColorStop(0.35, "rgba(255,255,255,0.62)");
+    gradient.addColorStop(0.75, "rgba(255,255,255,0.16)");
+    gradient.addColorStop(1, "rgba(255,255,255,0)");
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 128, 128);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+interface KeyGlowProps {
+  keys: KeyboardKey[];
+  width: number;
+  height: number;
+}
+
+/**
+ * 109 片 instanced 光晕：键帽下方的漫反射，不碰键帽贴图。
+ *
+ * 每帧只写 instanceColor buffer（不 setState、不重建 canvas），所以 30 fps
+ * 下键帽纹理仍是静止的，GPU 只多一次 instanced draw call。
+ */
+function KeyGlow({ keys, width, height }: KeyGlowProps) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const texture = useMemo(() => makeKeyGlowTexture(), []);
+  const scratch = useMemo(() => new THREE.Color(), []);
+  const smoothedColors = useRef(new Float32Array(109 * 3));
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  const items = useMemo(
+    () =>
+      keys
+        .map((key) => ({
+          keyIndex: key.keyIndex,
+          // Esc 的 physical LED 10 是孤儿灯，不在 130 颗逻辑灯里；逐帧借当前
+          // 最亮的那颗键色做示意，保证它在预览里不会永远黑着。只影响 3D。
+          sourceIndex:
+            key.logicalLed >= 0 && key.keyIndex < KEY_LED_COUNT ? key.keyIndex : -1,
+          x: (key.x + key.w / 2) * UNIT - width / 2,
+          y: -((key.y + key.h / 2) * UNIT - height / 2),
+          w: Math.max(key.w * UNIT * 1.2, 8),
+          h: Math.max(key.h * UNIT * 1.2, 8),
+        })),
+    [keys, width, height],
+  );
+
+  useLayoutEffect(() => {
+    const instance = mesh.current;
+    if (!instance) {
+      return;
+    }
+    const dummy = new THREE.Object3D();
+    for (const [index, item] of items.entries()) {
+      dummy.position.set(item.x, item.y, 0);
+      dummy.scale.set(item.w, item.h, 1);
+      dummy.updateMatrix();
+      instance.setMatrixAt(index, dummy.matrix);
+    }
+    instance.count = items.length;
+    instance.instanceMatrix.needsUpdate = true;
+  }, [items]);
+
+  useFrame((_, delta) => {
+    const instance = mesh.current;
+    if (!instance) {
+      return;
+    }
+    const frame = currentLiveFrame();
+    const mix = 1 - Math.exp(-delta * 18);
+    const gain = useWorkspace.getState().previewGain;
+    const smoothed = smoothedColors.current;
+    // Esc 借用当前最亮的键色：固件不控制它，纯 3D 示意。
+    let brightest = 0;
+    let bestSum = -1;
+    if (frame) {
+      for (let key = 0; key < KEY_LED_COUNT; key += 1) {
+        const base = key * 3;
+        const sum = (frame.colors[base] ?? 0) + (frame.colors[base + 1] ?? 0) + (frame.colors[base + 2] ?? 0);
+        if (sum > bestSum) {
+          bestSum = sum;
+          brightest = key;
+        }
+      }
+    }
+    for (const [index, item] of items.entries()) {
+      const base = (item.sourceIndex < 0 ? brightest : item.sourceIndex) * 3;
+      // 回读只有 1–8 Hz，逐帧 lerp 到目标色，避免一跳一跳。
+      const currentRed = smoothed[base] ?? 0;
+      const currentGreen = smoothed[base + 1] ?? 0;
+      const currentBlue = smoothed[base + 2] ?? 0;
+      smoothed[base] = currentRed + ((frame?.colors[base] ?? 0) - currentRed) * mix;
+      smoothed[base + 1] =
+        currentGreen + ((frame?.colors[base + 1] ?? 0) - currentGreen) * mix;
+      smoothed[base + 2] =
+        currentBlue + ((frame?.colors[base + 2] ?? 0) - currentBlue) * mix;
+      const red = smoothed[base] ?? 0;
+      const green = smoothed[base + 1] ?? 0;
+      const blue = smoothed[base + 2] ?? 0;
+      // 真机暗效果下锚点只有 ~11/255，直接按线性值画等于全黑。
+      // gamma 0.45 只提亮预览；全黑仍乘 0，不会把 109 片 overdraw 成灰底。
+      const boostedRed = Math.min(1, Math.pow(red / 255, 0.45) * gain);
+      const boostedGreen = Math.min(1, Math.pow(green / 255, 0.45) * gain);
+      const boostedBlue = Math.min(1, Math.pow(blue / 255, 0.45) * gain);
+      const level = Math.max(boostedRed, boostedGreen, boostedBlue);
+      scratch.setRGB(boostedRed, boostedGreen, boostedBlue);
+      scratch.multiplyScalar(level > 0.004 ? 0.3 + 0.55 * level : 0);
+      instance.setColorAt(index, scratch);
+    }
+    if (instance.instanceColor) {
+      instance.instanceColor.needsUpdate = true;
+    }
+  });
+
+  return (
+    <instancedMesh
+      ref={mesh}
+      args={[undefined, undefined, Math.max(items.length, 1)]}
+      position={[0, 0, 6]}
+      frustumCulled={false}
+    >
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </instancedMesh>
+  );
+}
+
 interface CaseProps {
   width: number;
   height: number;
@@ -890,6 +1041,42 @@ function Case({ width, height, anchorColors }: CaseProps) {
     },
     [barLayout],
   );
+
+  // 实时灯条：10 fps 重画已有 canvas，不重建纹理/几何，也不走 React。
+  // 纹理放 ref 里更新，避免 React Compiler 把 useMemo 产物当成不可变对象。
+  const barTextures = useRef<THREE.CanvasTexture[]>([]);
+  useEffect(() => {
+    barTextures.current = barLayout.map((segment) => segment.texture);
+  }, [barLayout]);
+  const lastBarPaint = useRef(0);
+  useFrame(() => {
+    const now = performance.now();
+    if (now - lastBarPaint.current < 100) {
+      return;
+    }
+    const frame = currentLiveFrame();
+    if (!frame) {
+      return;
+    }
+    lastBarPaint.current = now;
+    const gain = useWorkspace.getState().previewGain;
+    BAR_SEGMENT_BOUNDS.forEach(([start, end], index) => {
+      const texture = barTextures.current[index];
+      if (!texture) {
+        return;
+      }
+      const canvas = texture.image as HTMLCanvasElement | null;
+      if (!canvas) {
+        return;
+      }
+      const colors: string[] = [];
+      for (let anchor = start; anchor < end; anchor += 1) {
+        colors.push(liveRgbCss(frame, 109 + anchor, true, gain));
+      }
+      paintLightBar(canvas, colors);
+      texture.needsUpdate = true;
+    });
+  });
 
   const shadow = useMemo(() => makeShadowTexture(), []);
   useEffect(
@@ -975,6 +1162,7 @@ interface BoardProps {
   toneOf?: (key: KeyboardKey, label: string) => Tone;
   markOf?: (key: KeyboardKey) => boolean;
   anchorColors: string[];
+  arrowLightColor: string;
   reducedMotion: boolean;
 }
 
@@ -987,6 +1175,7 @@ function Board({
   toneOf,
   markOf,
   anchorColors,
+  arrowLightColor,
   reducedMotion,
 }: BoardProps) {
   // 只保留 Draco（本地解码器），Meshopt 关掉：模型没用到 meshopt 扩展。
@@ -1037,14 +1226,13 @@ function Board({
   );
 
   // 方向键区装饰灯（「⊐」导光条 + 方灯）由 D2 接的外部灯控芯片驱动，不在
-  // rgb_matrix 里：0x24 推流与逐键上色都改不到它，芯片也没有颜色读回。预览
-  // 固定用真机默认青色示意 —— 之前取侧灯锚点 18 会让人误以为「填充全部」把
-  // 装饰灯一起上色了（实际只改了侧灯条）。
-  const arrowLightColor = ARROW_LIGHT_FALLBACK;
+  // rgb_matrix 里：0x24 推流与逐键上色都改不到它，芯片也没有颜色读回。
+  // 3D 颜色只作为本地示意，由「装饰灯」弹层的色板选择，不写设备。
 
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>
       <Case width={width} height={height} anchorColors={anchorColors} />
+      <KeyGlow keys={layout.keys} width={width} height={height} />
       <ArrowAreaLight
         keys={layout.keys}
         width={width}
@@ -1193,6 +1381,8 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** RGB 锚点颜色（前灯条），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 装饰灯预览色；硬件无读回，仅本地示意。 */
+  arrowLightColor?: string;
   reducedMotion?: boolean;
   /** 选中键后镜头平滑聚焦；关掉只保留选中高亮。 */
   autoFocus?: boolean;
@@ -1212,6 +1402,7 @@ export function ViaKeyboard({
   toneOf,
   markOf,
   anchorColors = [],
+  arrowLightColor = ARROW_LIGHT_FALLBACK,
   reducedMotion = false,
   autoFocus = true,
   onContextLost,
@@ -1288,6 +1479,7 @@ export function ViaKeyboard({
           {...(toneOf ? { toneOf } : {})}
           {...(markOf ? { markOf } : {})}
           anchorColors={anchorColors}
+          arrowLightColor={arrowLightColor}
           reducedMotion={reducedMotion}
         />
       </PresentationControls>

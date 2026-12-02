@@ -59,6 +59,9 @@ pub fn run() {
             commands::resume_rhythm,
             commands::stop_rhythm,
             commands::rhythm_status,
+            commands::start_led_preview,
+            commands::stop_led_preview,
+            commands::led_preview_status,
             commands::rhythm_devices,
             commands::get_app_settings,
             commands::update_app_settings,
@@ -168,5 +171,13 @@ mod tests {
         let state = AppState::new().expect("状态可构造");
         assert_eq!(state.layout.keys.len(), 109);
         assert!(state.layout.width > 20.0);
+    }
+
+    #[test]
+    fn stopping_led_preview_is_idempotent() {
+        let state = AppState::new().expect("状态可构造");
+        state.stop_led_preview();
+        state.stop_led_preview();
+        assert!(state.led_preview.lock().expect("锁可用").is_none());
     }
 }

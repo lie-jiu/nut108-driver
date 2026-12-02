@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
@@ -21,7 +21,7 @@ use nut108_core::keymap::KeyDiff;
 use nut108_core::layout::KeyLayout;
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::types::{
-    ArrowLightAction, DeviceCapabilities, DeviceStatus, HsColor, Keymap, LightingState,
+    ArrowLightAction, DeviceCapabilities, DeviceStatus, HsColor, Keymap, LightingState, Transport,
 };
 use nut108_runtime::Snapshot;
 use nut108_runtime::actor::RuntimeClient;
@@ -34,7 +34,10 @@ use nut108_runtime::{DeviceState, ReconnectPolicy};
 
 use crate::autostart;
 use crate::settings::AppSettings;
-use crate::state::{AppState, DeviceSession, RhythmSession, RhythmStatus};
+use crate::state::{
+    AppState, DeviceSession, LedFrame, LedFrameSource, LedPreviewSession, RhythmSession,
+    RhythmStatus,
+};
 
 /// 命令层错误：稳定 code + 中文消息。
 #[derive(Debug, Serialize)]
@@ -319,10 +322,11 @@ pub async fn connect_device(app: AppHandle, state: State<'_, AppState>) -> ApiRe
 }
 
 #[tauri::command]
-pub async fn disconnect_device(state: State<'_, AppState>) -> ApiResult<Snapshot> {
+pub async fn disconnect_device(app: AppHandle, state: State<'_, AppState>) -> ApiResult<Snapshot> {
     let app_state = state.inner().clone();
     run_blocking(move || {
         app_state.stop_rhythm();
+        emit_idle_led_frame(&app, &app_state);
         let taken = { lock(&app_state.session)?.take() };
         if let Some(session) = taken {
             session.close();
@@ -933,6 +937,153 @@ fn emit_rhythm(app: &AppHandle, status: &RhythmStatus) {
     let _ = app.emit("rhythm-status-changed", status);
 }
 
+/// 窗口隐藏/最小化时不发预览帧：前端看不见，省掉 30 fps 的 IPC 与 GPU 开销。
+/// 取不到窗口（测试宿主）时按可见处理，避免漏帧。
+fn preview_window_visible(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("main") else {
+        return true;
+    };
+    !matches!(window.is_visible(), Ok(false)) && !matches!(window.is_minimized(), Ok(true))
+}
+
+/// 发一帧灯色镜像。`colors` 是 130 颗逻辑灯；扁平化成 390 B 后交给前端 store。
+fn emit_led_frame(
+    app: &AppHandle,
+    state: &AppState,
+    source: LedFrameSource,
+    colors: &[[u8; 3]],
+    levels: Option<[u8; 21]>,
+    mode: &str,
+    clear: bool,
+) {
+    if !preview_window_visible(app) {
+        return;
+    }
+    let seq = state.led_frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    let at_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let mut flat = Vec::with_capacity(colors.len() * 3);
+    for color in colors {
+        flat.extend_from_slice(color);
+    }
+    let _ = app.emit(
+        "led-frame",
+        &LedFrame {
+            source,
+            seq,
+            colors: flat,
+            levels,
+            mode: mode.into(),
+            at_ms,
+            clear,
+        },
+    );
+}
+
+/// 停止/断连时清掉预览，避免旧帧留在画布上。
+fn emit_idle_led_frame(app: &AppHandle, state: &AppState) {
+    emit_led_frame(
+        app,
+        state,
+        LedFrameSource::Stream,
+        &[[0u8, 0, 0]; 130],
+        Some([0u8; 21]),
+        "effect",
+        true,
+    );
+}
+
+/// 律动是否正在跑（预览线程用它自动让路）。
+fn rhythm_is_running(state: &AppState) -> bool {
+    let Ok(guard) = state.rhythm.lock() else {
+        return false;
+    };
+    guard.as_ref().is_some_and(|session| {
+        session
+            .status
+            .lock()
+            .map(|status| status.running)
+            .unwrap_or(false)
+    })
+}
+
+/// 固件效果回读线程：USB 约 8 Hz、2.4G 约 1 Hz，律动/写事务/隐藏窗口时让路。
+fn led_preview_loop(app: AppHandle, state: AppState, stop: Arc<AtomicBool>, client: RuntimeClient) {
+    let interval = match client.device_status() {
+        Ok(status) if status.transport == Transport::Wireless => Duration::from_millis(1000),
+        _ => Duration::from_millis(120),
+    };
+    while !stop.load(Ordering::Acquire) {
+        if !preview_window_visible(&app) || rhythm_is_running(&state) {
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        let snapshot = client
+            .snapshot()
+            .unwrap_or_else(|_| Snapshot::disconnected());
+        if snapshot.state != DeviceState::Ready {
+            thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        if let Ok(colors) = client.read_all_led_colors()
+            && colors.len() == 130
+        {
+            emit_led_frame(
+                &app,
+                &state,
+                LedFrameSource::Readback,
+                &colors,
+                None,
+                "effect",
+                false,
+            );
+        }
+        thread::sleep(interval);
+    }
+}
+
+/// 开启固件灯效预览（只读 `0x2D`，不写设备）。律动运行时拒绝。
+#[tauri::command]
+pub fn start_led_preview(app: AppHandle, state: State<'_, AppState>) -> ApiResult<()> {
+    let app_state = state.inner().clone();
+    if rhythm_is_running(&app_state) {
+        return Err(ApiError::new("device-busy", "律动运行中不能回读灯色"));
+    }
+    let client = {
+        let guard = lock(&app_state.session)?;
+        guard.as_ref().ok_or_else(disconnected)?.client.clone()
+    };
+    app_state.stop_led_preview();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = stop.clone();
+    let thread_app = app.clone();
+    let thread_state = app_state.clone();
+    let thread = thread::Builder::new()
+        .name("nut108-led-preview".into())
+        .spawn(move || led_preview_loop(thread_app, thread_state, thread_stop, client))
+        .map_err(|error| ApiError::new("internal", format!("启动灯色预览失败：{error}")))?;
+    *lock(&app_state.led_preview)? = Some(LedPreviewSession {
+        stop,
+        thread: Some(thread),
+    });
+    Ok(())
+}
+
+/// 关闭固件灯效预览（幂等）。
+#[tauri::command]
+pub fn stop_led_preview(state: State<'_, AppState>) -> ApiResult<()> {
+    state.inner().stop_led_preview();
+    Ok(())
+}
+
+/// 预览线程是否还在跑（重启后恢复 UI 开关）。
+#[tauri::command]
+pub fn led_preview_status(state: State<'_, AppState>) -> ApiResult<bool> {
+    Ok(lock(&state.led_preview)?.is_some())
+}
+
 /// 开始音乐律动。后台线程负责采集 + 分析 + 推流，前端只拿状态。
 ///
 /// 已暂停的会话再次调用 `start` 视为恢复，不会重复开一路采集。
@@ -991,6 +1142,8 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
                 let session = lock(&app_state.session)?;
                 session.as_ref().ok_or_else(disconnected)?.client.clone()
             };
+            // 律动与 0x2D 回读互斥：停掉回读线程再接管推流。
+            app_state.stop_led_preview();
             let plan = client.start_stream(true)?;
             if config.fps > plan.mode.max_fps() {
                 let _ = client.stop_stream();
@@ -1029,6 +1182,7 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
             let thread_pause = pause.clone();
             let thread_status = status.clone();
             let thread_app = app.clone();
+            let thread_state = app_state.clone();
             let thread = thread::Builder::new()
                 .name("nut108-rhythm".into())
                 .spawn(move || {
@@ -1041,6 +1195,7 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
                         thread_pause,
                         thread_status,
                         thread_app,
+                        thread_state,
                     );
                 })
                 .map_err(|error| ApiError::new("internal", format!("启动律动线程失败：{error}")))?;
@@ -1122,6 +1277,7 @@ pub async fn stop_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResul
             let _ = session.client.stop_stream();
         }
         emit_rhythm(&app, &idle);
+        emit_idle_led_frame(&app, &app_state);
         Ok(idle)
     })
     .await
@@ -1157,6 +1313,7 @@ fn rhythm_loop(
     pause: Arc<AtomicBool>,
     status: Arc<Mutex<RhythmStatus>>,
     app: AppHandle,
+    state: AppState,
 ) {
     use nut108_audio::Capture;
     use nut108_audio::wasapi::WasapiLoopback;
@@ -1186,6 +1343,13 @@ fn rhythm_loop(
 
     // 21 段电平每 100 ms 推一次给 UI；比逐帧发事件轻，肉眼仍是实时的。
     let mut last_level_emit = Instant::now();
+    // 镜像帧节流到 30 fps；HID 推流本身不受影响，前端不 setState 只看 buffer。
+    let mut last_frame_emit = Instant::now();
+    let mode_name = if plan.mode == StreamMode::Compact {
+        "compact"
+    } else {
+        "full"
+    };
     let mut emit_levels = |levels: [u8; 21]| {
         let now = Instant::now();
         if now.duration_since(last_level_emit) < Duration::from_millis(100) {
@@ -1314,6 +1478,30 @@ fn rhythm_loop(
                 nut108_audio::full_colors(&frame)
             };
             let levels = (plan.mode == StreamMode::Compact).then_some(frame.levels);
+
+            // 镜像自己发出的帧：compact 按固件 rank 规则展开成 130 颗，
+            // full 已经是 130 颗（整列同亮，不套 rising 遮罩）。
+            if last_frame_emit.elapsed() >= Duration::from_millis(33) {
+                last_frame_emit = Instant::now();
+                let mirror = if plan.mode == StreamMode::Compact {
+                    state
+                        .preview
+                        .expand_stream(&frame.levels, &frame.colors)
+                        .to_vec()
+                } else {
+                    colors.clone()
+                };
+                emit_led_frame(
+                    &app,
+                    &state,
+                    LedFrameSource::Stream,
+                    &mirror,
+                    levels,
+                    mode_name,
+                    false,
+                );
+            }
+
             match client.stream_frame(colors, levels) {
                 Ok(writes) => {
                     window_frames += 1;

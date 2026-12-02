@@ -1,7 +1,7 @@
 # 实时灯效预览实现计划（3D 本地渲染 + 底部漫反射）
 
-> 状态：**计划，未实现**。基线提交 `e521b51`（2026-12-02）。
-> 新会话从这里开始：先读 [HANDOFF.md](HANDOFF.md) 的 §0.4 与 §9，再读本文，然后从 §6 的 P1 开工。
+> 状态：**P1 + P2 已实现（2026-12-02 晚）**；离线门禁全绿，USB 真机已初步验证回读/前灯/键下光晕/装饰灯色板/Esc，律动同步性与 2.4G 仍待验；P3 未做。基线提交 `e521b51`（2026-12-02）。
+> 新会话从这里开始：先读 [HANDOFF.md](HANDOFF.md) 的 §0.4 与 §0.5，再读本文；P1/P2 的实现落点与验收记录见 §6，真机待办见附录 B。
 > 关联：`baseline/m8-firmware-ext.md`（`0x2D`/`0x2E` 协议）、`ui-skeleton.md` §9（单页工作台结构）。
 
 ## 0. 一句话结论
@@ -81,7 +81,8 @@
   "colors": [0,0,0, 12,0,4, ...],   // 130 逻辑灯 × 3，扁平 u8；0–108 键，109–129 锚点
   "levels": [0,0,...],              // 21 段，仅 stream 有；readback 传 null
   "mode": "compact" | "full" | "effect",
-  "at_ms": 1733212345678
+  "at_ms": 1733212345678,
+  "clear": false              // true = 停止/断连的清空信号，不是可显示帧
 }
 ```
 
@@ -98,6 +99,8 @@ lit[a] = (level[a] * anchor_key_count[a] + 127) / 255;   // 四舍五入
 key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 ```
 
+**只适用于 compact 推流**。full 模式主机一次推 130 色（整列同亮），镜像帧直接用这 130 色，不套 rising 遮罩；否则预览会比真机暗。实现见 `nut108_core::preview::PreviewLayout::expand_stream()`。
+
 需要的三张表（都由 `fixtures/layout/nut108-layout.json` 的 `key_anchor` + 行号推导）：
 
 | 表 | 长度 | 来源 |
@@ -105,6 +108,8 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 | `key_anchor[109]` | 109 | fixture `key_anchor`（已存在） |
 | `anchor_key_count[21]` | 21 | 每锚点按键数，可由 `key_anchor` 统计 |
 | `key_rank[109]` | 109 | 每键在所属锚点列里"从下往上"的序号（行从上到下，行内从左到右） |
+
+**实测更正（2026-12-02）**：上表「由 key_anchor + 行号推导」不成立——按矩阵 row/col 推导有 **10 颗**与固件不符，按 VIA 的 y/x 推导仍差 **2 颗**（键 78/80），因为固件按物理灯坐标排序且 KLE 的 row 与视觉顺序不一致。`gen_layout_fixture.py` 改为**直接从 `signalrgb.c` 解析两张表**写进 fixture，只校验 `count` 与统计一致、`rank` 是 `0..count-1` 的排列；Rust 侧再与固件常量逐字节对拍。
 
 **要求**：在 `scripts/gen_layout_fixture.py` 里生成并写进 fixture，再加一条测试对拍固件常量（`signalrgb_anchor_key_count` / `signalrgb_key_rank`），固化"主机展开 == 固件展开"。
 把它们放进 `nut108_core::layout`（`KeyLayout` 增加 `key_anchor`/`key_rank`/`anchor_key_count`，或独立 `nut108_core::preview` 模块），不要在前端重算。
@@ -116,6 +121,8 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 ## 6. 实施阶段
 
 ### P1（先做）：律动帧镜像 + 底部漫反射
+
+**已实现（2026-12-02 晚）**：core 的 `preview.rs` + fixture 两张固件表；app 的 `led-frame`（33 ms 节流、暂停保留、停止/断连 clear 帧、窗口隐藏不发）；web 的模块级 `liveFrame` store、3D `KeyGlow`（instanced，逐帧 lerp）+ 前灯条 10 fps canvas 重画、2D 10 fps 回退与状态徽章。mock 按同一固件表发帧，冒烟 59/59。USB 真机已看到键下光晕与前灯条跟随回读色；律动同步性/帧率/CPU 增量仍未验。
 
 **目标**：律动一开，3D 键帽底部、前灯条、侧灯条与键盘肉眼同步，30 fps，不增加任何 HID 流量。
 
@@ -140,6 +147,8 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 - HID：`0x24` 包/s 与改动前一致（30 fps / 148 包/s），不出现额外 `0x2D`。
 
 ### P2：固件效果回读预览
+
+**已实现（2026-12-02 晚）**：`start_led_preview` / `stop_led_preview` / `led_preview_status` 三个 Tauri 命令 + `nut108-led-preview` 线程（USB 120 ms / 2.4G 1000 ms，按 `0x2E.transport` 选），律动启动/断连自动停，非 Ready 与服务中让路；「灯色」弹层加实时预览开关与频率提示；3D 光晕逐帧 lerp 抹平低帧率。默认**关闭**，不自动回读。2.4G 真机/写事务并发仍未验。
 
 **目标**：非律动（QMK 灯效、原厂动画）也能看到实际灯色。
 
@@ -180,9 +189,11 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 **KeyGlow（建议实现）**
 
 - 109 个 `PlaneGeometry(1,1)` 合一个 `InstancedMesh`，radial-gradient 贴图，`blending: AdditiveBlending`、`depthWrite: false`、`toneMapped: false`。
-- 位置：键中心，z 略高于定位板、低于键帽；尺寸 `w×1.2 / h×1.2`（光晕外扩）。
-- 颜色/强度：`instanceColor` 每帧写 `color * (0.25 + 0.75 * luminance)`；黑键直接透明（避免 109 片全屏 overdraw）。
+- 位置：键中心，尺寸 `w×1.2 / h×1.2`（光晕外扩）。**真机实测 z=-2 完全看不见**：键帽几何中心化后厚度跨 z≈±5，光片被键帽本体遮住；改为 z=6（键帽顶面上方一点）才可见，视觉上仍是"从键底漫上来"的背光。
+- 颜色/强度：**不能直接用设备 sRGB 值**。真机暗效果下锚点只有 ~10–20/255，按 sRGB→linear 后接近全黑；改为 gamma 0.45 × 可调预览增益（默认 2.5×、范围 1–4×，「灯色」弹层可改，本地持久化），前灯条同样处理，全黑仍乘 0。这是**预览增益**，不改设备数据，也不声称亮度与真机一致。
+- 颜色/强度（原始方案）：`instanceColor` 每帧写 `color * (0.25 + 0.75 * luminance)`；黑键直接透明（避免 109 片全屏 overdraw）。
 - 全部在 `useFrame` 里写 buffer，**不要 setState**。
+- **Esc 特例**：物理 LED 10 是孤儿灯，不在 130 颗逻辑灯里；3D 光晕逐帧借当前最亮键的颜色，否则 Esc 永远不亮。仅预览示意，不代表固件控制了该灯。
 
 **为什么不用贴图重绘键帽**
 
@@ -228,19 +239,19 @@ target\release\nut108-app.exe
 ## 10. 明确不做
 
 - 不用"重实现 QMK 灯效"来预览（RgbSimulator 路线）：16 种效果 + 亮度/速度语义，维护成本远超收益，且会与固件漂移。
-- 不给装饰灯做读回（硬件没有通道）。
+- 不给装饰灯做读回（硬件没有通道）；3D 里只提供**手动预览色板**（青/红/绿/蓝/紫/白/关，本地偏好，不写设备）。
 - P1 不动键帽贴图、不引入后处理依赖。
 - 不做远程/跨机预览。
 
-## 11. 待定（开工前拍板）
+## 11. 决策记录（2026-12-02 拍板）
 
-| # | 问题 | 建议 |
+| # | 问题 | 决定 |
 |---|---|---|
-| 1 | 回读预览默认开还是关 | USB 默认开、2.4G 默认关（或 1 Hz 且明示） |
-| 2 | 键帽字透要不要一起做 | P1 只做底部漫反射；字透放 P3 |
-| 3 | Bloom 依赖是否接受 | 先不加；P3 实测再定（+~150 KB，集显风险） |
-| 4 | 2D 回退要不要同帧率 | 10 fps 足够，别为 DOM 追 30 fps |
-| 5 | 装饰灯示意动画 | 默认不做；要的话明确标注"示意" |
+| 1 | 回读预览默认开还是关 | **默认关**，用户从「灯色」弹层手动开；2.4G 明示约 1 Hz。原因：默认回读会持续占 HID 链路，收益不如按需开启 |
+| 2 | 键帽字透要不要一起做 | P1/P2 只做底部漫反射；字透放 P3 |
+| 3 | Bloom 依赖是否接受 | 不加；P3 实测再定（+~150 KB，集显风险） |
+| 4 | 2D 回退要不要同帧率 | 10 fps；DOM 不追 30 fps |
+| 5 | 装饰灯示意动画 | 不做；硬件无读回通道。改为**固定颜色 + 手动切换预览色**（青/红/绿/蓝/紫/白/关），明确不写设备 |
 
 ## 附录 A：关键代码位置（基线 `e521b51`）
 
@@ -258,10 +269,10 @@ target\release\nut108-app.exe
 | 前端事件订阅 | `web/src/store/app.ts:347-390` |
 | mock 命令分发 | `web/src/api/mock.ts:406`（`start_rhythm`） |
 
-## 附录 B：下一步（新会话直接照做）
+## 附录 B：下一步（P1/P2 已落地）
 
-1. 读 `HANDOFF.md` §0.4、本文 §5–§7。
-2. 先做 §6 P1 的 core 部分：fixture 生成 `key_rank`/`anchor_key_count`，单测对拍固件常量。
-3. 再做 app 的 `led-frame` 事件（含暂停/停止/隐藏三种收尾）。
-4. 最后做前端 `liveFrame` + `KeyGlow` + 前灯条，跑冒烟与真机 CDP 截图对比。
-5. P1 验收通过后再开 P2，不要一口气把回读线程也塞进来。
+1. **真机验收（USB 优先）**：律动播放音乐，肉眼比对 3D 键帽底部光晕/前灯条与键盘同一拍；暂停保留、停止回固件色；切歌、断连、最小化再回来无残影。`0x24` 包/s 与改动前一致、无额外 `0x2D`。
+2. **回读真机**：开「灯色 → 实时预览」，改灯效/亮度后 ~150 ms 跟随；2.4G 下约 1 Hz 且写键位无卡顿；写事务期间预览让路。
+3. **真机 GUI 手段**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，截图用 `Page.captureScreenshot`；必须用 `tauri build --no-bundle` 内嵌最新 `web/dist`。
+4. P3（字透 / 灯板 CanvasTexture / Bloom）在真机帧率确认后再决定，别先加依赖。
+5. 门禁命令见 §9；当前结果：`cargo fmt/clippy/test --workspace` 全绿、`cargo check -p nut108-app --features tauri` 通过、前端 typecheck/oxlint/vitest 22/build 通过、UI 冒烟 **59/59**（mock）。

@@ -11,6 +11,8 @@ interface Props {
   labelOf?: (key: KeyboardKey) => string;
   /** 真机键帽配色（底色 + 字色）；改键页传，灯效页按 RGB 预览不传。 */
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
+  /** 实时预览期间键帽底色改吃 colorOf，不用物理配色。 */
+  live?: boolean;
 }
 
 const UNIT = 34;
@@ -26,6 +28,7 @@ export function Keyboard2D({
   colorOf,
   labelOf,
   toneOf,
+  live = false,
 }: Props) {
   return (
     <div
@@ -34,7 +37,14 @@ export function Keyboard2D({
     >
       {layout.keys.map((key) => {
         const label = labelOf?.(key);
-        const tone = toneOf?.(key, label ?? "");
+        const tone = live ? undefined : toneOf?.(key, label ?? "");
+        const liveColor = colorOf(key);
+        const rgb = live && /^rgb\(/.test(liveColor)
+          ? liveColor.match(/\d+/g)?.slice(0, 3).map(Number) ?? []
+          : [];
+        const [red = 0, green = 0, blue = 0] = rgb;
+        const brightness =
+          rgb.length === 3 ? (red * 299 + green * 587 + blue * 114) / 1000 : 0;
         return (
           <button
             type="button"
@@ -57,8 +67,11 @@ export function Keyboard2D({
               top: key.y * UNIT,
               width: key.w * UNIT - 3,
               height: key.h * UNIT - 3,
-              background: tone?.base ?? colorOf(key),
+              background: tone?.base ?? liveColor,
               ...(tone ? { color: tone.legend } : {}),
+              ...(live && rgb.length === 3
+                ? { color: brightness > 140 ? "#141414" : "#f4f4f2" }
+                : {}),
             }}
           >
             {label ? <span className="kb2d-label">{label}</span> : null}

@@ -4,12 +4,13 @@
 //! 命令层不直接碰 HID。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use nut108_core::error::{Error, Result};
 use nut108_core::layout::{KeyLayout, Nut108Layout};
+use nut108_core::preview::PreviewLayout;
 use nut108_runtime::actor::RuntimeClient;
 use nut108_runtime::connect::data_dir;
 use nut108_runtime::lease::FileLease;
@@ -93,6 +94,39 @@ impl Default for RhythmStatus {
     }
 }
 
+/// 实时灯效预览的一帧（Rust → 前端事件 `led-frame`）。
+///
+/// 颜色是 130 颗逻辑灯的扁平 sRGB：0–108 键、109–129 前灯条锚点，
+/// 与 `0x2D` 回读索引完全一致。前端写进模块级 store，不触发 React 重渲染。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LedFrame {
+    /// 帧来源：律动镜像或固件回读。
+    pub source: LedFrameSource,
+    /// 单调递增序号；前端丢弃乱序/旧帧。
+    pub seq: u64,
+    /// 130 × 3 字节的扁平 RGB。
+    pub colors: Vec<u8>,
+    /// 21 段电平；仅 `stream` 有。
+    pub levels: Option<[u8; 21]>,
+    /// `compact` / `full` / `effect`。
+    pub mode: String,
+    /// 后端发帧时刻（Unix 毫秒），前端据此判断过期。
+    pub at_ms: u64,
+    /// 这是清空信号（停止/断连），不是一帧可显示的灯色。
+    #[serde(default)]
+    pub clear: bool,
+}
+
+/// 实时预览的帧来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LedFrameSource {
+    /// 主机自己推的律动帧（镜像，不读设备）。
+    Stream,
+    /// 固件效果的 `0x2D` 回读帧。
+    Readback,
+}
+
 /// 一个正在运行的律动线程。
 #[derive(Debug)]
 pub struct RhythmSession {
@@ -116,6 +150,25 @@ impl RhythmSession {
     }
 }
 
+/// 一个正在运行的固件灯色回读线程。
+#[derive(Debug)]
+pub struct LedPreviewSession {
+    /// 停止标志。
+    pub stop: Arc<AtomicBool>,
+    /// 回读线程。
+    pub thread: Option<JoinHandle<()>>,
+}
+
+impl LedPreviewSession {
+    /// 通知线程停止并等待退出。
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// 应用全局状态。字段用 `Arc` 包一层，方便 async 命令在 `await` 前 clone 出来。
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -125,12 +178,18 @@ pub struct AppState {
     pub profiles: Arc<ProfileStore>,
     /// 109 键布局（3D/2D 共用）。
     pub layout: Arc<KeyLayout>,
+    /// 律动 compact 帧的展开表（与固件常量对拍过）。
+    pub preview: Arc<PreviewLayout>,
+    /// 实时预览帧序号（跨律动会话与回读源单调递增）。
+    pub led_frame_seq: Arc<AtomicU64>,
     /// 是否便携模式（数据写在程序目录）。
     pub portable: bool,
     /// 最近一次连接失败原因，UI 空状态展示用。
     pub last_error: Arc<Mutex<Option<String>>>,
     /// 当前律动会话；`None` 表示未运行。
     pub rhythm: Arc<Mutex<Option<RhythmSession>>>,
+    /// 当前固件效果回读预览会话；`None` 表示未开启。
+    pub led_preview: Arc<Mutex<Option<LedPreviewSession>>>,
     /// M7 设置：律动调参、开机自启与启动模式。
     pub settings: Arc<Mutex<AppSettings>>,
 }
@@ -138,9 +197,10 @@ pub struct AppState {
 impl AppState {
     /// 构造：解析布局、确定数据目录、打开 ProfileStore。
     pub fn new() -> Result<Self> {
-        let layout =
-            Nut108Layout::from_json(include_str!("../../../fixtures/layout/nut108-layout.json"))?
-                .key_layout()?;
+        let parsed =
+            Nut108Layout::from_json(include_str!("../../../fixtures/layout/nut108-layout.json"))?;
+        let preview = PreviewLayout::from_layout(&parsed)?;
+        let layout = parsed.key_layout()?;
 
         let portable = std::env::args().any(|arg| arg == "--portable");
         let profiles = if portable {
@@ -156,9 +216,12 @@ impl AppState {
             session: Arc::new(Mutex::new(None)),
             profiles: Arc::new(profiles),
             layout: Arc::new(layout),
+            preview: Arc::new(preview),
+            led_frame_seq: Arc::new(AtomicU64::new(0)),
             portable,
             last_error: Arc::new(Mutex::new(None)),
             rhythm: Arc::new(Mutex::new(None)),
+            led_preview: Arc::new(Mutex::new(None)),
             settings: Arc::new(Mutex::new(settings)),
         })
     }
@@ -179,6 +242,7 @@ impl AppState {
 
     /// 停止律动（幂等）。可安全用于断开设备与关窗路径。
     pub fn stop_rhythm(&self) {
+        self.stop_led_preview();
         let taken = self.rhythm.lock().ok().and_then(|mut guard| guard.take());
         if let Some(mut rhythm) = taken {
             rhythm.stop();
@@ -187,6 +251,15 @@ impl AppState {
             && let Some(session) = session.as_ref()
         {
             let _ = session.client.stop_stream();
+        }
+    }
+
+    /// 停止固件效果回读（幂等）。律动启动、断连与关窗都走这里。
+    pub fn stop_led_preview(&self) {
+        if let Ok(mut guard) = self.led_preview.lock()
+            && let Some(mut preview) = guard.take()
+        {
+            preview.stop();
         }
     }
 

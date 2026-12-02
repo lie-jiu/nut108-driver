@@ -307,6 +307,19 @@ try {
   );
   check("设置抽屉可关闭", settingsClosed === false, String(settingsClosed));
 
+  // ---------- 装饰灯预览色（硬件无读回，本地示意） ----------
+  await clickText("button", "装饰灯");
+  await sleep(300);
+  await clickTestId("arrow-swatch-ff4d4f");
+  await sleep(200);
+  const swatchOn = await cdp.evaluate(
+    `document.querySelector('[data-testid="arrow-swatch-ff4d4f"]')?.getAttribute('aria-pressed')`,
+  );
+  check("装饰灯预览色可切换", swatchOn === "true", String(swatchOn));
+  await clickTestId("arrow-swatch-3ad9ef");
+  await clickText("button", "装饰灯");
+  await sleep(250);
+
   // ---------- 音乐律动 ----------
   await clickTestId("lighting-mode-rhythm");
   await sleep(450);
@@ -321,6 +334,12 @@ try {
   await sleep(800);
   const runningStats = await text('[data-testid="rhythm-stats"]');
   check("启动后显示帧率与包/s", /fps/.test(runningStats) && /包\/s/.test(runningStats), runningStats);
+  const liveBadge = await text('[data-testid="live-preview-badge"]');
+  check("律动中出现实时预览徽章", /律动镜像/.test(liveBadge) && /fps/.test(liveBadge), liveBadge);
+  const liveKeys = await cdp.evaluate(
+    `[...document.querySelectorAll('.kb2d-key')].filter((el) => el.style.background.startsWith('rgb')).length`,
+  );
+  check("2D 键帽吃到实时灯色", liveKeys > 0, `${liveKeys} 颗`);
 
   await clickText("button", "暂停");
   await sleep(450);
@@ -331,6 +350,32 @@ try {
   await sleep(450);
   const stoppedStats = await text('[data-testid="rhythm-stats"]');
   check("停止后回到未启动文案", /静音时 0 包\/s/.test(stoppedStats), stoppedStats);
+  let badgeAfterStop = true;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await sleep(200);
+    badgeAfterStop = await exists('[data-testid="live-preview-badge"]');
+    if (!badgeAfterStop) {
+      break;
+    }
+  }
+  check("停止后实时预览消失", badgeAfterStop === false, String(badgeAfterStop));
+
+  // ---------- 固件效果回读预览 ----------
+  await clickTestId("open-device-colors");
+  await sleep(300);
+  const previewSwitch = await exists('[data-testid="led-preview-switch"]');
+  check("灯色弹层提供实时预览开关", previewSwitch === true, String(previewSwitch));
+  await clickTestId("led-preview-switch");
+  await sleep(500);
+  const readbackBadge = await text('[data-testid="live-preview-badge"]');
+  check("固件回读出现实时预览徽章", /固件回读/.test(readbackBadge), readbackBadge);
+  await clickTestId("led-preview-switch");
+  await sleep(350);
+  const badgeAfterPreviewOff = await exists('[data-testid="live-preview-badge"]');
+  check("关闭回读后预览消失", badgeAfterPreviewOff === false, String(badgeAfterPreviewOff));
+  // 收起弹层，后面的「断开后无阻断弹窗」才不会把 Popover 当成对话框。
+  await clickTestId("open-device-colors");
+  await sleep(250);
 
   // ---------- 断开后主视图不空白 ----------
   await clickText("button", "断开");

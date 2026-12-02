@@ -19,6 +19,7 @@ import {
   type LightingModeKey,
 } from "./lib/lightingModes";
 import { findKeyByIndex, useApp, type KeyboardKey } from "./store/app";
+import { useLiveKeyColors, useLivePreviewInfo } from "./store/liveFrame";
 import { useWorkspace } from "./store/workspace";
 import "./styles.css";
 
@@ -89,6 +90,7 @@ export default function App() {
   const selectedKey = useWorkspace((state) => state.selectedKey);
   const setSelectedKey = useWorkspace((state) => state.setSelectedKey);
   const rgbDraft = useWorkspace((state) => state.rgbDraft);
+  const arrowLightColor = useWorkspace((state) => state.arrowLightColor);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [macroOpen, setMacroOpen] = useState(false);
@@ -146,6 +148,20 @@ export default function App() {
   );
 
   const anchorColors = useMemo(() => anchorColorsOf(displayRgb), [displayRgb]);
+
+  // 实时预览：3D 光晕在 useFrame 里直接读 store；这里只给 2D 回退低频取色。
+  const liveKeyColors = useLiveKeyColors();
+  const livePreview = useLivePreviewInfo();
+  const liveColorOf = useCallback(
+    (key: KeyboardKey): string => {
+      const liveRgb = liveKeyColors?.[key.keyIndex];
+      if (!liveRgb || (liveRgb[0] === 0 && liveRgb[1] === 0 && liveRgb[2] === 0)) {
+        return colorOf(key);
+      }
+      return `rgb(${liveRgb[0]} ${liveRgb[1]} ${liveRgb[2]})`;
+    },
+    [liveKeyColors, colorOf],
+  );
 
   // 涂色模式下草稿与设备记录不同的键加一圈标记；其他模式不打扰视线。
   const markOf = useCallback(
@@ -240,11 +256,13 @@ export default function App() {
               selected={selectedKey}
               onSelect={handleSelect}
               colorOf={colorOf}
+              {...(livePreview.active ? { liveColorOf } : {})}
               labelOf={labelOf}
               colorOfHsl={colorOfHsl}
               {...(painting ? {} : { toneOf: keycapTone })}
               {...(painting ? { markOf } : {})}
               anchorColors={anchorColors}
+              arrowLightColor={arrowLightColor}
               view={viewMode}
               onViewChange={setViewMode}
               autoFocus={autoFocus}
@@ -254,6 +272,13 @@ export default function App() {
             {!ready ? (
               <div className="boot-pill" role="status">
                 正在读取设备数据… 3D 模型可先预览
+              </div>
+            ) : null}
+
+            {livePreview.active ? (
+              <div className="live-preview-badge" data-testid="live-preview-badge">
+                实时灯效 · {livePreview.source === "readback" ? "固件回读" : "律动镜像"} ·{" "}
+                {livePreview.fps} fps
               </div>
             ) : null}
 

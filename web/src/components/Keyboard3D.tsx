@@ -16,6 +16,8 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点 cell 126–146），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 装饰灯预览色；硬件无读回，仅本地示意。 */
+  arrowLightColor?: string;
   /** 关闭动效（reduced-motion）。 */
   reducedMotion?: boolean;
   /** 选中键后镜头平滑拉近。 */
@@ -34,6 +36,7 @@ export function Keyboard3D({
   toneOf,
   markOf,
   anchorColors = [],
+  arrowLightColor,
   reducedMotion = false,
   autoFocus = true,
   onContextLost,
@@ -59,6 +62,7 @@ export function Keyboard3D({
       {...(toneMapper ? { toneOf: toneMapper } : {})}
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}
+      {...(arrowLightColor ? { arrowLightColor } : {})}
       reducedMotion={reducedMotion}
       autoFocus={autoFocus}
       {...(onContextLost ? { onContextLost } : {})}

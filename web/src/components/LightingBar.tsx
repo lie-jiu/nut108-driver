@@ -74,6 +74,17 @@ const PAINT_PRESETS: HsColor[] = [
   { h: 246, s: 220 },
 ];
 
+/** 装饰灯预览色：硬件无读回，纯本地示意，绝不写设备。 */
+const ARROW_LIGHT_SWATCHES = [
+  { value: "#3ad9ef", label: "青（默认）" },
+  { value: "#ff4d4f", label: "红" },
+  { value: "#3ddc84", label: "绿" },
+  { value: "#4a7dff", label: "蓝" },
+  { value: "#c04bff", label: "紫" },
+  { value: "#ffffff", label: "白" },
+  { value: "#000000", label: "关" },
+] as const;
+
 const FALLBACK_LIGHTING: LightingState = {
   effect: 2,
   brightness: 127,
@@ -96,6 +107,9 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const snapshot = useApp((state) => state.snapshot);
   const capabilities = useApp((state) => state.capabilities);
   const deviceColors = useApp((state) => state.deviceColors);
+  const deviceStatus = useApp((state) => state.deviceStatus);
+  const ledPreview = useApp((state) => state.ledPreview);
+  const setLedPreview = useApp((state) => state.setLedPreview);
   const readDeviceColors = useApp((state) => state.readDeviceColors);
   const busy = useApp((state) => state.busy);
   const applyLighting = useApp((state) => state.applyLighting);
@@ -115,6 +129,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const selectedKey = useWorkspace((state) => state.selectedKey);
   const effectsExpanded = useWorkspace((state) => state.effectsExpanded);
   const setEffectsExpanded = useWorkspace((state) => state.setEffectsExpanded);
+  const arrowLightColor = useWorkspace((state) => state.arrowLightColor);
+  const setArrowLightColor = useWorkspace((state) => state.setArrowLightColor);
+  const previewGain = useWorkspace((state) => state.previewGain);
+  const setPreviewGain = useWorkspace((state) => state.setPreviewGain);
   const rgbDraft = useWorkspace((state) => state.rgbDraft);
   const setRgbDraft = useWorkspace((state) => state.setRgbDraft);
   const paintColor = useWorkspace((state) => state.paintColor);
@@ -394,9 +412,26 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 +」，等价于 Fn+[ / Fn+]。
               </Text>
               <Text size="xs" c="dimmed" className="arrow-light-note">
-                3D 预览里这两组灯固定为示意青色——它们不在 130 颗逻辑灯里，逐键上色和
-                「填充全部」都改不到。
+                3D 预览颜色可手动切换（仅示意，不写设备）：它们不在 130 颗逻辑灯里，
+                逐键上色和「填充全部」都改不到。
               </Text>
+              <div className="arrow-swatch-row" aria-label="装饰灯预览颜色">
+                {ARROW_LIGHT_SWATCHES.map((swatch) => (
+                  <button
+                    type="button"
+                    key={swatch.value}
+                    className={`arrow-swatch${arrowLightColor === swatch.value ? " is-active" : ""}`}
+                    title={swatch.label}
+                    aria-label={`装饰灯预览色：${swatch.label}`}
+                    aria-pressed={arrowLightColor === swatch.value}
+                    data-testid={`arrow-swatch-${swatch.value.slice(1)}`}
+                    style={{ background: swatch.value }}
+                    onClick={() => {
+                      setArrowLightColor(swatch.value);
+                    }}
+                  />
+                ))}
+              </div>
               <Group gap="xs" mt="sm">
                 <Button
                   size="compact-sm"
@@ -460,6 +495,49 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                     ? "只读预览，不写设备；索引与推流一致（0–129）"
                     : "需要固件 69.1.0+"}
               </Text>
+              <Group justify="space-between" align="center" mt="xs" gap="xs">
+                <div>
+                  <Text size="xs" fw={600}>
+                    实时预览
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {deviceStatus?.transport === "wireless"
+                      ? "2.4G 约 1 Hz，可能有顿挫"
+                      : "USB 约 8 Hz；律动时自动让路"}
+                  </Text>
+                </div>
+                <Switch
+                  size="xs"
+                  aria-label="实时灯效预览开关"
+                  data-testid="led-preview-switch"
+                  checked={ledPreview}
+                  disabled={disabled || !readbackSupported || rhythm.running}
+                  onChange={(event) => {
+                    void setLedPreview(event.currentTarget.checked);
+                  }}
+                />
+              </Group>
+              <div className="lb-preview-gain">
+                <div className="lb-preview-gain-head">
+                  <Text size="xs">预览增益（仅显示）</Text>
+                  <Text size="xs" c="dimmed">
+                    {previewGain.toFixed(1)}×
+                  </Text>
+                </div>
+                <Slider
+                  size="xs"
+                  min={1}
+                  max={4}
+                  step={0.5}
+                  value={previewGain}
+                  onChange={setPreviewGain}
+                  aria-label="预览增益"
+                  className="lb-preview-gain-slider"
+                />
+                <Text size="xs" c="dimmed">
+                  真机暗灯只有 10/255，调高只看预览，不写设备。
+                </Text>
+              </div>
               {deviceColors ? (
                 <div
                   className="lb-color-strip"

@@ -50,7 +50,7 @@
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
-**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **52/52**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
+**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **59/59**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、装饰灯预览色板、律动启停/暂停包/s 归零、实时预览徽章与回读开关、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
 
 **仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
@@ -99,14 +99,22 @@
 
 **仍未验**：2.4G 下接管期间电量随时间变化；读色与 30 fps 推流并发（本轮按协议直接禁止并发）；蓝牙配对后主机是否真的枚举不到 raw HID。
 
-## 0.5 实时灯效预览（计划，未实现）
+## 0.5 实时灯效预览（P1/P2 已实现，USB 真机初步验收）
 
-**3D 目前只显示记录 0 的 HS 示意，不反映设备实际输出**；律动只把 21 段电平推给 UI，颜色没有出过后端。计划见 [`plan-live-led-preview.md`](plan-live-led-preview.md)：
+**3D 的键帽底色仍来自记录 0 的 HS 示意，但现在多了一层由实时帧驱动的键下光晕与前灯条**——律动颜色不再只停在后端。计划与实现记录见 [`plan-live-led-preview.md`](plan-live-led-preview.md)：
 
-- **P1**：律动/推流时镜像自己发出的帧（Rust 展开 130 色 → `led-frame` 事件，30 fps），前端用 109 片 instanced 光晕 + 21 锚点灯条做"键帽底部漫反射"，不读设备、不加 HID 流量。
-- **P2**：非律动灯效用 `0x2D` 回读（USB 8–10 Hz / 2.4G 2–3 Hz，插值），开关控制、写事务让路。
-- **装饰灯**无读回通道，只能示意；前灯条由 21 个锚点驱动，两条路都覆盖。
-- 展开规则必须与固件 `signalrgb.c:131-166` 的 `key_rank` / `anchor_key_count` 对齐，fixture 生成并单测对拍；新会话从该文档 §6 P1 开工。
+| 层 | 落点 |
+|---|---|
+| core | 新增 `preview.rs`；fixture 新增 `key_rank` / `anchor_key_count`（**直接从固件 `signalrgb.c` 解析**，row/col 推导会差 10 颗、y/x 推导差 2 颗）；单测逐字节对拍固件常量与 level 0/1/127/128/255 边界 |
+| app | `led-frame` 事件（source=stream/readback，seq，390 B 扁平 RGB，clear 信号）；律动线程 33 ms 节流镜像自己推的帧；暂停保留末帧、停止/断连发 clear 帧、窗口最小化不发；compact 按固件 rank 展开、full 直接用 130 色 |
+| app | `start_led_preview` / `stop_led_preview` / `led_preview_status`；`nut108-led-preview` 线程按 `0x2E.transport` 选 USB 120 ms / 2.4G 1000 ms，律动启动/断连自动停、非 Ready 让路；默认关闭 |
+| web | 模块级 `liveFrame` store（TTL 500 ms，不进 React）；3D `KeyGlow`（109 片 instanced、additive、逐帧 lerp）+ 前灯条 10 fps 重画 canvas；2D 10 fps 回退；灯色弹层开关与「律动镜像 / 固件回读」徽章。**真机修正**：光片 z 从 -2 改到 6（原位置被键帽遮住），暗色用 gamma 0.45 × 可调预览增益（默认 2.5×，1–4×，「灯色」弹层可改，仅显示不写设备）|
+| test | mock 按固件表发两种源；`ui-smoke` **59/59**（新增徽章、2D 实时色、停止消失、回读开关、装饰灯色板） |
+
+- **装饰灯**无读回通道：3D 里固定示意色，但可从「装饰灯」弹层手动切换（青/红/绿/蓝/紫/白/关，本地偏好、不写设备）；前灯条 21 锚点两条路都覆盖。Esc 的孤儿灯也没有逻辑索引，3D 光晕借当前最亮键色示意。P3（字透 / 灯板贴图 / Bloom）未做。
+- **门禁（2026-12-02 晚）**：`cargo fmt --check`、clippy `--all-targets -D warnings`、`cargo test --workspace`、`cargo check -p nut108-app --features tauri` 全绿；前端 typecheck / oxlint(0) / vitest 22 / build 通过；冒烟 59/59（mock + headless）。
+- **USB 真机已验（2026-12-02 22:00–22:45）**：回读 5–7 fps、键下光晕与前灯条跟随 `0x2D` 颜色；装饰灯色板切换（青→红）；Esc 补光；暗色预览增益默认 2.5× 下前灯条明显可见。定位并修复两处渲染问题：光片 z=-2 被键帽遮挡（改 6）、设备锚点仅 10–20/255（gamma + 可调增益）。
+- **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，须 `tauri build --no-bundle` 内嵌最新前端。
 
 ## 1. 现状一句话
 
@@ -279,7 +287,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
 | Profile 应用后全量读回 + 真机回归整层改键与 RGB（M4 当时写通道 3，现为记录 0） | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
-| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 52/52 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 59/59 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |

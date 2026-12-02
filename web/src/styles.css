@@ -165,6 +165,24 @@ code {
   backdrop-filter: blur(14px);
 }
 
+/* 实时灯效预览：律动/回读进行中才出现，低端布局不额外占地方。 */
+.live-preview-badge {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 25;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 122, 89, 0.45);
+  border-radius: 999px;
+  background: rgba(46, 26, 22, 0.82);
+  color: #ffb59e;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+
 .stage-hint-bar {
   position: absolute;
   left: 18px;
@@ -1095,6 +1113,44 @@ code {
 .arrow-light-note {
   margin-top: 4px;
   line-height: 1.6;
+}
+
+.arrow-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.arrow-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.arrow-swatch.is-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lb-preview-gain {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.lb-preview-gain-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.lb-preview-gain-slider {
+  margin-bottom: 4px;
 }
 
 /* ---------- 频谱 ---------- */

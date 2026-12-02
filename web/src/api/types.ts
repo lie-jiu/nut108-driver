@@ -47,6 +47,27 @@ export interface RhythmStatus {
 /** 21 段频谱段数；与固件 `0x2B` 电平长度一致。 */
 export const RHYTHM_BAND_COUNT = 21;
 
+/** 实时灯效预览帧（后端 `led-frame` 事件）。 */
+export interface LedFrame {
+  source: "stream" | "readback";
+  /** 单调递增；前端丢弃旧帧。 */
+  seq: number;
+  /** 130 颗逻辑灯的扁平 RGB：0–108 键，109–129 前灯条锚点。 */
+  colors: number[];
+  /** 21 段电平；仅 `stream` 有。 */
+  levels: number[] | null;
+  mode: "compact" | "full" | "effect";
+  /** 后端发帧时刻（Unix 毫秒）。 */
+  at_ms: number;
+  /** 清空信号（停止/断连），不是可显示的灯色。 */
+  clear?: boolean;
+}
+
+/** 逻辑灯总数：109 键 + 21 锚点。 */
+export const LOGICAL_LED_COUNT = 130;
+/** 按键灯的索引上界；109 起是前灯条锚点。 */
+export const KEY_LED_COUNT = 109;
+
 /** M7 律动调参。默认值与 `nut108_audio::AudioConfig::default()` 一致。 */
 export interface RhythmSettings {
   device: string | null;

@@ -274,7 +274,7 @@ static void signalrgb_get_device_status(void) {
 | app | `commands.rs` | `device_status` / `read_led_colors` 两个 Tauri command |
 | web | 顶栏 | 连接徽章：`USB 有线` / `2.4G · 78%` / `蓝牙模式（不支持）`，2 s 轮询、失败静默 |
 | web | 灯效页 | 「单键上色」新增「读取灯色」→ 130 格只读色条，只读不写；律动运行时禁用 |
-| 测试 | fake/mock | 会话分页读色、状态解码与能力位单测；浏览器 mock 两命令 + 冒烟 52/52（新增徽章与读色断言） |
+| 测试 | fake/mock | 会话分页读色、状态解码与能力位单测；浏览器 mock 两命令 + 当时冒烟 52/52（新增徽章与读色断言） |
 
 与预案的差异：**没有新增 `Error::Unhandled(u8)`**——驱动不做 `0xFF` 探测，能力一律按版本位判定，保留原来的 `Protocol` 分类即可，避免动 `validate_response` 的错误文案。产品口径三条（USB 不显示电量 / 蓝牙永不算已连接 / 读色只读）已按表实现。
 

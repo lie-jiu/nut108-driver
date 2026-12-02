@@ -117,6 +117,12 @@ pub struct Nut108Layout {
     pub anchors: Vec<FixtureAnchor>,
     /// 109 条吸附关系。
     pub key_anchor: Vec<KeyAnchor>,
+    /// 每个锚点吸附的按键数（固件 `signalrgb_anchor_key_count` 的逐字节副本）。
+    #[serde(default)]
+    pub anchor_key_count: Vec<u8>,
+    /// 每颗键在所属锚点列里从下往上的序号（固件 `signalrgb_key_rank` 的逐字节副本）。
+    #[serde(default)]
+    pub key_rank: Vec<u8>,
     /// 生成时间；不参与校验。
     #[serde(default)]
     pub generated_at: Option<String>,
@@ -256,6 +262,41 @@ impl Nut108Layout {
             }
         }
 
+        if self.anchor_key_count.len() != ANCHOR_COUNT as usize {
+            return fail(format!(
+                "anchor_key_count 长度 {}",
+                self.anchor_key_count.len()
+            ));
+        }
+        if self.key_rank.len() != KEY_LED_COUNT as usize {
+            return fail(format!("key_rank 长度 {}", self.key_rank.len()));
+        }
+        let mut counted = [0u8; ANCHOR_COUNT as usize];
+        for (position, link) in self.key_anchor.iter().enumerate() {
+            let anchor = link.anchor_index as usize;
+            counted[anchor] = counted[anchor].saturating_add(1);
+            if self.key_rank[position] >= self.anchor_key_count[anchor] {
+                return fail(format!("key_rank[{position}] 超出所属锚点的灯数"));
+            }
+        }
+        if counted.as_slice() != self.anchor_key_count.as_slice() {
+            return fail("anchor_key_count 与 key_anchor 统计不一致".into());
+        }
+        for anchor in 0..ANCHOR_COUNT as usize {
+            let mut ranks: Vec<u8> = self
+                .key_anchor
+                .iter()
+                .enumerate()
+                .filter(|(_, link)| link.anchor_index as usize == anchor)
+                .map(|(position, _)| self.key_rank[position])
+                .collect();
+            ranks.sort_unstable();
+            let expected: Vec<u8> = (0..self.anchor_key_count[anchor]).collect();
+            if ranks != expected {
+                return fail(format!("锚点 {anchor} 的 key_rank 不是连续排列"));
+            }
+        }
+
         Ok(())
     }
 
@@ -362,6 +403,8 @@ mod tests {
         assert_eq!(layout.keys.len(), 109);
         assert_eq!(layout.anchors.len(), 21);
         assert_eq!(layout.key_anchor.len(), 109);
+        assert_eq!(layout.anchor_key_count.len(), 21);
+        assert_eq!(layout.key_rank.len(), 109);
     }
 
     #[test]
@@ -439,6 +482,14 @@ mod tests {
 
         let mut layout = fixture();
         layout.invariants.mirrored_cells.insert("5,3".into(), 98);
+        assert!(layout.validate().is_err());
+
+        let mut layout = fixture();
+        layout.key_rank[0] = 99;
+        assert!(layout.validate().is_err());
+
+        let mut layout = fixture();
+        layout.anchor_key_count[0] = 7;
         assert!(layout.validate().is_err());
     }
 }
