@@ -126,7 +126,7 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
 4. 用 `SegmentedControl` 从 2D 切 3D 也应走同一重试路径。
 5. **判据**：失败后按钮可见、点击确实重试；能力不可用时按钮隐藏。
 
-## 7b. WebGL 上下文丢失 / 关窗看门狗 / 原生对话框（2026-11-30 晚新增）
+## 7b. WebGL 上下文丢失 / 托盘退出看门狗 / 原生对话框（2026-11-30 晚新增）
 
 **上下文丢失回退**（GUI 开着、CDP 9223 已连）：
 
@@ -138,11 +138,11 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 
 期望：画面切 2D，toolbar 显示「已回退 2D：WebGL 上下文丢失」+「切回 3D」；点「切回 3D」能重新渲染（不能只显示按钮不重挂载）。
 
-**关窗看门狗**（actor 阻塞时也能退出）：
+**托盘退出看门狗**（actor 阻塞时也能退出；2026-12-01 起关窗只隐藏到托盘，不再退出）：
 
 1. 逐键上色写 147 格，写入过程中拔线，等错误 toast 出现。
-2. `taskkill //IM nut108-app.exe`（**不带 `//F`**）。
-3. 期望：**3 秒内**进程消失（任务管理器里 `nut108-app.exe` 与 CDP 9223 都应断开），随后 `nut108 probe` 能连上（租约已释放）。修复前这一步会一直挂住，只能 `//F` 强杀。
+2. 从托盘菜单点「退出」（不要用 `taskkill //IM nut108-app.exe`，它只会隐藏窗口、租约仍被占用）。
+3. 期望：**3 秒内**进程消失（任务管理器里 `nut108-app.exe` 与 CDP 9223 都应断开），随后 `nut108 probe` 能连上（租约已释放）。修复前这一步会一直挂住，只能按 PID `//F` 强杀。
 
 **原生文件对话框**（Tauri 宿主，不是浏览器预览）：
 
@@ -165,7 +165,7 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 | 1080p / 125% 缩放、键盘焦点与标签      | 缩放已用 CDP 三视口采样（见 HANDOFF §6）；真机只补 Tab 焦点环、`aria-label`、125% 下 3D 清晰度 | 无错位、焦点可见                 |
 | release 占用与 5 分钟 CPU 曲线      | release 构建 + `typeperf` 采进程计数器 | 空闲回落、无句柄泄漏               |
 | MSI（0.1.0）                | **已出包**：`release/0.1.0/`，SHA256 与属性见 `release-notes-0.1.0.md` | 剩：干净 Windows 安装/卸载实测 |
-| 打包版 3D / cmd 窗口           | **已实测**：发布目录里的 exe 双击不弹 cmd（PE Subsystem=2）；CDP 过四页，3D canvas 正常、无 loading/回退 | 真机再确认一次 |
+| 打包版 3D / cmd 窗口           | **已实测**：发布目录里的 exe 双击不弹 cmd（PE Subsystem=2）；CDP 过单页工作台（顶栏 + 3D 画布 + 底栏灯效栏 + 抽屉），3D canvas 正常、无 loading/回退 | 真机再确认一次 |
 
 ## 10. 记录模板（回填 m1b-results.md）
 

@@ -60,7 +60,7 @@ node -e "fetch('http://127.0.0.1:9223/json/list').then(r=>r.json()).then(l=>cons
 # 若得到 http://localhost:1420/ → 构建漏了 custom-protocol
 ```
 
-本机 2026-11-30 实测：`http://tauri.localhost/`，五个页面可渲染，关窗 474 ms 退出。
+本机 2026-11-30 实测：`http://tauri.localhost/`，五页版本可渲染，关窗 474 ms 退出（历史口径）。2026-12-01 起关窗改为隐藏到托盘、托盘「退出」才结束进程；2026-12-02 起 UI 重构为单页键盘工作台，不再是多页导航。
 
 ### 5.1 打包版专属的三道 CSP 关卡（2026-11-30 踩过）
 

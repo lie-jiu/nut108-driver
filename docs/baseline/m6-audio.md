@@ -27,7 +27,7 @@
 | runtime | `stream.rs` | compact/full 规划、老固件回退、full 10 fps 上限 |
 | runtime | `actor.rs` | `StartStream` / `StreamFrame` / `StopStream`；停止与关进程都发 `0x26` |
 | cli | `main.rs` | `nut108 rhythm`；采集线程与 HID 发送解耦；Ctrl-C 交还灯效 |
-| app | `state.rs` / `commands.rs` / `LightingPage.tsx` | 灯效页「音乐律动」开关；后台线程每秒回 `rhythm-status-changed`；关窗/断开先停律动并 `0x26` |
+| app | `state.rs` / `commands.rs` / `LightingBar.tsx`（律动模式） | 单页工作台底栏律动开关；后台线程每秒回 `rhythm-status-changed`；断开连接与托盘退出才停律动并发 `0x26`，关窗只隐藏到托盘、律动继续 |
 
 ## 3. fixture（不是运行时自产）
 

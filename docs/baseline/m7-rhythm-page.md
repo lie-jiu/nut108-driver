@@ -1,6 +1,8 @@
-# M7 律动页：落地与门禁（2026-12-02）
+# M7 音乐律动：落地与门禁（2026-12-02）
 
 > 结论：**代码完成，离线门禁与 UI 冒烟全过；真机五状态、登录自启与 30 分钟门禁未验。**
+>
+> 2026-12-02 单页工作台重构后，律动 UI 已并入底栏 `rhythm` 模式；下文保留 M7 初版落地记录，涉及的入口与门禁数字已同步当前口径。
 >
 > 基线：`docs/plan.md` M7、`docs/HANDOFF.md` §0.2、`docs/baseline/m6-audio.md` 第六版音频算法。
 > 固件侧 69.0.3 已就绪（`0x2A` / `0x2B` / `0x2C`）。
@@ -16,10 +18,10 @@
 | app | `crates/nut108-app/src/state.rs` | `AppState.settings`、`settings_path()` / `save_settings()`；`RhythmStatus` 增 `paused` / `target_fps` / `levels[21]` / 累计帧包；`RhythmSession.pause` |
 | app 命令 | `crates/nut108-app/src/commands.rs` | `get_app_settings` / `update_app_settings` / `reset_app_settings` / `rhythm_devices` / `pause_rhythm` / `resume_rhythm`；`start_rhythm` 读设置、校验 fps ≤ 模式上限、支持指定设备 |
 | runtime | `crates/nut108-runtime/src/actor.rs` | `RuntimeClient.tx` 改 `Arc<Sender<Request>>`，`Drop` 只在最后一个句柄消失时发 `Shutdown` |
-| web | `web/src/pages/RhythmPage.tsx` | 独立「律动」页：21 段电平柱、回环设备、五条参数滑条、启停/暂停/继续、保存/保存并重启/恢复默认、开机自启与启动模式 |
+| web | `web/src/components/LightingBar.tsx` + `Spectrum.tsx` | 单页工作台底栏 `rhythm` 模式：21 段电平柱、回环设备、五条参数滑条、启停/暂停/继续、保存/保存并重启/恢复默认、开机自启与启动模式；旧 `pages/RhythmPage.tsx` 保留作逻辑参考，`App` 不引用 |
 | web | `web/src/store/app.ts` | bootstrap 幂等、按 revision 去重刷新、只读项并行、启动模式恢复、设置动作集中 |
 | web | `web/src/api/mock.ts` | 新命令与模拟 21 段电平，供浏览器预览与 UI 冒烟 |
-| tools | `tools/ui-smoke.mjs` | 29 项断言，覆盖确认框、暂停归零、保存并重启、恢复默认、启动只刷新一次 |
+| tools | `tools/ui-smoke.mjs` | 48 项断言（单页工作台重构后），覆盖确认框、暂停归零、保存并重启、恢复默认、启动只刷新一次 |
 
 ## 2. 设置与自启
 
@@ -73,7 +75,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | 通过 |
 | 前端 typecheck / oxlint / vitest | 通过；oxlint 0 错误，vitest 22 项 |
 | `vite build` | 通过 |
-| `tools/ui-smoke.mjs` | **29/29**：含 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次 |
+| `tools/ui-smoke.mjs` | **48/48（当前脚本口径）**：含 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次，以及单页工作台结构断言 |
 | `target/release/nut108-app.exe` | 用 `--features tauri,custom-protocol` 重建 |
 
 本机 HKCU Run 项曾手动写入并读回验证格式，随后已用 `reset_app_settings` 对应的注册表操作清理，读回 `<not set>`。
@@ -85,7 +87,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 3. **注册表删除要写权限**：`open_subkey()` 默认 `KEY_READ`，`delete_value()` 报 `os error 5`。
 4. **启动慢 = 设备数据读两遍**：StrictMode 双调用 `bootstrap()`，且连接事件与 `connect()` 都触发刷新。现在 bootstrap 幂等、按 `snapshot.revision` 去重、键位与其他只读项并行。
 5. **便携版自启必须带 `--portable`**：否则登录后会去默认数据目录读不到 `settings.json`。
-6. **WASAPI 枚举别放启动路径**：推迟到律动页挂载时做。
+6. **WASAPI 枚举别放启动路径**：推迟到切到底栏 `rhythm` 模式时做。
 
 ## 6. 未验 / 下一步
 
@@ -93,4 +95,4 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 - 登录/重启后自启并自动进律动、关闭开关后 Run 项确实删除
 - 真机音频设备拔出/切换与老固件回退
 - M6 遗留的 30 分钟 compact 门禁
-- 启动全量只读仍有约 97 个 HID 事务（键位 30 / 宏 50 / RGB 12 / 灯效 4 / 休眠 1），actor 串行；若仍嫌慢，可把宏/RGB 改成进入对应页面再读
+- 启动全量只读仍有约 97 个 HID 事务（键位 30 / 宏 50 / RGB 12 / 灯效 4 / 休眠 1），actor 串行；若仍嫌慢，可把宏/RGB 改成进入对应抽屉或上色模式时再读

@@ -23,7 +23,7 @@ GUI 的占用确认不可省略：WebHID 句柄不参与本项目文件租约，
 | `Keymap { layers, matrix: 7×21 }` | 设备 EEPROM | 层数以 `0x11` 实读为准，5 只是上限 |
 | `MacroBuffer { count, capacity, bytes }` | 设备 | `bytes.len() <= capacity`；写入前必 `0x10` reset |
 | `LightingState` | 设备 channel 3 | UI 滑条值是草稿，不等于设备状态 |
-| `RgbRecord { channel, cells: [HsColor; 147] }` | 设备 channel 0 | 可读取 4 个通道；v0.1 只允许写通道 3 |
+| `RgbRecord { record, cells: [HsColor; 147] }` | 设备 custom channel 0 的记录 | 可读取 4 个记录；v0.1 只允许写固件渲染用的记录 0 |
 | `Profile` | 主机 `%APPDATA%` | 是数据快照，不是固件槽位；绑定设备作用域，不跨型号静默套用 |
 | `DeviceCapabilities` | probe 实读 + 固件源码 | 实机确认前集中一处；`0x21` 语义按固件类型分流 |
 
@@ -155,12 +155,12 @@ React → Tauri 适配 ┘                         │
 
 | 规则 | 实现 |
 |---|---|
-| 通道保护 | 可读取 4 个通道；v0.1 **只允许写通道 3**，写入 API 对 0/1/2 硬拒绝，不发送写包 |
-| 分包 | 26 字节 = 13 个连续位置，偏移 `(channel*147 + matrix_cell)*2` |
+| 记录保护 | 可读取 4 个记录；v0.1 **只允许写记录 0**（固件渲染用），写入 API 对 1/2/3 硬拒绝，不发送写包 |
+| 分包 | 26 字节 = 13 个连续位置；批量读只对记录 0 生效，偏移 `matrix_cell*2` |
 | 索引 | 147 个矩阵槽位 ≠ 130 逻辑灯 ≠ 109 键；镜像侧灯与空槽由映射表处理 |
 | 字节序 | EEPROM 顺序 `[S, H]`；`0x0000` 黑，`0x0101` 白 |
 | 保存 | `[0x07, 0x00, 0x02, 0x00]` |
-| 写入提示 | 显示通道、写入格数、EEPROM 磨损提示 |
+| 写入提示 | 显示记录号、写入格数、EEPROM 磨损提示 |
 | 校验 | 写后读回 HS 并 diff；V 由全局亮度决定，UI 必须说明该限制 |
 
 3D 与 2D 共享同一份 HS 草稿；“应用并保存”才触发写事务。v0.1 没有“仅本次推流预览”的持久通道，不提供会误导用户的 RAM 保存选项。
@@ -197,7 +197,7 @@ React → Tauri 适配 ┘                         │
 | 短帧 / 错命令 | ProtocolMismatch | “固件版本不匹配，请更新固件” | 否 |
 | HID 被 VIA 占用 | Busy | “VIA 可能正在使用键盘” | 否 |
 | 另一进程持租约 | DeviceBusy | “驱动或 CLI 正在使用键盘，请关闭后重试” | 否 |
-| 通道 0/1/2 写入 | Forbidden | “v0.1 只允许写通道 3” | 否 |
+| 记录 1/2/3 写入 | Forbidden | “只允许写入逐键记录 0（固件渲染用）；1/2/3 仅只读” | 否 |
 | 未知 `0x21` 语义 | CapabilityUnavailable | “当前固件未确认该设置” | 否 |
 | 校验失败 | VerifyFailed | 展示 diff 摘要 + “恢复备份” | 否 |
 | 设备已更新但落盘失败 | PersistFailed | “设备已更新，本地记录失败” | 仅重试落盘 |

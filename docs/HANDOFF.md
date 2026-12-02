@@ -1,4 +1,4 @@
-# 会话交接（2026-12-01 更新）
+# 会话交接（2026-12-02 更新：单页工作台）
 
 > 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | 版本 | 69.0.2-rc1（main HEAD `710da0d5`，`0x21` 回 `[0x21,69,0,2]`） | 握手已读 69.0.2，能力三项 true；`firmware_version` 进 DeviceInfo |
 | 协议 | `0x21`–`0x2B`，新增 `0x2A` 整帧提交 / `0x2B` 21 段电平 | `0x2A`/`0x2B` 已定义；compact 帧序 3×`0x24` → `0x2B` → `0x2A` 有字节断言 |
-| 律动 | compact 3 包推颜色 + `0x2B` 电平 + `0x2A` 提交；键区从下往上亮；侧灯条横向柱 | CLI `nut108 rhythm` 已通；GUI 律动页属 M7 |
+| 律动 | compact 3 包推颜色 + `0x2B` 电平 + `0x2A` 提交；键区从下往上亮；侧灯条横向柱 | CLI `nut108 rhythm` 已通；GUI 律动功能属 M7（M7 阶段为独立律动页，现已并入单页工作台底栏） |
 | 验证 | 真机 3 秒端到端跑通后 `off` 交还；刷前备份键位与刷后 0 差异 | release 实机 60 s = 29.6 fps / 148 包/s / 0 队列丢帧；30 min 未验 |
 
 - 固件文档权威源：[protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/protocol.md)、[audio.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/audio.md)、[handoff.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/handoff.md)；哈希锚点见 `baseline/sources.md`。
@@ -36,9 +36,9 @@
 
 **仍未验**：装饰灯肉眼是否真的换了预设/加亮、按 `Fn+[` 后 D2 是否不卡高——外部芯片没有读回通道，这两项只能人眼看。
 
-## 0.2 M7 律动页（2026-12-02 代码完成）
+## 0.2 M7 律动能力（2026-12-02 代码完成，已并入单页工作台）
 
-**代码完成、离线门禁与 UI 冒烟通过；真机状态矩阵与登录自启未验。** 完整落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)。
+**代码完成、离线门禁与 UI 冒烟 48/48 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §9 为准。
 
 | 层 | 落点 |
 |---|---|
@@ -46,19 +46,20 @@
 | app | `settings.rs`：`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录），默认参数与固件第六版一致；`autostart.rs`：HKCU `Run` 项 `NUT108 Driver`，值带 `--autostart`，便携模式额外带 `--portable`（否则重启后读不到程序目录里的设置），关闭即删 |
 | app 命令 | `get_app_settings` / `update_app_settings`（先写注册表再落盘）/ `reset_app_settings`（删 Run 项 + 写回默认 `settings.json`）、`rhythm_devices`、`pause_rhythm` / `resume_rhythm`；`start_rhythm` 改为读设置、校验 fps ≤ 模式上限、设备名可选；`RhythmStatus` 增 `paused` / `target_fps` / `levels[21]` / 累计帧包数 |
 | runtime 语义 | 暂停只停 HID 发送，采集线程继续排空 WASAPI（不分析），键盘保留最后一帧，包/s 归 0；恢复重置统计窗口；停止发 `0x26` 交还固件；断连走 `stop_rhythm()`，不自动续播；显式选设备后不随系统默认输出切换 |
-| web | 新增独立「律动」页（`web/src/pages/RhythmPage.tsx`）与导航；21 段电平柱、参数滑条、设备选择、启停/暂停/继续、开机自启与启动模式；「保存并重启」在律动运行时做 `update_app_settings` → `stop_rhythm` → `start_rhythm`，让新参数立即生效（参数只在启动时读取）；「恢复默认」带确认框，调 `reset_app_settings` 并按默认参数重启；灯效页保留快捷开关并加跳转；mock 支持新命令与模拟电平 |
+| web | M7 阶段新增独立「律动」页（`web/src/pages/RhythmPage.tsx`）；**2026-12-02 单页工作台重构后**律动降为底部灯效栏的一个模式（`components/LightingBar.tsx` + `Spectrum.tsx`），`pages/*` 仅留作逻辑参考、`App.tsx` 不再引用。能力保留：21 段电平柱、参数滑条、设备选择、启停/暂停/继续、开机自启与启动模式；「保存并重启」在律动运行时做 `update_app_settings` → `stop_rhythm` → `start_rhythm`，让新参数立即生效（参数只在启动时读取）；「恢复默认」带确认框，调 `reset_app_settings` 并按默认参数重启；画布上不再放热区，方向键装饰灯只从底栏弹层操作；mock 支持新命令与模拟电平 |
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
-**门禁**：`cargo test --workspace` 全绿（app 8 / audio 11 + 2 集成 / core 68 / runtime 54 + 集成）；`cargo clippy --workspace --all-targets --all-features -- -D warnings` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **29/29**（新增律动页 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次）。
+**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 68 / runtime 54 + 集成）；`cargo clippy --workspace --all-targets --all-features -- -D warnings` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **48/48**（单页工作台：启动只读一次、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
 
-**仍未验**：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
+**仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
-**M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
-**M7 代码完成**：独立律动页与设置持久化、暂停/停止、21 段电平、开机自启均已落地；离线门禁与 UI 冒烟通过，真机状态矩阵/登录自启/30 分钟门禁未验。
+**M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页（**M5 历史口径**：「四页」是当时形态）。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
+**M7 功能代码完成**：设置持久化、暂停/停止、21 段电平、开机自启均已落地；律动现在是单页工作台底栏的一个灯效模式，不再是独立页面；离线门禁与 UI 冒烟 48/48 通过，真机状态矩阵/登录自启/30 分钟门禁未验。
+**当前 UI（2026-12-02）**：单页键盘工作台——3D/2D 键盘常驻，`KeyInspector` 右侧滑入、底栏 `LightingBar` 常驻，`MacroDrawer` / `SettingsDrawer` 为浮层，无页面跳转；未连接时用打包布局照常预览。见 [`ui-skeleton.md`](ui-skeleton.md) §9。旧「四页面 / 五页」导航均为历史口径。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
@@ -79,7 +80,7 @@ release 实机（DTC 480，48 kHz / 2ch，测试音）：60 s = 1775 帧 / 8875 
 
 | 提交 | 内容 |
 |---|---|
-| `ca90c23` | M3 灯效读写、四记录 RGB、休眠；通道 3 整记录写回 0 差异 |
+| `ca90c23` | M3 灯效读写、四记录 RGB、休眠；通道 3 整记录写回 0 差异（提交当时口径，现为记录 0） |
 | `6f92533` | 宏控制码补 `SS_QMK_PREFIX`，播放验证通过 |
 | `ebba976` | M2 宏 codec，实机写入读回一致 |
 | `eb53bde` | 官方 WebHID 抓包与 hidapi 逐字节对拍一致 |
@@ -104,7 +105,7 @@ M4 的工作区改动见第 6 节「本次落地」，是否已提交以 `git lo
 | 灯效 | 通道 3：效果 / 亮度 / 速度 / 颜色帧 `08 03 04` → `[cmd,03,04,H,S]`，**H/S 在 response[3]/[4]**（2026-11-29 修复，旧记录 `H4 Sx` 中的 `x` 其实是真 H）；固件量化亮度（127→125），读回校验容差 ±4 |
 | 休眠 | `08 00 01` = 7 分钟 |
 | RGB | 单格读记录 0–3 都支持；批量读 `08 00 04` ≤26 字节且**只对记录 0 生效**；**只有记录 0 是固件渲染用的（官方 `setKeyColor = 07 00 03 00 ...`），写入只允许记录 0**，字节序 `[S,H]`。写记录 3 读回自洽但物理不亮，2026-11-29 已修 |
-| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（`baseline/m1b-results.md` §10）。**2026-11-30 GUI 点击写入 5/5 通过**：改键、灯效、逐键 RGB、方案应用真机通过并经 CLI 交叉核对（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位并修复（键码目录重复 `raw` 值），用户真机复测宏可用，见 §11 |
+| M4 真机 | GUI 只读连上并读到灯效 / RGB；CLI 方案原样写回 5 阶段全部读回一致；GUI 与 CLI 互斥、正常关窗退出均已验（M4 历史口径；2026-12-01 起关窗只隐藏到托盘，见下文「关闭窗口行为」）（`baseline/m1b-results.md` §10）。**2026-11-30 GUI 点击写入 5/5 通过**：改键、灯效、逐键 RGB、方案应用真机通过并经 CLI 交叉核对（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位并修复（键码目录重复 `raw` 值），用户真机复测宏可用，见 §11 |
 | 副作用 | 灯效测试把亮度 127→125（固件量化）。旧记录「S0→4 是量化」是读取 bug 造成的误判，已更正 |
 
 ## 4. CLI 速查
@@ -184,21 +185,21 @@ node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci
 
 ```bash
 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/debug/nut108-app.exe &
-CDP_NAVIGATE="http://localhost:1420/?page=lighting" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
+CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
 ```
 
-**前端交互冒烟（必须对着 mock，别指向真机窗口）**：
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **48 项断言**，覆盖单页工作台的启动自动连接且只读一次、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
 
 ```bash
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
   --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
 CHROME_PID=$!
-node tools/ui-smoke.mjs 9224 .workbuddy     # 14 项，含「取消弹窗零写命令」
+node tools/ui-smoke.mjs 9224 .workbuddy     # 48 项断言，含「取消路径零写命令」
 kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
 ```
 
-浏览器直接开 `http://localhost:1420/?view=2d&page=lighting` 也是 mock 设备：`?view=2d|3d`、`?page=keymap|lighting|macro|profiles` 只用于截图排障。
+浏览器直接开 `http://localhost:1420/?view=2d&mode=2&effects=0` 也是 mock 设备：`?view=2d|3d` 选画布、`?mode=rhythm|paint|<效果号>` 指定底栏灯效模式、`?effects=0|1` 固定动态分组折叠，只用于截图排障；单页工作台不识别旧的 `?page=` 参数。
 
 ## 6. M4：本次落地与验收清单
 
@@ -210,9 +211,9 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | runtime | `apply.rs` | `ApplyPlan` / `WriteStage` / `ApplyReport` / `ApplyProgress`；单事务分阶段执行；`capture_profile` 读全设备 |
 | runtime | `actor.rs` | `Request::ApplyProfile`、`RuntimeClient::apply_profile`、`take_events()` |
 | CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
-| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
+| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令（M4 历史口径；当前 `commands.rs` 有 39 个 `#[tauri::command]`）、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
 | app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
-| web | `api/` `store/` `components/` `pages/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局 |
+| web | `api/` `store/` `components/` `pages/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局（**M4 历史口径**：四页面；当前为单页工作台，见 §1 与 `ui-skeleton.md` §9） |
 | web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
 | CI | `.github/workflows/ci.yml` | rust job 先构建 `web/dist`；clippy `--all-features`；web job 加 lint/test |
 
@@ -222,8 +223,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 |---|---|---|
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
-| Profile 应用后全量读回 + 真机回归整层改键与通道 3 RGB | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
-| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 14/14（mock，断言写命令 0 次）；真机点一次「取消」后 `nut108 keymap diff` 无变化 |
+| Profile 应用后全量读回 + 真机回归整层改键与 RGB（M4 当时写通道 3，现为记录 0） | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 48/48 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
@@ -231,7 +232,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
 | 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ◐ 部分 | 键位索引错位已修复并真机复核关键边界键（73 为 ISO 变体剔除、74=Enter、phantom Esc=109），见 `m1b-results.md` §12；**109 键全量逐键对照 + 层切换/HS 上色与 2D 一致仍未验** |
 | WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退、3D 渲染抛错由 `StageBoundary` 接住、**`webglcontextlost` 已监听并回退 2D**（提示「WebGL 上下文丢失」，「切回 3D」重挂载重试）；**低性能自动切换未做** |
-| 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ◐ 部分 | **缩放已采样**：CDP 模拟 1536×864@1.25（1080p@125%）、1100×720（最小窗口）、1280×800（默认）三种视口过五页，无滚动溢出、无越界元素、109 键最小 31×31、无 <9px 文字（脚本见 `.workbuddy/tmp/dpi-check.mjs`，截图 `.workbuddy/ui-shots/dpi/`）；**焦点顺序、aria 标签、reduced-motion 仍需真机人工过一遍** |
+| 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ◐ 部分 | **缩放已采样（M4 历史口径，当时五页；单页工作台后未重采）**：CDP 模拟 1536×864@1.25（1080p@125%）、1100×720（最小窗口）、1280×800（默认）三种视口过五页，无滚动溢出、无越界元素、109 键最小 31×31、无 <9px 文字（脚本见 `.workbuddy/tmp/dpi-check.mjs`，截图 `.workbuddy/ui-shots/dpi/`）；**焦点顺序、aria 标签、reduced-motion 仍需真机人工过一遍** |
 | 3D 首帧、p95 帧率、WebView2 进程树内存 | ☐ 未记录 | release 构建后再量 |
 | 官方页面打开时取消弹窗零写帧；关闭页面后写入读回一致 | ☐ 未做 | 需要真机 + 浏览器同时开 |
 | 写入中拔线 → `profile restore` 恢复 diff=0 | ☑ **真机** | 147 格写入中拔线 → 立即错误提示、半写只影响 RGB 记录 0；关窗后 `profile restore` 全阶段读回一致，keymap diff 5 层一致、RGB 与备份逐字节一致。见 `m1b-results.md` §12 |
@@ -244,14 +245,14 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 前灯独立模式（拾音灯等）由固件自定义键码切换，协议无主机写模式通道；VIA 的 21 个 customKeycodes 已按 `QK_KB_0..20`（0x7E00+）补进 catalog 与 mock，改键页「自定义」分类可选。拾音灯主机侧实时预览属 v0.2（`nut108-audio` 目前只有常量）。
 
-许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8。门禁：前端 20 测试 / oxlint 0-0 / typecheck / build / `ui-smoke` 14/14。
+许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 22 测试 / `ui-smoke` 48 项断言。
 
-**下一步建议顺序**（2026-12-02 更新；M7 代码已落地）：
+**下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台）：
 0. **M6 + M7 合并门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。
 1. **M7 真机状态矩阵**：最小化 / 暂停 / 停止 / 关窗隐藏到托盘 / 托盘退出五种状态各采 CPU、内存与包/s；确认空闲态包/s 为 0、托盘退出无残留进程/句柄。
 2. **M7 自启实测**：开自启 + `startup_mode=rhythm`，登录/重启后自动进律动；设备未插时停在暂停态、只提示一次；关闭开关后 Run 项被删除且不再自启。
-3. 烈酒用新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常；律动页设备/参数/暂停都点一遍。
-4. 真机复验三项新口径：写入中拔线后关窗 ≤3 s 退出（退出看门狗）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
+3. 烈酒用含单页重构的新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常；底栏律动模式的设备/参数/启停/暂停都点一遍，宏与设置抽屉开合一遍。
+4. 真机复验三项新口径：写入中拔线后从**托盘「退出」**≤3 s 结束进程并交还灯效（关窗只隐藏到托盘、不退出，退出看门狗只挂托盘退出）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
 5. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
 6. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
 7. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
@@ -266,7 +267,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | WebGL 上下文丢失 | `ViaKeyboard` 监听 `webglcontextlost` → `KeyboardStage.fallBack("WebGL 上下文丢失")` → 2D + 「切回 3D」重试 | 已实现（CDP 可模拟，见 runbook） |
 | 2D 配色 | `Keyboard2D` 支持 `toneOf`，改键页 2D 与 3D 用同一套真机键帽配色（金属空格单独高光） | 已用 mock 截图核对 |
 | 文件对话框 | 接 `tauri-plugin-dialog 2.8.4`：导入/导出/恢复走系统原生对话框；浏览器预览仍回退「填路径」 | 已实现，待真机点一次 |
-| 视口采样 | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零溢出 | 已采样 |
+| 视口采样 | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零溢出（M4 历史口径，单页后未重采） | 已采样 |
 | 打包（真嵌入） | 发现 release 一直没嵌前端：`tauri` 的 `custom-protocol` feature 未开 → `is_dev()` 恒 true。新增同名 feature，release 改 `--features tauri,custom-protocol` | 已修，CDP 确认 `http://tauri.localhost/` |
 | release 体积 | `target/release/nut108-app.exe` **13.5 MB（12.8 MiB）**（嵌入前端 dist 2.8 MB：three 813 KB / 主包 555 KB / 3D 225 KB / GLB 1.05 MB），低于 25 MB 目标 | 已记录 |
 | MSI + 校验和 | tauri-cli 2.13 出 `NUT108 Driver_0.1.0_x64_en-US.msi`（5.23 MiB，perMachine、`UpgradeCode 937b71b5-…`）；便携 exe 12.98 MiB、GUI 子系统、内嵌前端；SHA256 见 `release-notes-0.1.0.md`，本地产物在 `release/0.1.0/`（gitignore） | 已出，安装/卸载未验 |
@@ -295,7 +296,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **M8 的 `0x2A`/`0x2B` 已作废**：这两个命令号已被固件律动占用（帧提交 / 频段电平），读色/连接方式/电量调研必须重新分配命令号。
 - **`0x2C` 方向键装饰灯三坑**：① 只能「下一档 / 加亮度」，固件和外部芯片都没有读回通道，UI 不要做「当前第几档」；② 固件是**同步**发脉冲（50/100 ms 阻塞），响应在脉冲结束后才回，别把它塞进 30 fps 推流；③ 能力位是 `supports_arrow_light`（69.0.3 起），老固件必须置灰并提示刷机，不要靠「发一帧试试」探测——老固件对未知命令回 `0xFE`/不回包，会被当成协议错误弹窗。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
-- **启动连接慢 = 设备数据被读两遍（2026-12-02）**：StrictMode 在 dev 下双调用 `bootstrap()`，且 `device-state-changed` 与 `connect()` 都会触发 `refreshDeviceData()`。现在 `bootstrap` 幂等、`refreshDeviceData` 按 `snapshot.revision` 去重并把键位读取与其他只读项并行；WASAPI 设备枚举也推迟到律动页挂载。UI 冒烟断言 `read_keymap` 启动只调用 1 次。
+- **启动连接慢 = 设备数据被读两遍（2026-12-02）**：StrictMode 在 dev 下双调用 `bootstrap()`，且 `device-state-changed` 与 `connect()` 都会触发 `refreshDeviceData()`。现在 `bootstrap` 幂等、`refreshDeviceData` 按 `snapshot.revision` 去重并把键位读取与其他只读项并行；WASAPI 设备枚举也推迟到切到律动模式时（`LightingBar.tsx` 中 `modeKind === "rhythm"` 的 effect）。UI 冒烟断言 `read_keymap` 启动只调用 1 次。
 - **删 HKCU Run 项要用 `KEY_SET_VALUE` 打开（2026-12-02）**：`RegKey::open_subkey()` 默认只有 `KEY_READ`，紧接着 `delete_value()` 会报 `os error 5 / 拒绝访问`。改用 `open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)`；键不存在仍按幂等成功处理。
 - **React 19 的 `event.currentTarget` 在 `setState` updater 里是 null（2026-12-02）**：`setDraft(current => ({ autostart: event.currentTarget.checked }))` 会在下一次渲染执行 updater 时读到 null，直接报 `Cannot read properties of null (reading 'checked')`，界面看起来就是「保存配置没生效」。事件处理里先 `const checked = event.currentTarget.checked` 再进 updater；`ui-smoke` 已加自启切换 + 保存断言。
 - TS 7 移除 `baseUrl`；three 的 `Color.set()` 不认空格分隔的 `hsl()`，用 `setHSL`；`InstancedMesh` 首次 `setColorAt` 后要 `material.needsUpdate`。
