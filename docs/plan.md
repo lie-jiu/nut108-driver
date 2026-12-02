@@ -734,7 +734,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **命令号已定（2026-12-02）**：`0x21`–`0x2C` 全占（`0x21` 另有 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用；`0x16`–`0x20` 属 VIA 保留段不用；`0x2D`/`0x2E` 在 69.0.3 上实测回 `0xFF`，确认空闲。
 
-**固件 69.1.0 已出包刷机、真机验证通过（2026-12-02 19:20）**：tag `v69.1.0-rc1`，CI `46869530296`（1m50s），bin 68736 B / SHA256 `450d35b3…8543`；269 页逐页读回，`probe` 回 69.1.0，刷后 5 层键位 0 差异。`0x2E` 回 `2e 00 64 00 01 00 03`（bat 100 / USB / USB / md_state 3 / flags 0x03）；`0x2D` 读 9 灯正常，`count=10`→254、`127+9`→253、`121+9`(130 边界)→通过；compact `29 01` 后 `27` 回 21、`29 00` 后回 130；接管 `25` 后 flags `0x07`、`26` 后回 `0x03`。**实测结论**：USB 下 `md_state=DISCONNECTED`、`bat` 恒 100，印证「USB 不显示电量」。**驱动侧可以接入**：`SrgbCommand` 加两号、`DeviceCapabilities` 加 `supports_led_readback`/`supports_device_status`（≥69.1.0）、`Error::Unhandled`、CLI `status`/`colors`。剩余未验：2.4G 延迟、接管期电量刷新、读色与推流并发。
+**固件 69.1.0 已出包刷机、真机验证通过（2026-12-02 19:20）**：tag `v69.1.0-rc1`，CI `46869530296`（1m50s），bin 68736 B / SHA256 `450d35b3…8543`；269 页逐页读回，`probe` 回 69.1.0，刷后 5 层键位 0 差异。`0x2E` 回 `2e 00 64 00 01 00 03`（bat 100 / USB / USB / md_state 3 / flags 0x03）；`0x2D` 读 9 灯正常，`count=10`→254、`127+9`→253、`121+9`(130 边界)→通过；compact `29 01` 后 `27` 回 21、`29 00` 后回 130；接管 `25` 后 flags `0x07`、`26` 后回 `0x03`。**实测结论**：USB 下 `md_state=DISCONNECTED`、`bat` 恒 100，印证「USB 不显示电量」。**驱动侧可以接入**：`SrgbCommand` 加两号、`DeviceCapabilities` 加 `supports_led_readback`/`supports_device_status`（≥69.1.0）、`Error::Unhandled`、CLI `status`/`colors`。**2.4G 已验**：`2E` 回 `devs=6/transport=2/md_state=2`；单连接 30/30、p50 **20 ms**；全量读色 15 包 **305 ms**、compact 3 包 **63 ms**。**短连接陷阱**：CLI 每次新开进程不 drain 时约 15% 拿到迟包，长连接不受影响。未验：接管期电量刷新、读色与推流并发、蓝牙枚举。
 
 ## 11. 测试策略
 
