@@ -299,17 +299,17 @@ mod tests {
     #[test]
     fn get_info_parses_length_prefixed_payload() {
         let mut response = vec![0x01, 0x00, 13];
-        response.extend_from_slice(&[0x14, 0x80, 0x29, 0x12, 0x00]);
-        response.extend_from_slice(&0x0002_0000u32.to_le_bytes());
-        response.extend_from_slice(&0x0000_4000u32.to_le_bytes());
+        response.extend_from_slice(&[0x04, 0x80, 0xE9, 0x50, 0x3A]);
+        response.extend_from_slice(&0x0004_0000u32.to_le_bytes());
+        response.extend_from_slice(&0x0000_9000u32.to_le_bytes());
         let data = parse_get_info(&response).expect("应当解析成功");
         let info = RawChipInfo::parse(&data).expect("13 字节");
-        assert_eq!(info.bootloader_major, 1);
+        assert_eq!(info.bootloader_major, 0);
         assert_eq!(info.bootloader_minor, 4);
-        assert_eq!(info.chip_id, 0x0012_2980);
+        assert_eq!(info.chip_id, 0x3A50_E980);
         assert!(info.is_wb32fq95());
-        assert_eq!(info.flash_size, 0x0002_0000);
-        assert_eq!(info.app_limit(), 0x0802_0000);
+        assert_eq!(info.flash_size, 0x0004_0000);
+        assert_eq!(info.app_limit(), 0x0804_0000);
     }
 
     #[test]

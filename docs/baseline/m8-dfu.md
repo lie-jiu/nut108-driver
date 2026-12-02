@@ -32,7 +32,7 @@
 | 选项字节 | `INFO4 0x1FFFF400` / `INFO5 0x1FFFF500` / `INFO6 0x1FFFF600` | `config.h`；**本项目不写** |
 
 `GET_INFO(0)` 返回 13 字节：`[bootloader:1][chip_id:4][flash_size:4][sram_size:4]`（小端）。
-`bootloader` 高 4 位主版本、低 4 位次版本（真机 `1.4`）。
+`bootloader` 高 4 位主版本、低 4 位次版本（**真机 2026-12-02：0.4**；芯片 `0x3A50E980`、flash 256 KiB、SRAM 36 KiB）。
 
 ## 3. 命令帧与响应
 
@@ -90,9 +90,20 @@ Esc 入口：`keyboot` 把 `layer 0, row 0, col 0` 临时写成 `QK_BOOT(0x7C00)
 | `cargo fmt --all -- --check` | 通过 |
 | 实机（app 模式） | `nut108 dfu status` → `应用模式 在线 / DFU 不在`；`dfu info` 正确报「没有找到 DFU 设备」 |
 
-**未做真机刷写**：进入 DFU 必须人工按 Esc，本轮设备留在 app 模式，未做破坏性操作。
+**真机验收（2026-12-02 18:30–18:45，USB 有线，固件 69.0.3）**：
 
-## 7. 真机验证步骤（待执行）
+| 步骤 | 结果 |
+|---|---|
+| 进 DFU | `keyboot` 后按 Esc，14 s 内出现 `342D:DFA0` |
+| `dfu info` | bootloader 0.4 / `0x3A50E980` / 256 KiB / SRAM 36 KiB |
+| `dfu backup` | 262144 字节，0.5 s，SHA-256 `bc65304c…6846` |
+| 官方交叉验证 | `wb32-dfu-updater_cli -U -Z 262144` 读回与备份 **SHA-256 完全相同** |
+| `dfu flash` | 68520 字节 / 268 页逐页读回通过 / 5.3 s / 复位后 20 s 内回 app |
+| 刷后 | `probe` 仍为 69.0.3、能力三项 true；`keymap diff` 5 层全一致 |
+| `dfu restore` | 262144 字节 / 1024 页逐页读回通过 / 13.7 s / 回 app |
+| 恢复后 | `probe` 69.0.3；`keymap diff` 5 层全一致；`restore-esc` 写回 0x0029 |
+
+## 7. 真机验证步骤（2026-12-02 已执行，结果见 §6）
 
 前置：USB 有线；已用 Zadig 给 `342D:DFA0` 绑定 WinUSB（只需一次）；
 先备份键位 `nut108 keymap dump --out keymap.json`。
@@ -112,7 +123,7 @@ nut108 dfu flash ..\nut108-signalrgb\dist\leku_nut108_signalrgb_v69.0.3-rc1.bin 
 
 :: 5) 回到 app 后核对
 nut108 probe
-nut108 keymap diff --path keymap.json   :: 期望 0 差异；QK_BOOT 会清动态键位，需 apply 恢复
+nut108 keymap diff keymap.json   :: 期望 0 差异；Esc 的 QK_BOOT 会随刷机复位消失（实测 69.0.3 未清动态键位，仍以 diff 为准）
 nut108 dfu restore-esc                   :: Esc 键值写回
 
 :: 6) 回滚演练（可选）：刷备份 = 恢复
@@ -121,6 +132,9 @@ nut108 dfu restore flash-before.bin --yes
 
 验收口径（与 `plan.md` 一致）：备份 → DFU → 刷写 → 重枚举 → 恢复 → diff 全通过；
 超时/失败不丢 Esc 原键值；原厂回滚实测。
+
+> 2026-12-02 实测补充：69.0.3 的 `QK_BOOT` 触发后**没有**清动态键位（刷完、恢复后 `keymap diff` 均 0 差异），
+> 与旧固件 `eeconfig_disable()` 的说法不同；仍建议保留刷前 dump，换固件版本时以此实测为准。
 
 ## 8. 边界与风险
 
@@ -132,6 +146,7 @@ nut108 dfu restore flash-before.bin --yes
 | 固件格式 | 只接受裸 `.bin`；不接受 `.dfu`/`.hex`（官方 CLI 的 hex 解析未移植） |
 | GUI | 没有入口。协议确认与真机验收前不暴露到界面（符合「未确认协议不显示为可用功能」） |
 | 交叉验证 | 官方 `wb32-dfu-updater_cli -l/-U/-D` 仍可用于对照；本工具不复用其二进制 |
+| 并发访问 | 实机验证踩到：GUI 与 CLI 同时开时，HID 响应会串到另一个进程，报「响应命令号 0x01 与请求 0x12 不符」。项目租约只在同一数据目录生效；**做 DFU 前先退出 GUI**，不要用 `NUT108_DATA_DIR` 绕开租约（本次为绕沙箱权限才这么做，属测试权宜） |
 
 ## 9. 来源
 

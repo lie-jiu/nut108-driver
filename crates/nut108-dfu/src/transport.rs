@@ -200,11 +200,12 @@ pub(crate) mod fake {
             Self {
                 flash: vec![0xFF; size as usize],
                 info: RawChipInfo {
-                    bootloader_major: 1,
+                    // 真机 2026-12-02 实测：bootloader 0.4 / 0x3A50E980 / 256 KiB / SRAM 36 KiB。
+                    bootloader_major: 0,
                     bootloader_minor: 4,
-                    chip_id: 0x0012_2980,
+                    chip_id: 0x3A50_E980,
                     flash_size: size,
-                    sram_size: 0x0000_4000,
+                    sram_size: 0x0000_9000,
                 },
                 read_protected: false,
                 fail_after_pages: None,

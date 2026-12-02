@@ -122,7 +122,8 @@ impl<T: Transport> Wb32Dfu<T> {
                 )));
             }
             out.extend_from_slice(&response[2..2 + chunk]);
-            progress(chunk);
+            // 进度回调给累计值，调用方不需要自己累加。
+            progress(out.len());
         }
         Ok(out)
     }
@@ -246,11 +247,11 @@ mod tests {
     fn info_reads_chip_and_bootloader_version() {
         let mut dfu = channel();
         let info = dfu.info().expect("读取芯片信息");
-        assert_eq!(info.bootloader_major, 1);
+        assert_eq!(info.bootloader_major, 0);
         assert_eq!(info.bootloader_minor, 4);
         assert!(info.is_wb32fq95());
         let public = ChipInfo::from(info);
-        assert_eq!(public.bootloader, "1.4");
+        assert_eq!(public.bootloader, "0.4");
     }
 
     #[test]

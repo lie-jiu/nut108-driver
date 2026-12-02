@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(backup.bytes[0], 0x42);
         assert_eq!(backup.meta.size, 512);
         assert_eq!(backup.meta.base, APP_BASE);
-        assert_eq!(backup.meta.bootloader, "1.4");
+        assert_eq!(backup.meta.bootloader, "0.4");
         assert_eq!(backup.meta.sha256.len(), 64);
     }
 

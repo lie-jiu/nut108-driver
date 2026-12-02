@@ -199,14 +199,15 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 | 5 | `nut108 dfu backup --out before.bin` | 生成 `before.bin` + `before.bin.json`，SHA-256 打印一致 |
 | 6 | `nut108 dfu flash <固件.bin> --sha256 <值> --yes` | 逐页进度到 100%，读回校验开，复位后 20 s 内回 app |
 | 7 | `nut108 probe` | 固件版本与刷入一致 |
-| 8 | `nut108 dfu restore before.bin --yes` | 再次回 app；`nut108 keymap diff --path keymap.json` **0 差异** |
+| 8 | `nut108 dfu restore before.bin --yes` | 再次回 app；`nut108 keymap diff keymap.json` **0 差异** |
 | 9 | `nut108 dfu restore-esc` | Esc 恢复原值，`keymap diff` 仍 0 差异 |
 | 10 | 官方交叉验证：`wb32-dfu-updater_cli -l`、`-U readback.bin -Z <len>` | 能枚举；读回内容与本工具备份一致（哈希相同） |
 
+> **2026-12-02 实测：1–10 全过。** 备份 256 KiB / 0.5 s（`bc65304c…`），官方工具读回哈希一致；刷 69.0.3 共 268 页 / 5.3 s；整片恢复 1024 页 / 13.7 s；两次 `keymap diff` 均 0 差异；`restore-esc` 写回 0x29。细节见 `baseline/m8-dfu.md` §6。
+
 失败分支：
 
-- `打开 342D:DFA0 失败`：驱动不是 WinUSB / 被占用（官方 CLI 也会独占）。
-- `芯片处于读保护`：先用官方 `-t` 解锁（整片擦除），再重跑；本项目不自动写选项字节。
+- `打开 342D:DFA0 失败`：驱动不是 WinUSB / 被占用（官方 CLI 也会独占）。- `芯片处于读保护`：先用官方 `-t` 解锁（整片擦除），再重跑；本项目不自动写选项字节。
 - 刷完停在 DFU：`nut108 dfu reset`；仍不行拔插 USB 后重试，必要时 `dfu restore before.bin --yes` 回滚。
 - 刷后键位丢了：`QK_BOOT` 会清动态键位，`nut108 keymap apply keymap.json` 写回。
 
