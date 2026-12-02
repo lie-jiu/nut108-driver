@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 
+mod dfu;
+
 use nut108_audio::{AudioConfig, Capture, Processor, full_colors};
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
@@ -129,6 +131,11 @@ enum Command {
         /// 强制全量 130 灯推流（上限 10 fps）
         #[arg(long)]
         full: bool,
+    },
+    /// WB32 DFU 刷机、备份与回滚（M8）
+    Dfu {
+        #[command(subcommand)]
+        action: dfu::DfuAction,
     },
 }
 
@@ -434,6 +441,17 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
         } => (!*dry_run).then_some(WRITE),
         // 无法从载荷判断读写，一律按可能写入处理。
         Command::Raw { .. } | Command::Rhythm { .. } => Some(RAW),
+        // DFU 里 keyboot / restore-esc 走的是同一条 VIA 写路径，也会和官方页面互相覆盖。
+        Command::Dfu { action } => match action {
+            dfu::DfuAction::Status { .. }
+            | dfu::DfuAction::Info
+            | dfu::DfuAction::Backup { .. }
+            | dfu::DfuAction::Reset => None,
+            dfu::DfuAction::Flash { .. }
+            | dfu::DfuAction::Restore { .. }
+            | dfu::DfuAction::Keyboot
+            | dfu::DfuAction::RestoreEsc => Some(WRITE),
+        },
         _ => None,
     }
 }
@@ -479,6 +497,7 @@ fn run(command: Command, portable: bool) -> Result<()> {
             full,
         ),
         Command::Profile { action } => profile(action, portable),
+        Command::Dfu { action } => dfu::run(action),
     }
 }
 

@@ -13,6 +13,7 @@
 | VIA 键盘定义 `nut108-via-v3.json` | [lie-jiu/nut108-via](https://github.com/lie-jiu/nut108-via) @ `6925aee` | GPL-3.0-or-later | 派生键位坐标与矩阵单元 → `fixtures/layout/nut108-layout.json` |
 | 固件协议与灯映射 | [lie-jiu/nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) @ `710da0d5`（2026-12-01；旧基线 `2d28bf8` 的派生数据已保留），文件头声明 `GPL-2.0-or-later` | GPL-2.0-or-later（与 GPL-3.0 兼容） | 协议常量、`signalrgb_led_map` / `signalrgb_key_anchor` / 物理灯布局的派生数据；新基线增加 `0x2A`/`0x2B` 命令定义 |
 | 官方 Web Driver 行为事实 | <https://weikavnut108.hsgaming.cn/> | 未声明授权 | **只记录事实**（命令号、字节布局、文案语义），不复制代码或资源；见 `docs/baseline/` |
+| WB32 DFU 命令协议 | [WestberryTech/wb32-dfu-updater](https://github.com/WestberryTech/wb32-dfu-updater) @ `656f6a5`（`src_common/dfufwdevice.c`、`dfufw.c`、`config.h`） | Apache-2.0 | `crates/nut108-dfu` 按官方实现的帧布局、状态码与页刷写流程**重写为 Rust**（非逐行翻译）；保留 Apache-2.0 归属与许可声明 |
 
 `fixtures/layout/nut108-layout.json` 是从上述两份定义**派生**出来的索引映射表，
 不是原文件拷贝；生成脚本 `scripts/gen_layout_fixture.py` 一并提交，可复核。
@@ -36,6 +37,13 @@ M6 音频链路（2026-12-01 引入）：
 | `rubato` | 5.1 | MIT | 非 48 kHz 混音格式重采样（`Async::new_poly`，固定输出块） |
 | `realfft` | 3.5 | MIT OR Apache-2.0 | 2048 点实数 FFT |
 | `ctrlc` | 3.5 | MIT OR Apache-2.0 | CLI Ctrl-C 退出时交还固件灯效 |
+
+M8 DFU（2026-12-02 引入）：
+
+| crate | 版本 | 许可 | 用途 |
+|---|---:|---|---|
+| `nusb` | 0.2.9 | Apache-2.0 OR MIT | 纯 Rust USB 传输（WinUSB / usbfs / IOKit），不引入 libusb 运行时 |
+| `sha2` | 0.11.2 | Apache-2.0 OR MIT | 固件与备份的 SHA-256 校验 |
 
 后续里程碑预计引入（届时逐一登记）：
 `atomicwrites`（MIT）、`directories`（MIT OR Apache-2.0）、`tracing`（MIT）、

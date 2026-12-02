@@ -2,7 +2,7 @@
 
 WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、灯效、逐键上色、配置方案、音乐律动、键位备份与固件刷写。
 
-> 状态：**M0 / M1a / M1b / M2 / M3 / M4 全部完成**，M4 真机 GUI 点击写入 5/5 通过（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。**M5 已产出 0.1.0 MSI（5.23 MiB）与便携 exe（12.98 MiB），含 SHA256 与发布说明**；干净 Windows 安装/卸载、代码签名、中文安装界面与正式图标仍待办。**M6 音频引擎与 `nut108 rhythm` 已落地**：离线 fixture 通过，release 实机 60 s = 29.6 fps / 148 包/s。**M7 律动功能已落地**：现为单页工作台底栏的灯效模式之一（原独立「律动」页属历史实现，旧 `pages/RhythmPage.tsx` 仅作参考，见 `docs/ui-skeleton.md` §9），含设备选择、gain/desat/tilt/floor/peak/fps、启停/暂停、21 段实时频谱与包/s，设置写入 `settings.json`，支持 Windows 开机自启与启动模式；离线门禁与 UI 冒烟通过。30 分钟门禁、真机状态矩阵与登录自启未验。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
+> 状态：**M0 / M1a / M1b / M2 / M3 / M4 全部完成**，M4 真机 GUI 点击写入 5/5 通过（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复（键码目录存在重复 `raw` 值，Mantine `Select` 抛错卸载整棵 React 树），已加单测与页面错误边界，并经用户真机复测宏可用。**M5 已产出 0.1.0 MSI（5.23 MiB）与便携 exe（12.98 MiB），含 SHA256 与发布说明**；干净 Windows 安装/卸载、代码签名、中文安装界面与正式图标仍待办。**M6 音频引擎与 `nut108 rhythm` 已落地**：离线 fixture 通过，release 实机 60 s = 29.6 fps / 148 包/s。**M7 律动功能已落地**：现为单页工作台底栏的灯效模式之一（原独立「律动」页属历史实现，旧 `pages/RhythmPage.tsx` 仅作参考，见 `docs/ui-skeleton.md` §9），含设备选择、gain/desat/tilt/floor/peak/fps、启停/暂停、21 段实时频谱与包/s，设置写入 `settings.json`，支持 Windows 开机自启与启动模式；离线门禁与 UI 冒烟通过。30 分钟门禁、真机状态矩阵与登录自启未验。**M8 DFU 刷机代码完成（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令覆盖状态检测、芯片信息、整片备份、SHA-256 刷写、恢复与复位；离线 30 项测试通过，真机刷写未验（进 DFU 需人工按 Esc）。注意 WB32 是私有协议，`dfu-core` 不适用，实际用 `nusb` + 官方命令层移植。提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。
 > 新会话从 [docs/HANDOFF.md](docs/HANDOFF.md) 开始：现状、真机事实、CLI 速查、验收清单与坑清单。
 > GUI 外观按 [the-via/app](https://github.com/the-via/app) @ `75a7275` 移植（GPL-3.0，许可与源码说明见 `THIRD_PARTY_NOTICES.md`）：单页工作台，3D 键盘常驻，改键 / 灯效 / 宏 / 方案 / 设置以浮层、底栏与抽屉叠加；前脸灯条 4 段按 RGB 锚点上色，前灯模式由自定义键码切换。细节见 `docs/ui-skeleton.md` §9。
 >
@@ -36,7 +36,8 @@ python scripts/gen_traces.py
 |---|---|
 | `crates/nut108-core` | 协议常量、强类型索引（147/230/130/109/21）、布局校验、键码/键位/宏/RGB codec、错误分类 |
 | `crates/nut108-runtime` | actor 单命令写事务、握手/能力、hidapi 传输、文件租约、抓包旁路、ProfileStore、方案的单事务分阶段应用 |
-| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch/profile/rhythm`，`--portable` |
+| `crates/nut108-cli` | `nut108 probe/keymap/macro/light/rgb/sleep/raw/watch/profile/rhythm/dfu`，`--portable` |
+| `crates/nut108-dfu` | v0.3 刷机：WB32 私有 DFU 命令层（`nusb` 传输）、SHA-256 镜像校验、整片备份（bin+json）、页擦写+读回、复位 |
 | `crates/nut108-app` | Tauri 桌面应用：命令与事件映射、单实例、托盘、状态记忆（M4） |
 | `crates/nut108-audio` | v0.2 音频：WASAPI 回环、rubato 重采样、2048 FFT、21 段第六版算法与 fixture |
 | `web/` | React 19 + R3F 9 + Mantine 9；单页工作台，3D 常驻、2D 回退，底部灯效栏（含音乐律动与 21 段频谱）+ 宏抽屉 + 统一设置抽屉，浏览器预览带 mock 设备；`pages/*` 仅留作逻辑参考 |
@@ -56,7 +57,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | 休眠、配置方案导入导出、设备信息 | **本仓库 v0.1** |
 | 音乐律动（实时推流） | **本仓库 v0.2 / M6+M7：`nut108 rhythm` CLI 与单页工作台底栏「音乐律动」模式已可用**（compact 30 fps / full 10 fps；设备选择、gain/desat/tilt/floor/peak/fps 调参、启停/暂停、21 段频谱与包/s 统计；暂停保持、停止交还固件）。原独立「律动」导航页已下线，见 `docs/ui-skeleton.md` §9 |
 | 方向键装饰灯（「⊐」导光条 + 方灯）：切下一档 / 加亮度 | **需固件 69.0.3+**（`0x2C` D2 脉冲）。底栏「装饰灯」按钮或 `nut108 light arrow mode\|brightness`；芯片无读回，不能直接选第 N 档 |
-| 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3** |
+| 固件刷写 / 回滚 / 整机备份 | **本仓库 v0.3（CLI 已落地，真机验收待做）**：`nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。NUT108 的 bootloader 是 WB32 私有协议（vendor class + bulk 端点），标准 DFU 栈不适用；需先用 Zadig 绑定 WinUSB。GUI 暂无入口，见 `docs/baseline/m8-dfu.md` |
 
 基础流程不再要求用户打开 VIA；[nut108-via](https://github.com/lie-jiu/nut108-via) 提供布局与键码定义，VIA 仍可作为高级配置和排障工具。两者共用 raw HID，同时打开时以安全失败和明确提示处理。CLI 的所有写入路径（`keymap/macro apply`、`macro reset --yes`、`light/sleep/rgb` 的 set/fill、`profile apply|restore`、任意 `raw` 帧）会在执行前向 stderr 提示关闭官方网页驱动：WebHID 占用无法自动检测，两边同写会互相覆盖。GUI 的每个写设备动作都先弹窗说明同一风险，用户确认后才下发写命令；取消时零写命令（`tools/ui-smoke.mjs` 自动验证）。
 
@@ -85,7 +86,7 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 
 ## 技术栈（定案）
 
-Rust 1.92（edition 2024，Tauri 2.13 MSRV；开发用 stable 1.100+）· `hidapi` 2.6 · `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）· `realfft` 3.5（v0.2）· `tauri` 2.13 · `dfu-core` 0.11.1（v0.3 DFU 协议层，复用现成 crate、不自研）
+Rust 1.92（edition 2024，Tauri 2.13 MSRV；开发用 stable 1.100+）· `hidapi` 2.6 · `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）· `realfft` 3.5（v0.2）· `tauri` 2.13 · `nusb` 0.2.9 + `sha2` 0.11（v0.3 DFU；WB32 私有协议，标准 DFU 栈不适用）
 
 GUI：React 19.3 + TypeScript 7 + Vite 8 + Mantine 9 + React Three Fiber 9 / Drei 10 / Three.js 0.187；Rust 独占 HID、协议、设备 actor 与配置安全，3D 键盘只负责展示和交互。VIA 只作交互参考：移植时保留几何/材质/UV，Redux 接线重写（详见 plan.md §5.2）。
 

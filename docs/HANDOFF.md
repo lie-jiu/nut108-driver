@@ -54,11 +54,27 @@
 
 **仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
+## 0.3 M8 DFU 刷机（2026-12-02 代码完成，真机未验）
+
+**关键更正：WB32 bootloader 不是标准 DFU/DfuSe，`dfu-core` 驱动不了它。** 设备是 vendor class（`FF/FF`），只有 bulk `0x01`/`0x81`，命令为 Westberry 私有帧。M8 用 `nusb` 0.2.9 做 USB 传输，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 移植。细节与证据见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md)。
+
+| 层 | 落点 |
+|---|---|
+| 新 crate | `crates/nut108-dfu`：`protocol`（帧编解码/状态码）、`transport`（`Transport` trait + `NusbTransport` + 测试假 bootloader）、`device`（`Wb32Dfu`）、`image`（SHA-256）、`backup`（bin + json 元数据）、`flash`（页擦写 + 读回 + 复位） |
+| CLI | `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`；`flash`/`restore` 必须 `--yes`；`keyboot` 把 Esc 原值存 `%LOCALAPPDATA%\nut108\dfu-esc.json` |
+| 错误 | `nut108_core::Error::Dfu(String)`（code `dfu`） |
+| 有意不做 | 读保护自动解锁（写 INFO4/5/6 = 整片擦除）；`.dfu`/`.hex`；GUI 入口；自动下载固件 |
+
+**门禁**：`cargo test -p nut108-dfu` **30 passed**（假设备端到端：帧布局、ZLP、读保护、未知芯片、越界、末页尾部保留、写失败中止、备份篡改）；workspace 全测 + `clippy -D warnings` + `fmt --check` 通过。实机仅验证到 app 模式：`nut108 dfu status` 回「应用模式在线 / DFU 不在」，`dfu info` 正确报未找到 DFU 设备。
+
+**未验**：备份→刷写→重枚举→恢复→diff（进入 DFU 需人工按 Esc，本轮未做破坏性操作）；原厂回滚；读保护现场。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
 **M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页（**M5 历史口径**：「四页」是当时形态）。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
 **M7 功能代码完成**：设置持久化、暂停/停止、21 段电平、开机自启均已落地；律动现在是单页工作台底栏的一个灯效模式，不再是独立页面；离线门禁与 UI 冒烟 48/48 通过，真机状态矩阵/登录自启/30 分钟门禁未验。
+**M8 代码完成（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过。**真机刷写未验**（需人工按 Esc 进 DFU）。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。
 **当前 UI（2026-12-02）**：单页键盘工作台——3D/2D 键盘常驻，`KeyInspector` 右侧滑入、底栏 `LightingBar` 常驻，`MacroDrawer` / `SettingsDrawer` 为浮层，无页面跳转；未连接时用打包布局照常预览。见 [`ui-skeleton.md`](ui-skeleton.md) §9。旧「四页面 / 五页」导航均为历史口径。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
@@ -247,15 +263,16 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 22 测试 / `ui-smoke` 48 项断言。
 
-**下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台）：
-0. **M6 + M7 合并门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。
-1. **M7 真机状态矩阵**：最小化 / 暂停 / 停止 / 关窗隐藏到托盘 / 托盘退出五种状态各采 CPU、内存与包/s；确认空闲态包/s 为 0、托盘退出无残留进程/句柄。
-2. **M7 自启实测**：开自启 + `startup_mode=rhythm`，登录/重启后自动进律动；设备未插时停在暂停态、只提示一次；关闭开关后 Run 项被删除且不再自启。
-3. 烈酒用含单页重构的新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常；底栏律动模式的设备/参数/启停/暂停都点一遍，宏与设置抽屉开合一遍。
-4. 真机复验三项新口径：写入中拔线后从**托盘「退出」**≤3 s 结束进程并交还灯效（关窗只隐藏到托盘、不退出，退出看门狗只挂托盘退出）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
-5. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
-6. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
-7. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
+**下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台，M8 代码已落地）：
+0. **M8 真机刷写验收**（最高优先，需人工按 Esc）：`nut108 dfu keyboot` → 按 Esc → `dfu status/info` → `dfu backup --out before.bin` → `dfu flash <69.0.3> --yes` → 重枚举 → `dfu restore before.bin --yes` → `keymap diff` 0 差异；顺带用官方 `wb32-dfu-updater_cli -l/-U` 交叉验证一次。步骤见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md) §7。
+1. **M6 + M7 合并门禁**：release 跑 30 分钟 compact（`nut108 rhythm --seconds 1800 --peak 0.03`）；验证音频设备拔出/切换错误提示；真机老固件（无 69 前缀）回退 full。
+2. **M7 真机状态矩阵**：最小化 / 暂停 / 停止 / 关窗隐藏到托盘 / 托盘退出五种状态各采 CPU、内存与包/s；确认空闲态包/s 为 0、托盘退出无残留进程/句柄。
+3. **M7 自启实测**：开自启 + `startup_mode=rhythm`，登录/重启后自动进律动；设备未插时停在暂停态、只提示一次；关闭开关后 Run 项被删除且不再自启。
+4. 烈酒用含单页重构的新 MSI / exe 复验：双击不弹 cmd、3D 可转可点键、键帽文字正常；底栏律动模式的设备/参数/启停/暂停都点一遍，宏与设置抽屉开合一遍。
+5. 真机复验三项新口径：写入中拔线后从**托盘「退出」**≤3 s 结束进程并交还灯效（关窗只隐藏到托盘、不退出，退出看门狗只挂托盘退出）、手动触发 `webglcontextlost` 后回退与重试、原生文件对话框的导入/导出/恢复。
+6. 干净 Windows 11 上 MSI 安装/卸载 + 双击可用；release 占用与 5 分钟 CPU 曲线。
+7. 若继续发布：NSIS、中文安装界面、`zh-CN` WiX 语言包、正式图标、WebView2 检测与提示、Authenticode 签名。
+8. 109 键全量逐键对照、Tab 焦点环与 aria 人工过审、低性能自动降级仍未做。
 
 旧清单（已完成，留作追溯）：① 写入中拔线后 `profile restore` 验证 diff=0；② WebGL 失败矩阵中的「不可用」与「上下文丢失」；③ 1080p+125% 三视口采样；④ M5 打包前补 `tauri-plugin-dialog`。
 

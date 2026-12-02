@@ -12,6 +12,7 @@
 | 固件 | `lie-jiu/nut108-signalrgb` | `710da0d5efb251740d2389f0e546ade2d1a5be0d` | 协议与灯映射的唯一真相来源；固件 69.0.2-rc1（`0x2A` 帧提交 + `0x2B` 频段电平 + 从下往上亮）。旧基线 `2d28bf8` 仅作历史追溯 |
 | VIA 定义 | `lie-jiu/nut108-via` | `6925aee532255d28fcf1c9c1658f61cbac184f71` | `nut108-via-v3.json`，109 键 + 21 锚点 |
 | VIA App（3D 移植参考） | `the-via/app` | `75a7275fd4e13b20f6d646583c5b6cbac8a9e92d` | 只作渲染层参考，GPL-3.0 |
+| WB32 DFU 协议（M8） | `WestberryTech/wb32-dfu-updater` | `656f6a56354de86a8213b0d2dc8349b0aeb4b67e`（2025-08-05） | Apache-2.0；`src_common/dfufwdevice.c`、`dfufw.c`、`config.h`、`main.c` 是 `nut108-dfu` 命令层与页码布局的唯一来源 |
 
 固件仓库 `docs/protocol.md` 与本目录的事实冲突时，以固件源码（`firmware/src/signalrgb/`）为准。
 

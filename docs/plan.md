@@ -13,6 +13,8 @@
 > 2026-11-29 开工前修订：MSRV 按 Tauri 2.13 提升到 Rust 1.92；前端切到 React 19 + R3F 9 兼容组并固定锁文件；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 RGB 只写固件渲染用记录 0（原「通道 3」口径已被 D13 取代）；实机验证不得整体推迟到 M5。
 >
 > 2026-11-30 修订：v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，**不自研 DFU 栈**；官方 `wb32-dfu-updater_cli` 留作交叉验证与回退路径（D7 / §5.1 / M8 同步）。
+>
+> **2026-12-02 更正（M8 实现时核实）**：上一条对 `dfu-core` 的判断**不成立**。NUT108 的 WB32FQ95 bootloader 不是 USB DFU 1.1/DfuSe 设备（接口 class `0xFF/0xFF`、只有 bulk `0x01`/`0x81`、命令是 Westberry 私有帧），`dfu-core` / `dfu-util` / `dfu-nusb` 都驱动不了它。M8 改为：USB 传输用纯 Rust 的 **`nusb` 0.2.9**，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 的 `dfufwdevice.c` 逐字节移植（约 200 行，留在项目侧）；官方 `wb32-dfu-updater_cli` 仍作交叉验证。细节见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md)。
 
 ### 状态看板
 
@@ -29,7 +31,7 @@
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
 | M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(22)/build、UI 冒烟通过（脚本现 48 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
 | 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 保留作逻辑参考，`App` 已不再引用。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 48 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 22 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
-| M8 v0.3 DFU | ☐ 未开始 | 固件侧 69.0.3 已就绪；`0x2A`/`0x2B` 已被律动占用，扩展调研必须换号 |
+| M8 v0.3 DFU | ◐ 代码完成 / 离线门禁通过，真机未验 | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。离线 30 项单测（假 bootloader 端到端）；**真机备份→刷写→重枚举→恢复→diff 未验**。`0x2A`/`0x2B` 已被律动占用，扩展调研必须换号 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 
@@ -40,7 +42,7 @@
 - v0.1：官方基础驱动原生版，四个主模块——改键、灯效、宏、配置/其他；改键与灯效使用 VIA 风格 3D 键盘。
 - GUI：Tauri 2.13 + React 19 + TypeScript 7 + React Three Fiber 9；Rust 负责 HID、协议、设备 actor 和配置安全，JavaScript 不直接访问 HID。
 - v0.2：音乐律动，复用已有设备 actor 和灯效状态机。
-- v0.3：DFU 刷写/回滚、开机自启与固件扩展；DFU 协议层复用现成 crate `dfu-core`，不自行实现。
+- v0.3：DFU 刷写/回滚、开机自启与固件扩展；WB32 私有 DFU 命令层按官方 Apache-2.0 工具移植，USB 传输复用 `nusb`（标准 DFU 栈不适用，见页首 2026-12-02 更正）。
 - 在 M1b 实机 smoke 完成前，不承诺具体工期。
 
 ## 1. 产品目标与版本范围
@@ -69,7 +71,7 @@
 |---|---|
 | **v0.1 基础驱动** | Windows 11 x64、USB 有线；连接与设备信息；5 层改键；宏编辑；灯效模式/亮度/速度/颜色；4 记录读取、记录 0 逐键静态上色；休眠；配置方案导入导出；VIA 风格 3D 键盘；托盘与单实例 |
 | **v0.2 音乐律动** | 系统输出回环、2048 点 FFT、21 段分析、compact 推流（`0x2A` 帧提交 + `0x2B` 电平、从下往上亮）、单页工作台底栏 `rhythm` 模式 |
-| **v0.3 维护功能** | WB32 DFU 刷写/回滚（DFU 协议层用现成 `dfu-core` 0.11.1）、开机自启、固件读色/连接方式/电量扩展 |
+| **v0.3 维护功能** | WB32 DFU 刷写/回滚（`nusb` 传输 + 官方私有命令层移植）、开机自启、固件读色/连接方式/电量扩展 |
 
 ## 2. 官方功能对标矩阵
 
@@ -132,7 +134,7 @@
 | D4 | 配置位置 | 工程默认：`%LOCALAPPDATA%\nut108`（与 `connect::data_dir()` 一致，设备租约也在此目录）；显式 `--portable` 时放程序目录 |
 | D5 | EEPROM 重置 | 工程默认：默认隐藏；进入前强制备份、输入确认、写后全量校验 |
 | D6 | 音频回退 | v0.2 再定：无 compact 时每次询问，非交互默认中止。新固件已证实全量 30 fps（450 包/s）不丢包，「带宽墙」是旧误判；仍以 compact 为默认以避开帧撕裂 |
-| D7 | DFU | v0.3 单独里程碑；**DFU 协议层复用现成 crate `dfu-core` 0.11.1，不自研协议栈**；WB32 入口/退出与固件包校验留在项目侧；官方 `wb32-dfu-updater_cli` 作为交叉验证与回退路径；不自动下载未知固件 |
+| D7 | DFU | v0.3 单独里程碑；**WB32 用私有命令协议（vendor class + bulk 端点），标准 DFU/DfuSe 栈不适用**：USB 传输复用 `nusb`，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 移植；WB32 入口/退出与固件包校验留在项目侧；官方 `wb32-dfu-updater_cli` 作为交叉验证与回退路径；不自动下载未知固件；不自动写选项字节解读保护 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
 | D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.92 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
@@ -164,14 +166,14 @@
 | 窗口 + 托盘 | `tauri` 2.13 | M0 `cargo add tauri@2.13` | WebView2；不捆绑 Python/Electron |
 | 单实例 | `tauri-plugin-single-instance` 2.5 | M4 引入 | 二次启动唤起主窗口 |
 | 更新 | `tauri-plugin-updater` 2.14 | M5 引入 | 签名更新通道；与 Authenticode 分开 |
-| DFU 传输 | `dfu-core` 0.11.1 | M8 引入 | v0.3 复用现成 DFU 协议栈，不自研；WB32 设备特定逻辑留在项目侧；`wb32-dfu-updater_cli` 作交叉验证 |
+| DFU 传输 | `nusb` 0.2.9 + `sha2` 0.11 | M8 已落地 | 纯 Rust USB（不引入 libusb 运行时）；WB32 私有命令层在 `nut108-dfu` 按官方工具移植；`wb32-dfu-updater_cli` 作交叉验证；**`dfu-core` 未引入——它只支持 DFU 1.1/DfuSe，驱动不了 WB32** |
 | 前后端类型 | `ts-rs` 12.0 | M0 引入 | Rust 类型生成 TS；CI 重新生成并 diff |
 | 测试 | `insta` 1.49 + `proptest` 1.12 | M0 dev-deps | 协议快照与 codec 往返；CI 用 `cargo-nextest` |
 | 许可/审计 | `cargo-deny` | CI | 挡 GPL-2.0-only 等不兼容许可证与 advisory |
 
 **版本策略**：上表是 2026-11-29 的实际解析目标；M0 用 `cargo add` 后提交 `Cargo.lock`，CI 同时跑 `cargo +1.92 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
 
-> **落地状态说明（2026-11-30 核对）**：上表「引入方式」列标 M6/M8 的（wasapi/rubato/realfft/flexaudio/dfu-core/tauri-plugin-updater）属 v0.2/v0.3 规划，尚未引入；标 M0 但 lock 里实际没有的 `directories`（改用 std 拼 `%LOCALAPPDATA%`）、`atomicwrites`（用 std 文件锁 + 原子替换）、`ts-rs`（TS 类型手工维护）、`insta`/`proptest`（用 vitest 与内置单测）、`tracing-subscriber`/`tracing-appender`（仅 `tracing`）、CI 的 `cargo-nextest`/`cargo-deny`（用 `cargo test`/手工审计）均为规划未落地，**当前 CI 门禁以 `.github/workflows/ci.yml` 为准**。已落地且版本匹配：hidapi 2.6.7、crossbeam-channel 0.5.17、clap 4.6.10、tauri 2.13.0、single-instance 2.5.5、tracing。
+> **落地状态说明（2026-12-02 核对）**：上表「引入方式」列标 M6/M8 的（wasapi/rubato/realfft/flexaudio/tauri-plugin-updater）属 v0.2/v0.3 规划，尚未引入；`dfu-core` 经 M8 核实**不适用 WB32，已由 `nusb` 取代**；标 M0 但 lock 里实际没有的 `directories`（改用 std 拼 `%LOCALAPPDATA%`）、`atomicwrites`（用 std 文件锁 + 原子替换）、`ts-rs`（TS 类型手工维护）、`insta`/`proptest`（用 vitest 与内置单测）、`tracing-subscriber`/`tracing-appender`（仅 `tracing`）、CI 的 `cargo-nextest`/`cargo-deny`（用 `cargo test`/手工审计）均为规划未落地，**当前 CI 门禁以 `.github/workflows/ci.yml` 为准**。已落地且版本匹配：hidapi 2.6.7、crossbeam-channel 0.5.17、clap 4.6.10、tauri 2.13.0、single-instance 2.5.5、tracing、nusb 0.2.9、sha2 0.11.2。
 
 MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+，`rust-toolchain.toml` 固定 stable 并声明组件）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
 
@@ -710,16 +712,25 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ### M8 · v0.3 刷机与固件扩展
 
-**交付**
+**已落地（2026-12-02，代码 + 离线门禁）**
 
-- DFU 状态检测、固件哈希校验、备份/恢复、回滚；DFU 协议层复用现成 `dfu-core`（M8 引入，不自行实现协议栈）。
-- 可选固件扩展调研（读色 / 连接方式 / 电量）——**命令号须重新分配，不可复用 `0x2A`/`0x2B`**：这两个号已分别被 `SIGNALRGB_FRAME_COMMIT` 与 `SET_SIGNALRGB_LEVELS` 占用（69.0.1 / 69.0.2）。
+- `crates/nut108-dfu`（新 crate）：
+  - `protocol`：WB32 私有命令帧与状态码，逐字节对齐官方 `wb32-dfu-updater` 的 `dfufwdevice.c`；`GET_INFO` 的「状态后多一个长度字节」与 `READ` 的数据偏移 2 也照抄。
+  - `transport`：`Transport` trait；`nusb` 实现（bulk `0x01`/`0x81`、帧长整包补 ZLP、5 s 超时）；`#[cfg(test)]` 的假 bootloader（含 flash 模型、读保护、写失败注入）。
+  - `device`：`GET_INFO`（校验低 14 位 `0x2980`）、分块 `READ`、页 `ERASE`、页 `WRITE_PAGE`、`RESET`；状态 `0x1A` 统一映射成 `ReadProtected`。
+  - `image` / `backup` / `flash`：SHA-256 镜像校验；整片备份写 `.bin` + `.bin.json`（schema、base、size、sha256、芯片信息）；刷写按 256 字节页擦→写→读回，末页先读回保留尾部，最后复位。
+- CLI：`nut108 dfu status|info|backup|flash|restore|reset|keyboot|restore-esc`；`flash`/`restore` 强制 `--yes`；`keyboot` 把 Esc 原值存到 `%LOCALAPPDATA%\nut108\dfu-esc.json`，`restore-esc` 写回。
+- 明确不做：读保护自动解锁（写 INFO4/5/6 等于整片擦除，只提示走官方 `-t`）；`.dfu`/`.hex` 封装（只吃裸 `.bin`）；自动下载固件。
+- 依赖：`nusb` 0.2.9、`sha2` 0.11.2；**`dfu-core` 不适用，未引入**。
 
 **验收**
 
-- 备份→DFU→刷写→重枚举→恢复→diff 全通过。
-- 超时/失败不丢失 Esc 原键值；原厂回滚实测。
-- 未确认协议不显示为可用功能。
+- 离线：`cargo test -p nut108-dfu` 30 项（帧布局、ZLP、读保护、未知芯片、越界、末页保留、写失败中止、备份篡改检测）。
+- 真机（待验）：备份→DFU→刷写→重枚举→恢复→diff 全通过。
+- 超时/失败不丢 Esc 原键值（`dfu-esc.json`）；原厂回滚实测。
+- 未确认协议不显示为可用功能：当前只有 CLI 显式命令，GUI 无入口。
+
+**未做（仍属 M8 范围）**：固件扩展调研（读色 / 连接方式 / 电量）。**命令号必须重新分配，不可复用 `0x2A`/`0x2B`**——这两个号已分别被 `SIGNALRGB_FRAME_COMMIT` 与 `SET_SIGNALRGB_LEVELS` 占用（69.0.1 / 69.0.2）；调研结论出来前不写代码、不放进 UI。
 
 ## 11. 测试策略
 
@@ -728,6 +739,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - **VIA codec**：单键/缓冲 keymap、宏、custom channel、RGB record、休眠、错误码。
 - **trace 重放**：原始 HID 帧逐字节重放，验证请求长度、响应长度、字节序和错误分类。
 - **fake transport**：超时、短帧、错命令、过期响应、断连、占用。
+- **WB32 DFU**：命令帧字节布局与 ZLP 规则、`GET_INFO` 长度前缀、读保护/未知芯片/越界、末页尾部保留、写失败中止、备份 SHA-256 篡改检测。
 - **actor/事务**：中断、读回失败、落盘失败、断连、取消标志、`Servicing` 必退出、无并发 HID。
 - **进程租约**：两个进程竞争同一设备只允许一个成功；ProfileStore 并发写不丢数据。
 - **keycode parser**：官方别名、QMK 键、层键、宏键、自定义键。
@@ -788,7 +800,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | 3D 拾取不准 | 改错键 | 射线拾取 + 2D 精确模式 + 选中状态一致测试 |
 | GPL 复用遗漏声明 | 分发不合规 | `THIRD_PARTY_NOTICES`、随包许可证、与该 tag 对应的完整源码归档与构建说明 |
 | 音频范围膨胀 | 基础驱动延期 | v0.2 单独门禁，不进入 v0.1 验收 |
-| DFU 失败 | 键盘暂不可用 | v0.3 独立里程碑、独立实机验收 |
+| DFU 失败 | 键盘暂不可用 | v0.3 独立里程碑、独立实机验收；刷前强制整片备份、逐页读回、失败即停并提示回滚；不复位可单独 `dfu reset` |
 
 ## 14. 执行顺序与完成定义
 

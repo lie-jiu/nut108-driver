@@ -185,6 +185,31 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 | 性能（release，若测） | | 数值 |
 ```
 
+## 13. DFU 刷机验收（M8，2026-12-02 新增，待执行）
+
+前置：USB 有线；`342D:DFA0` 已用 Zadig 绑 WinUSB；已 `nut108 keymap dump --out keymap.json`。
+进 DFU 必须人工按 Esc，脚本无法代替。
+
+| 步骤 | 命令 / 动作 | 期望 |
+|---|---|---|
+| 1 | `nut108 dfu keyboot` | 打印 Esc 原值；`%LOCALAPPDATA%\nut108\dfu-esc.json` 出现 |
+| 2 | 按一下 Esc | 键盘灯灭、设备断开 |
+| 3 | `nut108 dfu status` | DFU 在线 1 台、app 不在 |
+| 4 | `nut108 dfu info` | bootloader `1.4`、芯片 ID 低 14 位 `0x2980`、flash 大小合理 |
+| 5 | `nut108 dfu backup --out before.bin` | 生成 `before.bin` + `before.bin.json`，SHA-256 打印一致 |
+| 6 | `nut108 dfu flash <固件.bin> --sha256 <值> --yes` | 逐页进度到 100%，读回校验开，复位后 20 s 内回 app |
+| 7 | `nut108 probe` | 固件版本与刷入一致 |
+| 8 | `nut108 dfu restore before.bin --yes` | 再次回 app；`nut108 keymap diff --path keymap.json` **0 差异** |
+| 9 | `nut108 dfu restore-esc` | Esc 恢复原值，`keymap diff` 仍 0 差异 |
+| 10 | 官方交叉验证：`wb32-dfu-updater_cli -l`、`-U readback.bin -Z <len>` | 能枚举；读回内容与本工具备份一致（哈希相同） |
+
+失败分支：
+
+- `打开 342D:DFA0 失败`：驱动不是 WinUSB / 被占用（官方 CLI 也会独占）。
+- `芯片处于读保护`：先用官方 `-t` 解锁（整片擦除），再重跑；本项目不自动写选项字节。
+- 刷完停在 DFU：`nut108 dfu reset`；仍不行拔插 USB 后重试，必要时 `dfu restore before.bin --yes` 回滚。
+- 刷后键位丢了：`QK_BOOT` 会清动态键位，`nut108 keymap apply keymap.json` 写回。
+
 ## 11. 坑速查
 
 - hidapi 写 **33 字节**（首字节 `00` 是 report id）；WebHID 按 `usagePage === 0xFF60` 选设备。
@@ -194,3 +219,6 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 - 方案会固化当时的错误：改错键要先恢复设备 → 重存方案 → 再应用。
 - 托盘「退出」才结束进程；关窗只隐藏到托盘。测试强制收尾按 PID 用 `//F`。
 - Bash 每次调用先 `export PATH=...`；后台服务随调用结束被杀，起服务与验证放同一次调用。
+- WB32 DFU 不是标准 DFU/DfuSe（vendor class + bulk 端点），`dfu-util`/`dfu-core` 用不了；官方 `wb32-dfu-updater_cli` 与本项目都要求 WinUSB 独占。
+- 官方 `-t -R -D` 里的 `-R` 不生效（`main.c` 只有一个 `mode` 变量，`-D` 覆盖了 `-R`），刷完停在 DFU 属正常；本项目把复位拆成独立步骤。
+- 进 DFU 的 `QK_BOOT` 会触发 `eeconfig_disable()`，动态键位清零；刷前 dump、刷后 apply。

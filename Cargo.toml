@@ -6,6 +6,7 @@ members = [
     "crates/nut108-cli",
     "crates/nut108-app",
     "crates/nut108-audio",
+    "crates/nut108-dfu",
 ]
 
 [workspace.package]

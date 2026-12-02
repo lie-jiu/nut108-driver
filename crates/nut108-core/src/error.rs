@@ -42,6 +42,10 @@ pub enum Error {
     /// 音频采集/分析错误。
     #[error("音频错误: {0}")]
     Audio(String),
+
+    /// 刷机/固件错误（M8：DFU 备份、刷写、校验）。
+    #[error("刷机错误: {0}")]
+    Dfu(String),
 }
 
 /// 便捷别名。
@@ -68,6 +72,7 @@ impl Error {
             Self::Serde(_) => "serde",
             Self::Io(_) => "io",
             Self::Audio(_) => "audio",
+            Self::Dfu(_) => "dfu",
         }
     }
 }
