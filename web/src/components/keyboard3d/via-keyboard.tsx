@@ -1036,14 +1036,11 @@ function Board({
     [layout.keys, rows, gltf.scene, colorOf, labelOf, toneOf, markOf, width, height],
   );
 
-  // 方向键区装饰灯的颜色：真机上这段导光条由右侧那几颗侧灯驱动，
-  // 取灯条右端锚点（第 19 个）最接近；没有 RGB 数据时用真机青色。
-  const arrowLightColor = useMemo(() => {
-    if (anchorColors.length === 0) {
-      return ARROW_LIGHT_FALLBACK;
-    }
-    return anchorColors[Math.min(anchorColors.length - 1, 18)] ?? ARROW_LIGHT_FALLBACK;
-  }, [anchorColors]);
+  // 方向键区装饰灯（「⊐」导光条 + 方灯）由 D2 接的外部灯控芯片驱动，不在
+  // rgb_matrix 里：0x24 推流与逐键上色都改不到它，芯片也没有颜色读回。预览
+  // 固定用真机默认青色示意 —— 之前取侧灯锚点 18 会让人误以为「填充全部」把
+  // 装饰灯一起上色了（实际只改了侧灯条）。
+  const arrowLightColor = ARROW_LIGHT_FALLBACK;
 
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>

@@ -393,6 +393,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 外部灯控芯片只有一根 D2 脉冲线，没有读回通道：只能「切下一档」和「亮度
                 +」，等价于 Fn+[ / Fn+]。
               </Text>
+              <Text size="xs" c="dimmed" className="arrow-light-note">
+                3D 预览里这两组灯固定为示意青色——它们不在 130 颗逻辑灯里，逐键上色和
+                「填充全部」都改不到。
+              </Text>
               <Group gap="xs" mt="sm">
                 <Button
                   size="compact-sm"
