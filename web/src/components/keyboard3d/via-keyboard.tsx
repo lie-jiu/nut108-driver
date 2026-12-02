@@ -356,33 +356,60 @@ function Keycap({
 }
 
 /**
- * 前脸导光条的一段。真机是 4 段，每段内部是连续渐变，段与段之间有黑色断口。
- * `colors` 来自 RGB 记录第 6 行的锚点（一段 5–6 颗），没有数据时退回彩虹。
+ * 前脸导光条的一段。
+ *
+ * 真机每段有 5–6 颗灯珠（21 颗锚点 + 99 颗镜像从灯共 120 颗灯珠，被导光条
+ * 均光成 4 段），所以段内是**按锚点等宽的色块**，不是一整条平滑渐变 ——
+ * 一呼百应/跑马这类效果要能看出灯珠一格一格推进。
+ *
+ * 纹理的竖轴（v）才是灯条长度：box 的 ±y 面 u 沿 6 mm 高度、v 沿灯条宽度，
+ * 早先按横轴画渐变，颜色全挤在 6 mm 高度里，正面看就是 4 个纯色段。
  */
 function paintLightBar(canvas: HTMLCanvasElement, colors: string[]): void {
   const context = canvas.getContext("2d");
   if (!context) {
     return;
   }
-  const gradient = context.createLinearGradient(0, 0, canvas.width, 0);
   const stops = colors.length
     ? colors
     : ["#ff3b30", "#ff9f0a", "#ffe83b", "#3ddc84", "#32d4e0", "#4a7dff", "#c04bff"];
+  const { width, height } = canvas;
+  context.clearRect(0, 0, width, height);
+  if (stops.length === 1) {
+    context.fillStyle = stops[0] ?? "#000000";
+    context.fillRect(0, 0, width, height);
+    return;
+  }
+  // 每颗锚点占等高一格。格间只做 1–2 px 羽化：真机导光条会把灯珠边缘揉开
+  // 一点，但不会把 5–6 颗灯珠糊成一条连续渐变。
+  const step = height / stops.length;
+  const feather = Math.max(1, Math.round(step * 0.06));
   stops.forEach((color, index) => {
-    gradient.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color);
+    const top = Math.round(index * step);
+    const bottom = Math.round((index + 1) * step);
+    context.fillStyle = color;
+    context.fillRect(0, top, width, Math.max(1, bottom - top));
+    const previous = stops[index - 1];
+    if (index > 0 && previous) {
+      const blend = context.createLinearGradient(0, top - feather, 0, top + feather);
+      blend.addColorStop(0, previous);
+      blend.addColorStop(1, color);
+      context.fillStyle = blend;
+      context.fillRect(0, top - feather, width, feather * 2);
+    }
   });
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
 }
 
 function makeLightBarTexture(colors: string[]): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 8;
+  // 竖条：宽度只要够采样，长度方向给足像素让 5–6 格色块边界清楚。
+  canvas.width = 8;
+  canvas.height = 256;
   paintLightBar(canvas, colors);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
 }
@@ -1027,7 +1054,9 @@ function Case({ width, height, anchorColors }: CaseProps) {
       const segWidth = widths[index] ?? 0;
       const before = widths.slice(0, index).reduce((sum, value) => sum + value, 0);
       return {
-        z: -totalBar / 2 + before + index * barGap + segWidth / 2,
+        // 组内 z 增大 = 屏幕左移（group 绕 Y 转 -90°，internal z → 世界 -x）。
+        // 锚点 0 是物理最左端，所以第 0 段必须落在 z 最大端。
+        z: totalBar / 2 - before - index * barGap - segWidth / 2,
         width: segWidth,
         texture: makeLightBarTexture(anchorColors.slice(start, end)),
       };
