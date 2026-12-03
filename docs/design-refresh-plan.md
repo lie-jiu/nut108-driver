@@ -332,6 +332,9 @@ pnpm build       # tsc -b && vite build
 阶段 0→3 与阶段 5 全部完成，阶段 4（白纸）按拍板跳过。以下只记录**与计划的差异**和验收证据，
 逐条任务的做法以第 3–7 章为准。
 
+落地后又按实测反馈补了一轮：灯效栏从「固定高度 + 栏内滚动」改成「内容自适应高度」（见 §10.2 第 9 条），
+并新增 `tools/ui-shot.mjs` 用于指定视口截图与横向溢出检查。
+
 ### 10.1 落地清单
 
 | 阶段 | 关键文件 | 结果 |
@@ -364,6 +367,10 @@ pnpm typecheck   # tsc -b --noEmit，0 error
 pnpm lint        # oxlint src，0 warning / 0 error
 pnpm test        # vitest 6 文件 33 用例全过（新增 theme.test.ts 11 例）
 pnpm build       # 通过；dist 字体资源约 17 MB（Noto Sans SC 120 分片 × 400/500 两档，woff+woff2 各一份）
+
+# 截图 + 横向溢出检查（需页面带 --remote-debugging-port 跑着）
+node tools/ui-shot.mjs 1440x900 out/1440.png "http://127.0.0.1:5178/?theme=amber"
+node tools/ui-shot.mjs 375x820  out/375.png
 ```
 
 | 检查 | 结果 |
@@ -384,3 +391,19 @@ pnpm build       # 通过；dist 字体资源约 17 MB（Noto Sans SC 120 分片
 - 真实设备（非 mock）下的主题切换：浏览器预览走 mock，3D 材质路径已验证，RGB 回读通道未接真机复验。
 - 「动态 15 项」展开时灯效栏会临时长高（1024×768 下 359px，约占视口 47%），未做选中后自动折叠；若后续觉得占地，可在选完模式时收起列表。
 
+### 10.5 文件清单
+
+| 文件 | 职责 |
+|---|---|
+| `web/src/lib/theme.ts` | 两套 palette、对比度/混色工具、Mantine 10 阶派生、CSS 变量名映射 |
+| `web/src/lib/theme.test.ts` | token 完整性、WCAG 对比度、`styles.css` ↔ `theme.ts` 一致性、非法值回退 |
+| `web/src/styles.css` | 五层 token、`[data-theme="amber"]` 覆盖、组件样式、断点规则 |
+| `web/src/main.tsx` | 字体引入；挂载前写 `data-theme`（首屏无闪） |
+| `web/src/store/workspace.ts` | `themeId` + 持久化、`readStoredTheme()`、`?theme=` 覆盖 |
+| `web/src/App.tsx` | 按主题生成 Mantine theme、live 徽章播报、sr-only h1 |
+| `web/src/components/icons.tsx` | Spark / Keyboard 描边图标 |
+| `web/src/components/SettingsDrawer.tsx` | 主题选择行（4 色卡预览） |
+| `web/src/components/KeyboardStage.tsx` | 画布方向键导航、焦点环 |
+| `web/src/components/keyboard3d/via-keyboard.tsx` | 外壳/灯光/选中色/未连接灯条跟随主题 |
+| `web/src/components/LightingBar.tsx`、`MacroDrawer.tsx` | 符号图标换 SVG、主 CTA 结构 |
+| `tools/ui-shot.mjs` | 指定视口截图（CDP 设备模拟）+ 横向溢出检查 |

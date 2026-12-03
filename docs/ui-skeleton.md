@@ -362,3 +362,65 @@ node tools/ui-smoke.mjs 9224 .workbuddy
   完整死代码闭环，`App` 不引用，删后 `tsc` 直接通过。
 - 新增 `components/WriteWarning.tsx`，把每个确认框重复的整段官方页面提示收成一行可展开。
   冒烟断言读 `textContent`，`<details>` 收起时仍在 DOM，故不受影响（**不要改成 `innerText`**）。
+
+### 9.5 视觉规范（2026-12-03）
+
+界面外观的一次整体规范，不动协议与业务逻辑。改造计划、逐项验收与偏差见
+[design-refresh-plan.md](design-refresh-plan.md) §10。
+
+**主题**
+- 两套暗色：**石墨冷光**（默认，冷灰铝壳 + 青绿高光）、**琥珀终端**（暖棕底 + 琥珀高光）。
+  明色「白纸」本轮没做，token 位置已预留。
+- 单一数据源 `web/src/lib/theme.ts`：两套 palette + 对比度/混色/accent 派生。
+  `styles.css` 的 `:root`（石墨）与 `[data-theme="amber"]` 必须与它逐条一致，
+  `theme.test.ts` 会读 CSS 校验 —— **改色必须两边一起改**，否则单测失败。
+- 入口：设置 → 通用 → 界面主题（4 色小卡预览）；偏好存
+  `localStorage["nut108.workspace"].themeId`，非法值回退 `graphite`。
+  `main.tsx` 在 React 挂载前写 `document.documentElement.dataset.theme`，首屏不闪。
+  `?theme=amber` 强制主题，只用于截图/排障，不写回偏好。
+- 不随主题变化（硬件事实，见 plan §2.1）：`--success/--warning/--error/--live`
+  这些设备状态语义色、方向键装饰灯默认青色、键帽中性灰。
+
+**token 分层**（都定义在 `:root`，琥珀块只覆盖颜色段）
+
+| 层 | 变量 | 约定 |
+|---|---|---|
+| 颜色 | `--bg/--panel/--text/--accent/--selection/--case-*/--light-*/--bar-idle-*` | 选中语义（`--selection`）独立于品牌色（`--accent`） |
+| 字号 | `--fs-1..8` = 12/13/14/16/18/20/24/32，`--fs-eyebrow` = 11 | 正文 ≥12px；11px 只给全大写 eyebrow，字距 ≥0.14em |
+| 间距 | `--sp-1..6` = 4/8/12/16/24/48 | 4/8 节奏 |
+| z 轴 | `--z-key/hint/toolbar/inspector/chip/bar/topbar/macro/drawer/dialog/toast` | 焦点控件不得被上层遮挡 |
+| 动效 | `--dur-fast/base/enter/exit` + `--ease-out/standard` | exit ≈ enter 的 60–70%，只动 transform/opacity |
+
+**字体**
+- 本地打包（`@fontsource`），构建后零外部字体请求：Fira Sans（正文拉丁）、
+  Fira Code（品牌 / 数值 / 等宽）、Noto Sans SC（中文，unicode-range 分片，400/500 两档）。
+- 数值统一 `font-variant-numeric: tabular-nums`；中文正文 `line-height 1.6`。
+
+**布局**
+- 底栏高度**按内容自适应**：`.lighting-bar` 回到正常流（`flex: 0 0 auto`），
+  上限 `max-height: min(58vh, 520px)`，`.stage-zone` 用 `flex: 1` 自动让位；
+  只有超过上限才在 `.lb-body` 里滚动。改之前是固定 `--lighting-h` + 栏内滚动，
+  内容一多就看不清配置。
+- 底栏三块非等栅格：调节窄、选择居中、提交块最宽最重，是每屏唯一主 CTA；
+  ≤1180 两列时提交块拉通整行，≤700 单列 + 模式条独占一行横向滑动、顶栏收起状态徽章。
+- 常驻元素不用 `backdrop-filter`；blur 只留给可关闭浮层（按键检查器 / 宏抽屉 / 设置遮罩）。
+
+**可访问性**
+- 正文 ≥4.5:1、控件 ≥3:1，两套主题分别实测（最低 5.07:1），由 `theme.test.ts` 计算锁住。
+- 选中态先靠结构成立：2D 抬升 + 外环，3D 抬升 2.4 + 微光（发光过强会盖掉键帽字符）。
+- 画布可聚焦，方向键按几何邻接移动选中键 —— 3D 键帽是 WebGL 网格，DOM 里没有对应控件。
+- 图标统一描边 SVG（`components/icons.tsx`），装饰图标 `aria-hidden`；不再用字符当图标。
+
+**验收**
+
+```bash
+cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+
+# 截图（先让页面带调试端口跑起来，例如
+#   chrome --headless=new --remote-debugging-port=9223 http://127.0.0.1:5178/）
+node tools/ui-shot.mjs 1440x900 out/1440.png
+node tools/ui-shot.mjs 375x820  out/375.png            # 真·窄视口，CDP 设备模拟
+```
+
+> Windows 上 Chrome 窗口最小宽度约 500，`--window-size=375` 会按 500 布局再裁图，
+> 看着像「按钮被裁 / 横向溢出」。窄视口一律用 `tools/ui-shot.mjs`（CDP 设备模拟）。
