@@ -1213,17 +1213,17 @@ pub async fn start_rhythm(app: AppHandle, state: State<'_, AppState>) -> ApiResu
             let thread = thread::Builder::new()
                 .name("nut108-rhythm".into())
                 .spawn(move || {
-                    rhythm_loop(
+                    rhythm_loop(RhythmLoopArgs {
                         client,
                         plan,
                         config,
                         device_name,
-                        thread_stop,
-                        thread_pause,
-                        thread_status,
-                        thread_app,
-                        thread_state,
-                    );
+                        stop: thread_stop,
+                        pause: thread_pause,
+                        status: thread_status,
+                        app: thread_app,
+                        state: thread_state,
+                    });
                 })
                 .map_err(|error| ApiError::new("internal", format!("启动律动线程失败：{error}")))?;
             *guard = Some(RhythmSession {
@@ -1330,8 +1330,9 @@ fn send_blank(client: &RuntimeClient, plan: nut108_runtime::stream::StreamPlan) 
     let _ = client.stream_frame(colors, Some([0u8; 21]));
 }
 
+/// 律动线程的启动参数：字段多，打包传入，避免参数表继续膨胀。
 #[cfg(windows)]
-fn rhythm_loop(
+struct RhythmLoopArgs {
     client: RuntimeClient,
     plan: nut108_runtime::stream::StreamPlan,
     config: nut108_audio::AudioConfig,
@@ -1341,7 +1342,22 @@ fn rhythm_loop(
     status: Arc<Mutex<RhythmStatus>>,
     app: AppHandle,
     state: AppState,
-) {
+}
+
+#[cfg(windows)]
+fn rhythm_loop(args: RhythmLoopArgs) {
+    let RhythmLoopArgs {
+        client,
+        plan,
+        config,
+        device_name,
+        stop,
+        pause,
+        status,
+        app,
+        state,
+    } = args;
+
     use nut108_audio::Capture;
     use nut108_audio::wasapi::WasapiLoopback;
     use nut108_runtime::stream::StreamMode;
