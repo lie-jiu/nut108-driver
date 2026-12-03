@@ -29,7 +29,9 @@
   --text: #f1f0ed;
   --text-2: #c9c8c4;
   --muted: #96959d;
-  --faint: #6f6e76;
+  /* 辅助文字：原 #6f6e76 在面板底色上只有约 3.3:1，9px 小字基本看不清；
+     提到 #8a8992 后约 4.6:1，满足 AA 正文对比度。 */
+  --faint: #8a8992;
 
   --accent: #efb4a8;
   --accent-ink: #2a1714;
@@ -40,7 +42,7 @@
 
   --bar-h: 56px;
   --macro-h: 36px;
-  --lighting-h: 248px;
+  --lighting-h: 288px;
   --radius: 12px;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 
@@ -657,8 +659,6 @@ code {
 }
 
 .ki-search .mantine-Input-input {
-  border-color: var(--line);
-  background: rgba(255, 255, 255, 0.035);
   font-size: 11px;
 }
 
@@ -813,7 +813,7 @@ code {
 
 .lb-title span:not(.lb-glyph) {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: 0.04em;
 }
 
@@ -829,7 +829,7 @@ code {
 .lb-mode-group-label {
   padding: 0 3px;
   color: var(--faint);
-  font-size: 8.5px;
+  font-size: 9.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -850,7 +850,7 @@ code {
   border-radius: 999px;
   background: transparent;
   color: var(--faint);
-  font-size: 8.5px;
+  font-size: 9.5px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -870,7 +870,7 @@ code {
 
 .lb-group-summary {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -953,6 +953,11 @@ code {
   grid-template-columns: minmax(180px, 1.1fr) minmax(170px, 1fr) minmax(220px, 1.25fr) minmax(200px, 1fr);
 }
 
+/* 单色常亮没有速度项：只渲染 3 块，让它们均分整行，别留一个空列。 */
+.lb-effect.is-three-col {
+  grid-template-columns: minmax(200px, 1fr) minmax(240px, 1.1fr) minmax(240px, 1.15fr);
+}
+
 .lb-rhythm {
   grid-template-columns: minmax(240px, 1.35fr) minmax(190px, 1fr) minmax(190px, 1fr) minmax(190px, 1fr);
 }
@@ -979,7 +984,7 @@ code {
   align-items: center;
   gap: 7px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 0.06em;
 }
 
@@ -993,10 +998,20 @@ code {
   margin: 2px 4px 0;
 }
 
+/* 亮度条：暗→亮，拖的时候能直接看出量级。 */
+.lb-slider.is-bright .mantine-Slider-track::before {
+  background-color: transparent;
+  background-image: linear-gradient(90deg, #141416, #f1f0ed);
+}
+
+.lb-slider.is-bright .mantine-Slider-bar {
+  background: transparent;
+}
+
 .lb-hint {
   margin-top: auto;
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.5;
 }
 
@@ -1030,11 +1045,31 @@ code {
 
 .lb-mini-label {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 10.5px;
 }
 
 .lb-mini-slider {
   margin: 0 4px;
+}
+
+/* Mantine v9 把轨道底色画在 track 的 ::before 上，只能在这里覆盖渐变。 */
+.lb-mini.is-hue .mantine-Slider-track::before {
+  background-color: transparent;
+  background-image: linear-gradient(
+    90deg,
+    #ff0000,
+    #ffff00 17%,
+    #00ff00 33%,
+    #00ffff 50%,
+    #0000ff 67%,
+    #ff00ff 83%,
+    #ff0000
+  );
+}
+
+.lb-mini.is-sat .mantine-Slider-track::before {
+  background-color: transparent;
+  background-image: linear-gradient(90deg, #5c5c63, var(--sat-end, #ffffff));
 }
 
 .lb-block-actions {
@@ -1065,7 +1100,7 @@ code {
 
 .lb-stats {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10.5px;
   line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1170,6 +1205,9 @@ code {
   justify-content: flex-end;
   gap: 2px;
   height: 100%;
+  /* 柱位轨道：静音/停止时也能看出这是 21 段频谱，而不是一条虚线。 */
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.012));
+  border-radius: 2px;
 }
 
 .spectrum-bar {
@@ -1184,16 +1222,16 @@ code {
 
 .spectrum-index {
   color: var(--faint);
-  font-size: 6.5px;
+  font-size: 9px;
   text-align: center;
   line-height: 1;
-  transform: scale(0.9);
 }
 
 .spectrum.is-compact {
   min-height: 48px;
-  height: 48px;
-  flex: 0 0 auto;
+  /* 在「实时状态」块里撑满剩余高度，静音时轨道也能看出段数。 */
+  flex: 1 1 auto;
+  height: auto;
 }
 
 /* ---------- 宏抽屉 ---------- */
@@ -1965,18 +2003,73 @@ code {
   background: rgba(239, 180, 168, 0.1);
 }
 
+/*
+ * 输入类控件：Mantine 暗色默认边框是 rgba(255,255,255,0.14)，在 #202126 面板上
+ * 对比度只有约 1.3:1，看不出是输入框。这里改成「比面板更深 + 可见描边」，
+ * 悬停提亮、聚焦用 accent 并加一圈柔光。
+ */
 .mantine-Input-input {
-  background: rgba(255, 255, 255, 0.035);
-  border-color: var(--line-strong);
-  font-size: 11px;
+  background: #17181c;
+  border-color: rgba(255, 255, 255, 0.22);
+  font-size: 12px;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.mantine-Input-input:focus {
+.mantine-Input-input:hover:not(:disabled):not(:focus) {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(239, 180, 168, 0.13);
+}
+
+.mantine-Input-input:disabled,
+.mantine-Input-input[data-disabled] {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+}
+
+/* 下拉面板：与输入框同一套描边，避免弹层像贴在背景上。 */
+.mantine-Popover-dropdown {
+  background: #1b1c21;
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
 }
 
 .mantine-Switch-track {
-  border-color: var(--line-strong);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+/* 写操作确认框里的官方页面占用提示：默认收成一行，展开才铺全文。 */
+.write-warning {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.write-warning summary {
+  cursor: pointer;
+  color: var(--orange);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.write-warning summary:hover {
+  text-decoration: underline;
+}
+
+.write-warning p {
+  margin: 6px 0 0;
+  color: var(--faint);
+  line-height: 1.65;
 }
 
 .mantine-Badge-root {
@@ -2051,7 +2144,7 @@ code {
 
 @media (max-height: 820px) {
   :root {
-    --lighting-h: 228px;
+    --lighting-h: 252px;
   }
 
   .settings-head {
@@ -2065,7 +2158,7 @@ code {
 
 @media (max-height: 700px) {
   :root {
-    --lighting-h: 204px;
+    --lighting-h: 228px;
     --macro-h: 32px;
   }
 
@@ -2079,8 +2172,8 @@ code {
     padding-bottom: 8px;
   }
 
-  .lb-hint,
-  .lb-stats {
+  /* 低高度屏只藏静态说明；律动的 fps / 包/s 是运行反馈，不能一起藏掉。 */
+  .lb-hint {
     display: none;
   }
 }
@@ -2091,6 +2184,7 @@ code {
   }
 
   .lb-effect,
+  .lb-effect.is-three-col,
   .lb-rhythm,
   .lb-paint {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2159,6 +2253,7 @@ code {
 
 @media (max-width: 700px) {
   .lb-effect,
+  .lb-effect.is-three-col,
   .lb-rhythm,
   .lb-paint {
     grid-template-columns: 1fr;

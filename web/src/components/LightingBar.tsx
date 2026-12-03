@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   LIGHTING_RANGES,
   RHYTHM_RANGES,
-  WEBHID_WARNING,
   type AppSettings,
   type HsColor,
   type LightingState,
@@ -14,6 +13,7 @@ import { useWorkspace } from "../store/workspace";
 import { hsToCss } from "../lib/layout";
 import {
   effectOfMode,
+  lightingModeFromEffect,
   lightingModeLabel,
   type LightingModeKey,
   type LightingModeOption,
@@ -26,6 +26,10 @@ interface Props {
   onModeChange: (mode: LightingModeKey) => void;
 }
 
+/**
+ * Mantine v9 的滑条轨道底色画在 `.mantine-Slider-track::before` 上，
+ * 内联 background 会被它盖住，所以渐变要走 CSS 类（见 styles.css 的 .is-hue / .is-sat）。
+ */
 function MiniSlider({
   label,
   value,
@@ -33,6 +37,8 @@ function MiniSlider({
   max,
   step,
   disabled,
+  hue,
+  satEnd,
   onChange,
 }: {
   label: string;
@@ -41,10 +47,20 @@ function MiniSlider({
   max: number;
   step: number;
   disabled?: boolean;
+  /** 色相条：整条彩虹渐变。 */
+  hue?: boolean;
+  /** 饱和度条：从灰渐变到该色相的全饱和色。 */
+  satEnd?: string;
   onChange: (value: number) => void;
 }) {
+  const className = ["lb-mini", hue ? "is-hue" : "", satEnd ? "is-sat" : ""]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <div className="lb-mini">
+    <div
+      className={className}
+      {...(satEnd ? { style: { "--sat-end": satEnd } as React.CSSProperties } : {})}
+    >
       <span className="lb-mini-label">{label}</span>
       <Slider
         className="lb-mini-slider"
@@ -56,6 +72,7 @@ function MiniSlider({
         disabled={disabled === true}
         onChange={onChange}
         aria-label={label}
+        {...(hue || satEnd ? { styles: { bar: { background: "transparent" } } } : {})}
       />
     </div>
   );
@@ -205,6 +222,13 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const effectModes = modes.filter((item) => item.group === "effects");
   const activeLabel = lightingModeLabel(mode, modes);
   const dynamicActive = effectModes.some((item) => item.value === mode);
+  // 设备实际效果名：官方 16 项里显示中文名，未知效果的回退文案本身已是「设备效果 N」。
+  const deviceEffectLabel = lighting
+    ? lightingModeLabel(lightingModeFromEffect(lighting.effect), modes)
+    : "—";
+  const deviceEffectBadge = deviceEffectLabel.startsWith("设备效果")
+    ? deviceEffectLabel
+    : `设备效果 · ${deviceEffectLabel}`;
 
   function changeRhythm(patch: Partial<AppSettings["rhythm"]>): void {
     setRhythmDraft((current) => ({
@@ -224,7 +248,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     const payload: LightingState = { ...draft, effect };
     const ok = await confirm({
       title: `写入「${activeLabel}」并保存？`,
-      body: `${WEBHID_WARNING}\n\n将写入效果 ${payload.effect}、亮度 ${payload.brightness}${
+      body: `将写入效果 ${payload.effect}、亮度 ${payload.brightness}${
         isSolid ? "" : `、速度 ${payload.speed}`
       }、颜色 H${payload.color.h} S${payload.color.s}，并写入 EEPROM（有磨损寿命，避免频繁保存）。固件会量化亮度/饱和度，读回允许 ±4 容差。`,
       confirmLabel: "写入并保存",
@@ -241,7 +265,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     }
     const ok = await confirm({
       title: "写入逐键颜色（147 格）并保存？",
-      body: `${WEBHID_WARNING}\n\n将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用设置里的配置备份恢复。\n\n记录 1/2/3 只读。`,
+      body: `将写入逐键颜色记录 0（固件实际渲染用的记录）的全部 147 格并保存到 EEPROM。整记录写入约需数秒；中途失败会停在当前格，可用设置里的配置备份恢复。\n\n记录 1/2/3 只读。`,
       confirmLabel: "写入 147 格",
       danger: true,
     });
@@ -255,7 +279,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     if (on && !rhythm.running) {
       const ok = await confirm({
         title: "开始音乐律动？",
-        body: `${WEBHID_WARNING}\n\n开始后键盘灯由系统输出回环接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。暂停只冻结灯光，停止才交还固件。`,
+        body: `开始后键盘灯由系统输出回环接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。暂停只冻结灯光，停止才交还固件。`,
         confirmLabel: "开始律动",
       });
       if (!ok) {
@@ -301,7 +325,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
       return;
     }
     paintKey(selected.matrixCell);
-    notify("info", `已把当前颜色涂到键 ${selectedKey}`);
+    notify("info", `已把当前颜色涂到键位 ${selectedKey}`);
   }
 
   function selectPaintPreset(color: HsColor): void {
@@ -395,7 +419,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
 
         <div className="lb-head-tools">
           <Badge color={deviceReady ? "teal" : "gray"} variant="light">
-            {deviceReady ? `设备效果 ${lighting?.effect ?? "—"}` : "未连接 · 预览"}
+            {deviceReady ? deviceEffectBadge : "未连接 · 预览"}
           </Badge>
           <Popover width={300} position="top-end" shadow="md" withinPortal>
             <Popover.Target>
@@ -408,11 +432,11 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 方向键装饰灯
               </Text>
               <Text size="xs" c="dimmed" className="arrow-light-note">
-                外部灯控芯片只有一根 D2 脉冲线，没有读回通道：只能「切下一档」和「亮度
-                +」，等价于 Fn+[ / Fn+]。
+                这两组灯由键盘上的独立灯控芯片驱动，没有读回通道：只能「切到下一档」和
+                「加亮度」，效果等同于按 Fn+[ / Fn+]。
               </Text>
               <Text size="xs" c="dimmed" className="arrow-light-note">
-                3D 预览颜色可手动切换（仅示意，不写设备）：它们不在 130 颗逻辑灯里，
+                下面的色板只改 3D 预览颜色（仅示意，不写设备）；它们不在 130 颗逻辑灯里，
                 逐键上色和「填充全部」都改不到。
               </Text>
               <div className="arrow-swatch-row" aria-label="装饰灯预览颜色">
@@ -455,8 +479,8 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               </Group>
               <Text size="xs" c={arrowSupported ? "dimmed" : "orange"} mt="sm">
                 {arrowSupported
-                  ? "50 ms / 100 ms 脉冲；改动不写 EEPROM。"
-                  : `当前固件${capabilities?.firmware_version ? ` ${capabilities.firmware_version.join(".")}` : ""}不支持 0x2C，刷 69.0.3+ 后可用。`}
+                  ? "点按立即生效，不写 EEPROM。"
+                  : `当前固件${capabilities?.firmware_version ? ` ${capabilities.firmware_version.join(".")}` : ""}不支持装饰灯控制，刷 69.0.3 及以上版本后可用。`}
               </Text>
             </Popover.Dropdown>
           </Popover>
@@ -492,7 +516,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 {rhythm.running
                   ? "律动运行中不能读，先停止律动"
                   : readbackSupported
-                    ? "只读预览，不写设备；索引与推流一致（0–129）"
+                    ? "只读预览，不写设备；覆盖 109 颗按键灯 + 21 个灯条锚点"
                     : "需要固件 69.1.0+"}
               </Text>
               <Group justify="space-between" align="center" mt="xs" gap="xs">
@@ -535,7 +559,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   className="lb-preview-gain-slider"
                 />
                 <Text size="xs" c="dimmed">
-                  真机暗灯只有 10/255，调高只看预览，不写设备。
+                  暗色灯效下预览会偏暗，可调高增益；只影响显示，不写设备。
                 </Text>
               </div>
               {deviceColors ? (
@@ -564,13 +588,16 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
 
       <div className="lb-body" key={mode}>
         {modeKind === "effect" ? (
-          <div className="lb-config lb-effect" data-testid="lighting-config-effect">
+          <div
+            className={`lb-config lb-effect${isSolid ? " is-three-col" : ""}`}
+            data-testid="lighting-config-effect"
+          >
             <div className="lb-block" data-testid="lighting-brightness">
               <div className="lb-block-title">
                 亮度 <b>{draft?.brightness ?? "—"}</b>
               </div>
               <Slider
-                className="lb-slider"
+                className="lb-slider is-bright"
                 size="sm"
                 min={LIGHTING_RANGES.brightness.min}
                 max={LIGHTING_RANGES.brightness.max}
@@ -601,7 +628,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                     setDraft((current) => (current ? { ...current, speed: value } : current));
                   }}
                 />
-                <span className="lb-hint">单色常量不显示速度；切换模式不会残留旧控件</span>
+                <span className="lb-hint">速度只对动态效果有效；单色常亮没有速度项</span>
               </div>
             )}
 
@@ -620,6 +647,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 max={255}
                 step={1}
                 disabled={disabled || !draft}
+                hue
                 onChange={(value) => {
                   setDraft((current) =>
                     current ? { ...current, color: { ...current.color, h: value } } : current,
@@ -633,6 +661,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 max={255}
                 step={1}
                 disabled={disabled || !draft}
+                satEnd={`hsl(${Math.round(((draft?.color.h ?? 0) / 255) * 360)} 100% 55%)`}
                 onChange={(value) => {
                   setDraft((current) =>
                     current ? { ...current, color: { ...current.color, s: value } } : current,
@@ -659,7 +688,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               >
                 应用并保存
               </Button>
-              <span className="lb-hint">写入 EEPROM 前会弹出官方页面占用提示</span>
+              <span className="lb-hint">写入前请关闭官方网页驱动，避免两边互相覆盖</span>
             </div>
           </div>
         ) : null}
@@ -681,7 +710,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 {rhythm.error
                   ? rhythm.error
                   : rhythm.running
-                    ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 累计 ${rhythm.frames_total} 帧`
+                    ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 累计 ${rhythm.frames_total.toLocaleString("zh-CN")} 帧${rhythm.paused ? "（已暂停，键盘保留最后一帧）" : ""}`
                     : "启动后由系统输出回环驱动 21 段频谱；静音时 0 包/s"}
               </div>
               <div className="lb-inline-actions">
@@ -747,14 +776,6 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   changeRhythm({ gain: value });
                 }}
               />
-              <MiniSlider
-                label={`去白 desat ${rhythmDraft.rhythm.desat.toFixed(2)}`}
-                value={rhythmDraft.rhythm.desat}
-                {...RHYTHM_RANGES.desat}
-                onChange={(value) => {
-                  changeRhythm({ desat: value });
-                }}
-              />
             </div>
 
             <div className="lb-block">
@@ -781,6 +802,14 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 {...RHYTHM_RANGES.peak}
                 onChange={(value) => {
                   changeRhythm({ peak: value });
+                }}
+              />
+              <MiniSlider
+                label={`去饱和 desat ${rhythmDraft.rhythm.desat.toFixed(2)}`}
+                value={rhythmDraft.rhythm.desat}
+                {...RHYTHM_RANGES.desat}
+                onChange={(value) => {
+                  changeRhythm({ desat: value });
                 }}
               />
             </div>
@@ -824,6 +853,9 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   恢复默认
                 </Button>
               </Group>
+              <span className="lb-hint">
+                参数只在启动律动时读取；运行中改完点「保存并重启」立即生效。
+              </span>
             </div>
           </div>
         ) : null}
@@ -842,6 +874,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 max={255}
                 step={1}
                 disabled={!recordIsWritable}
+                hue
                 onChange={(value) => {
                   setPaintColor({ ...paintColor, h: value });
                 }}
@@ -853,6 +886,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 max={255}
                 step={1}
                 disabled={!recordIsWritable}
+                satEnd={`hsl(${Math.round((paintColor.h / 255) * 360)} 100% 55%)`}
                 onChange={(value) => {
                   setPaintColor({ ...paintColor, s: value });
                 }}
@@ -907,7 +941,9 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 </Button>
               </Group>
               <span className="lb-hint">
-                {selected ? `选中键 ${selectedKey} · 矩阵 ${selected.matrixCell}` : "尚未选中键"}
+                {selected
+                  ? `键位 ${selectedKey} · 矩阵槽位 ${selected.matrixCell}`
+                  : "尚未选中键"}
               </span>
             </div>
 

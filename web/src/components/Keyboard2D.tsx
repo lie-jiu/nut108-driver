@@ -50,7 +50,7 @@ export function Keyboard2D({
             type="button"
             key={key.keyIndex}
             aria-pressed={key.keyIndex === selected}
-            aria-label={`键 ${key.keyIndex}，矩阵槽位 ${key.matrixCell}${label ? `，${label}` : ""}`}
+            aria-label={`键位 ${key.keyIndex}，矩阵槽位 ${key.matrixCell}${label ? `，${label}` : ""}`}
             className={[
               "kb2d-key",
               key.keyIndex === selected ? "is-selected" : "",
@@ -58,7 +58,7 @@ export function Keyboard2D({
             ]
               .filter(Boolean)
               .join(" ")}
-            title={`键 ${key.keyIndex} · 矩阵 ${key.matrixCell}${label ? ` · ${label}` : ""}`}
+            title={`键位 ${key.keyIndex} · 矩阵槽位 ${key.matrixCell}${label ? ` · ${label}` : ""}`}
             onClick={() => {
               onSelect(key.keyIndex);
             }}

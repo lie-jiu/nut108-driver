@@ -9,7 +9,7 @@ import {
 } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
-import { WEBHID_WARNING, type MacroAction } from "../api/types";
+import type { MacroAction } from "../api/types";
 import { toKeycodeOptions } from "../lib/keycodes";
 import { actionBytes, encodedLength } from "../lib/macros";
 import { useApp, useConfirm } from "../store/app";
@@ -92,7 +92,7 @@ export function MacroDrawer({ open, onToggle }: { open: boolean; onToggle: () =>
     }
     const ok = await confirm({
       title: "写入宏缓冲？",
-      body: `${WEBHID_WARNING}\n\n将覆盖设备上全部 ${macros.count} 条宏（当前草稿 ${nonEmpty} 条非空，占用 ${used} / ${capacity} 字节）。写入后逐字节读回比对。`,
+      body: `将覆盖设备上全部 ${macros.count} 条宏（当前草稿 ${nonEmpty} 条非空，占用 ${used} / ${capacity} 字节）。写入后逐字节读回比对。`,
       confirmLabel: "写入宏",
     });
     if (ok) {
@@ -337,7 +337,11 @@ export function MacroDrawer({ open, onToggle }: { open: boolean; onToggle: () =>
         {macros && macros.warning ? <Badge color="orange" size="xs">注意</Badge> : null}
         <span className="macro-handle-spacer" />
         <span className="macro-handle-hint">
-          {open ? "覆盖灯效栏 · 点此收起" : "点此展开，编辑 16 条宏"}
+          {open
+            ? "覆盖灯效栏 · 点此收起"
+            : macros
+              ? `点此展开，编辑 ${macros.count} 条宏`
+              : "点此展开编辑宏"}
         </span>
         <ChevronIcon open={open} />
       </button>

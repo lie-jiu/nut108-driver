@@ -1,6 +1,7 @@
 import { Button, Group, Modal, Text } from "@mantine/core";
 
 import { useConfirm } from "../store/app";
+import { WriteWarning } from "./WriteWarning";
 
 /** 全局确认框：写设备前必须经过它（含官方页面占用提示）。 */
 export function ConfirmDialog() {
@@ -21,6 +22,7 @@ export function ConfirmDialog() {
       <Text size="sm" style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>
         {pending.body}
       </Text>
+      <WriteWarning />
       <Group justify="flex-end" mt="lg">
         <Button
           variant="default"

@@ -24,6 +24,7 @@ import {
 import { pickOpenFile, pickSaveFile } from "../lib/files";
 import { useApp, useConfirm } from "../store/app";
 import { useWorkspace } from "../store/workspace";
+import { WriteWarning } from "./WriteWarning";
 
 type SectionKey = "general" | "profiles" | "startup" | "about" | "license";
 
@@ -47,6 +48,25 @@ interface PromptState {
   label: string;
   value: string;
   onConfirm: (value: string) => void;
+}
+
+/**
+ * 方案时间戳是 UTC 的 `YYYY-MM-DDTHH:MM:SSZ`。以前直接删掉 T/Z 显示，
+ * 用户看到的是 UTC 时间（比北京时间慢 8 小时），会误以为方案没更新。
+ */
+function formatProfileTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso.replace("T", " ").replace("Z", "");
+  }
+  return date.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 function SectionHead({ title, desc }: { title: string; desc: string }) {
@@ -196,7 +216,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
     const profile = profiles.find((item) => item.id === id);
     const ok = await confirm({
       title: `应用方案「${profile?.name ?? id}」？`,
-      body: `${WEBHID_WARNING}\n\n顺序：键位 → 宏 → 灯效 → RGB → 休眠，每一步写后读回。应用前会自动把设备当前状态备份到数据目录；任一阶段失败会停在那里，不自动回滚，可用「从文件恢复」回到应用前状态。\n\n这会覆盖设备上对应的全部内容。`,
+      body: `顺序：键位 → 宏 → 灯效 → RGB → 休眠，每一步写后读回。应用前会自动把设备当前状态备份到数据目录；任一阶段失败会停在那里，不自动回滚，可用「从文件恢复」回到应用前状态。\n\n这会覆盖设备上对应的全部内容。`,
       confirmLabel: "应用方案",
       danger: true,
     });
@@ -443,9 +463,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                         >
                           <Table.Td>
                             <span className="settings-profile-name">{profile.name}</span>
-                            <small>
-                              {profile.updated_at.replace("T", " ").replace("Z", "")}
-                            </small>
+                            <small>{formatProfileTime(profile.updated_at)}</small>
                           </Table.Td>
                           <Table.Td>{SOURCE_LABEL[profile.source]}</Table.Td>
                           <Table.Td>
@@ -583,12 +601,13 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                   </span>
                 </div>
 
-                <Row label="休眠" hint="0 = 不休眠；写入后会读回校验">
+                <Row label="休眠" hint="单位分钟，0 = 不休眠；写入后会读回校验">
                   <NumberInput
                     size="xs"
-                    w={120}
+                    w={140}
                     min={0}
                     max={255}
+                    suffix=" 分钟"
                     value={sleepDraft}
                     disabled={!deviceReady || disabled}
                     onChange={(value) => {
@@ -603,7 +622,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                       void (async () => {
                         const ok = await confirm({
                           title: "写入休眠时间？",
-                          body: `${WEBHID_WARNING}\n\n将把休眠时间设为 ${sleepDraft} 分钟并读回校验。`,
+                          body: `将把休眠时间设为 ${sleepDraft} 分钟并读回校验。`,
                           confirmLabel: "写入",
                         });
                         if (ok) {
@@ -648,7 +667,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                       void resetAppSettings();
                     }}
                   >
-                    恢复默认应用设置
+                    重置律动与自启
                   </Button>
                   <span className="settings-inline-note">
                     只重置律动参数、回环设备与开机自启，不写 EEPROM。
@@ -664,9 +683,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                     损坏方案（已隔离）：{broken.join("；")}
                   </Text>
                 ) : null}
-                <Text size="xs" c="dimmed">
-                  {WEBHID_WARNING}
-                </Text>
+                <WriteWarning />
               </section>
             ) : null}
 
@@ -676,7 +693,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                   title="开机自启"
                   desc="登录 Windows 后自动启动 NUT108；不需要管理员权限。"
                 />
-                <Row label="开机自启" hint="写入当前用户的 Run 项，关闭开关并保存即删除">
+                <Row label="开机自启" hint="登录后自动启动；关闭开关并保存即删除启动项">
                   <Switch
                     size="md"
                     checked={startupDraft.autostart}

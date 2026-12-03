@@ -18,7 +18,7 @@
 | app | `crates/nut108-app/src/state.rs` | `AppState.settings`、`settings_path()` / `save_settings()`；`RhythmStatus` 增 `paused` / `target_fps` / `levels[21]` / 累计帧包；`RhythmSession.pause` |
 | app 命令 | `crates/nut108-app/src/commands.rs` | `get_app_settings` / `update_app_settings` / `reset_app_settings` / `rhythm_devices` / `pause_rhythm` / `resume_rhythm`；`start_rhythm` 读设置、校验 fps ≤ 模式上限、支持指定设备 |
 | runtime | `crates/nut108-runtime/src/actor.rs` | `RuntimeClient.tx` 改 `Arc<Sender<Request>>`，`Drop` 只在最后一个句柄消失时发 `Shutdown` |
-| web | `web/src/components/LightingBar.tsx` + `Spectrum.tsx` | 单页工作台底栏 `rhythm` 模式：21 段电平柱、回环设备、五条参数滑条、启停/暂停/继续、保存/保存并重启/恢复默认、开机自启与启动模式；旧 `pages/RhythmPage.tsx` 保留作逻辑参考，`App` 不引用 |
+| web | `web/src/components/LightingBar.tsx` + `Spectrum.tsx` | 单页工作台底栏 `rhythm` 模式：21 段电平柱、回环设备、五条参数滑条、启停/暂停/继续、保存/保存并重启/恢复默认、开机自启与启动模式；旧 `pages/RhythmPage.tsx` 已于 2026-12-03 删除 |
 | web | `web/src/store/app.ts` | bootstrap 幂等、按 revision 去重刷新、只读项并行、启动模式恢复、设置动作集中 |
 | web | `web/src/api/mock.ts` | 新命令与模拟 21 段电平，供浏览器预览与 UI 冒烟 |
 | tools | `tools/ui-smoke.mjs` | 48 项断言（单页工作台重构后），覆盖确认框、暂停归零、保存并重启、恢复默认、启动只刷新一次 |

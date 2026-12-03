@@ -1,4 +1,4 @@
-# 会话交接（2026-12-02 更新：单页工作台）
+# 会话交接（2026-12-03 更新：UI 修整与死代码清理）
 
 > 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
 
@@ -46,7 +46,7 @@
 | app | `settings.rs`：`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录），默认参数与固件第六版一致；`autostart.rs`：HKCU `Run` 项 `NUT108 Driver`，值带 `--autostart`，便携模式额外带 `--portable`（否则重启后读不到程序目录里的设置），关闭即删 |
 | app 命令 | `get_app_settings` / `update_app_settings`（先写注册表再落盘）/ `reset_app_settings`（删 Run 项 + 写回默认 `settings.json`）、`rhythm_devices`、`pause_rhythm` / `resume_rhythm`；`start_rhythm` 改为读设置、校验 fps ≤ 模式上限、设备名可选；`RhythmStatus` 增 `paused` / `target_fps` / `levels[21]` / 累计帧包数 |
 | runtime 语义 | 暂停只停 HID 发送，采集线程继续排空 WASAPI（不分析），键盘保留最后一帧，包/s 归 0；恢复重置统计窗口；停止发 `0x26` 交还固件；断连走 `stop_rhythm()`，不自动续播；显式选设备后不随系统默认输出切换 |
-| web | M7 阶段新增独立「律动」页（`web/src/pages/RhythmPage.tsx`）；**2026-12-02 单页工作台重构后**律动降为底部灯效栏的一个模式（`components/LightingBar.tsx` + `Spectrum.tsx`），`pages/*` 仅留作逻辑参考、`App.tsx` 不再引用。能力保留：21 段电平柱、参数滑条、设备选择、启停/暂停/继续、开机自启与启动模式；「保存并重启」在律动运行时做 `update_app_settings` → `stop_rhythm` → `start_rhythm`，让新参数立即生效（参数只在启动时读取）；「恢复默认」带确认框，调 `reset_app_settings` 并按默认参数重启；画布上不再放热区，方向键装饰灯只从底栏弹层操作；mock 支持新命令与模拟电平 |
+| web | M7 阶段新增独立「律动」页（`web/src/pages/RhythmPage.tsx`）；**2026-12-02 单页工作台重构后**律动降为底部灯效栏的一个模式（`components/LightingBar.tsx` + `Spectrum.tsx`），`pages/*` 已于 2026-12-03 删除。能力保留：21 段电平柱、参数滑条、设备选择、启停/暂停/继续、开机自启与启动模式；「保存并重启」在律动运行时做 `update_app_settings` → `stop_rhythm` → `start_rhythm`，让新参数立即生效（参数只在启动时读取）；「恢复默认」带确认框，调 `reset_app_settings` 并按默认参数重启；画布上不再放热区，方向键装饰灯只从底栏弹层操作；mock 支持新命令与模拟电平 |
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
@@ -119,12 +119,30 @@
 - **回读帧率优化（2026-12-02 深夜，USB 真机 69.1.0）**：旧实现 `sleep(120 ms)` + 整帧 64–73 ms → 实测 5–7 fps。改成绝对节拍（33 ms 周期，读帧耗时算在周期内，失败翻倍退让到 500 ms）+ `Session::read_all_led_colors_pipelined(8)`（先发 8 个 `0x2D` 查询再按序收，逐包校验回显 `start`/`count`，错位整帧作废并清在途响应）。**20 s 实测 607 帧 = 30.3 fps、0 失败，单帧中位 25.6 ms / 最慢 31.9 ms**（原来整帧 73 ms，单帧上限 13.7 fps）。**GUI 端到端已复验**：release（`custom-protocol`）连真机，CDP 读徽章连续 9 s 为 30/31 fps。复测：`cargo run --release -p nut108-cli --example readback_bench`。CLI `colors` 仍走一包一发一收；2.4G 仍窗口 1 + 1 Hz。
 - **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、30 fps 回读连跑数小时对固件主循环的影响、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，release 构建须带 `--features tauri,custom-protocol`（否则会去连 dev server）。
 
+## 0.6 UI / 显示 / 文案修整（2026-12-03，无协议改动）
+
+一轮面向「看得清、读得懂、不误导」的整理，逐项落点见 [`ui-skeleton.md`](ui-skeleton.md) §9.4。
+
+| 类别 | 改动 |
+|---|---|
+| 显示错误 | 方案时间把 UTC 直接截断显示（比北京时间慢 8 小时）→ `toLocaleString("zh-CN")`；层号 0 基/1 基混用 → 统一 0 基；宏抽屉硬编码「编辑 16 条宏」→ `macros.count`；「方向键上方灯点可切换灯效」是已移除热区的过时提示；设备效果徽章只显示裸数字 → 映射中文效果名；顶栏「未连接」重复 |
+| 可读性 | `--faint` 对比度 3.3:1 → 4.6:1；灯效栏小字 +1px；频谱段号 6.5 → 9px；低高度屏不再隐藏律动 fps/包/s |
+| 布局 | 单色常亮只剩 3 块却按 4 列排 → 三列均分（1180/700 断点回落）；律动栏 248 → 288px，并把 desat 移入「频谱塑形」；频谱柱加轨道 |
+| 颜色控件 | 色相/饱和度/亮度滑条改渐变。**Mantine 9 的坑**：轨道底色在 `.mantine-Slider-track::before` 上，`styles.track` 会被盖掉，只能写 CSS 覆盖 `::before` 并把 `bar` 设透明 |
+| 输入控件 | 边框 0.14 → 0.22、背景改深、focus 用 accent + 柔光；下拉面板与开关轨道同步提亮 |
+| 文案 | 去开发口吻（「不会残留旧控件」「索引与推流一致」等）；「去白 desat」→「去饱和 desat」；「恢复默认应用设置」→「重置律动与自启」；「键」→「键位」、「矩阵」→「矩阵槽位」 |
+| 清理 | 删除 `pages/*`（5 个文件）、`components/Shell.tsx`、`components/PaneShell.tsx`——完整死代码闭环，删后 `tsc` 直接通过，净 -2300 行；新增 `components/WriteWarning.tsx` 把每个确认框重复的整段官方页面提示收成一行可展开 |
+
+**门禁**：`tsc --noEmit`、oxlint(0)、vitest 22、`vite build` 通过；`tools/ui-smoke.mjs` **59/59**。
+**未验**：本轮视觉改动没有真机复核（用户明确这一轮不做验收）。
+**别踩**：冒烟断言弹窗文本用 `textContent`，`<details>` 收起时内容仍在 DOM；改成 `innerText` 会挂。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
 **M5 进行中**：版本 0.1.0 已出 MSI（5.23 MiB）+ 便携 exe（12.98 MiB）+ SHA256 + 发布说明；打包版特有的「cmd 窗口 / CSP 拦 Draco 导致 3D 卡加载」已修并用发布产物实测四页（**M5 历史口径**：「四页」是当时形态）。剩余：干净 Windows 安装/卸载、NSIS、中文安装界面、正式图标、代码签名、WebView2 检测、完整实机矩阵。
-**M7 功能代码完成**：设置持久化、暂停/停止、21 段电平、开机自启均已落地；律动现在是单页工作台底栏的一个灯效模式，不再是独立页面；离线门禁与 UI 冒烟 48/48 通过，真机状态矩阵/登录自启/30 分钟门禁未验。
-**M8 代码完成 + 真机验收通过（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过；真机走通备份 256 KiB → 刷 69.0.3 → 重枚举 → 整片恢复 → `keymap diff` 0 差异，官方工具读回哈希一致。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。**M8 第二批（69.1.0）已接入**：`0x2D` 读色与 `0x2E` 设备状态（CLI `status`/`colors`、GUI 连接徽章与只读灯色预览），真机 USB 链路通过、冒烟 52/52。
+**M7 功能代码完成**：设置持久化、暂停/停止、21 段电平、开机自启均已落地；律动现在是单页工作台底栏的一个灯效模式，不再是独立页面；离线门禁与 UI 冒烟 59/59 通过，真机状态矩阵/登录自启/30 分钟门禁未验。
+**M8 代码完成 + 真机验收通过（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过；真机走通备份 256 KiB → 刷 69.0.3 → 重枚举 → 整片恢复 → `keymap diff` 0 差异，官方工具读回哈希一致。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。**M8 第二批（69.1.0）已接入**：`0x2D` 读色与 `0x2E` 设备状态（CLI `status`/`colors`、GUI 连接徽章与只读灯色预览），真机 USB 链路通过、冒烟 59/59。
 **当前 UI（2026-12-02）**：单页键盘工作台——3D/2D 键盘常驻，`KeyInspector` 右侧滑入、底栏 `LightingBar` 常驻，`MacroDrawer` / `SettingsDrawer` 为浮层，无页面跳转；未连接时用打包布局照常预览。见 [`ui-skeleton.md`](ui-skeleton.md) §9。旧「四页面 / 五页」导航均为历史口径。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
 Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
@@ -137,7 +155,7 @@ Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-featu
 | audio | `analysis.rs` / `engine.rs` / `wasapi.rs` | 55–16k 21 段、tilt/参考/平滑/平滑后桥接、rubato 重采样、WASAPI 回环 |
 | runtime | `session.rs` / `actor.rs` / `stream.rs` | 无响应帧排错、compact/full 规划、actor 长写事务 |
 | CLI | `nut108 rhythm` | compact 默认 30 fps、`--full` 10 fps、Ctrl-C 发 `0x26`；结束打印 fps/包率 |
-| app | `state.rs` / `commands.rs` / LightingPage | 灯效页「音乐律动」分区 + 开关；`start_rhythm/stop_rhythm/rhythm_status`；后台线程 1 s 发 `rhythm-status-changed`；关窗只隐藏、律动继续，托盘退出/断开才停 |
+| app | `state.rs` / `commands.rs` / `LightingBar` | 底栏「音乐律动」模式 + 开关；`start_rhythm/stop_rhythm/rhythm_status`；后台线程 1 s 发 `rhythm-status-changed`；关窗只隐藏、律动继续，托盘退出/断开才停 |
 | fixture | `fixtures/audio/engine-vectors.*` | 44 KB 固定 PCM + numpy 参考；`cargo test -p nut108-audio` 对拍 |
 
 release 实机（DTC 480，48 kHz / 2ch，测试音）：60 s = 1775 帧 / 8875 HID 帧 / 29.6 fps / 148 包/s / 队列丢 0。静音桌面下 0 帧 0 包（不空转推流）。Tauri release 真机点开关：启动后 29.9 fps / 149 包/s，关闭后回「已停止」且 `light status` 恢复。**未验**：30 分钟、音频设备拔出/切换、老固件真机回退。
@@ -279,7 +297,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
 | app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令（M4 历史口径；当前 `commands.rs` 有 39 个 `#[tauri::command]`）、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
 | app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
-| web | `api/` `store/` `components/` `pages/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局（**M4 历史口径**：四页面；当前为单页工作台，见 §1 与 `ui-skeleton.md` §9） |
+| web | `api/` `store/` `components/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局（**M4 历史口径**：四页面；当前为单页工作台，见 §1 与 `ui-skeleton.md` §9） |
 | web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
 | CI | `.github/workflows/ci.yml` | rust job 先构建 `web/dist`；clippy `--all-features`；web job 加 lint/test |
 
@@ -405,6 +423,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | 文件 | 用途 |
 |---|---|
 | [plan.md](plan.md) | 决策、架构、里程碑定义、状态看板（进度只在此表维护） |
+| [ui-skeleton.md](ui-skeleton.md) | 界面骨架：§0–§8 为多页方案（历史口径），§9 为当前单页工作台，§9.4 是 2026-12-03 UI 修整 |
 | [baseline/m1b-results.md](baseline/m1b-results.md) | 真机全部实测结论与未决项 |
 | [baseline/m6-audio.md](baseline/m6-audio.md) | M6 音频复用取舍、代码落点、fixture、60 s 实测与剩余门禁 |
 | [baseline/official-web-driver.md](baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码、错误文案 |

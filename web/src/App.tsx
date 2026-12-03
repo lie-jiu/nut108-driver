@@ -236,8 +236,8 @@ export default function App() {
       : lightingMode === "rhythm"
         ? "音乐律动由系统输出回环驱动；底栏可启停、暂停和调参。"
         : selectedKey === null
-          ? "点键帽选中并聚焦；方向键上方的灯点可快速切换灯效。"
-          : `已聚焦键 ${selectedKey}${selectedName ? ` · ${selectedName}` : ""}；右侧可改功能，Esc 回到全景。`;
+          ? "点键帽选中并聚焦；灯效在底栏切换，宏在右下角展开。"
+          : `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；右侧可改功能，Esc 回到全景。`;
 
   return (
     <MantineProvider defaultColorScheme="dark" theme={theme}>

@@ -103,7 +103,7 @@ export function WorkspaceBar({ onOpenSettings }: { onOpenSettings: () => void })
             {device.product_id.toString(16).toUpperCase()} · 固件 {device.firmware_version ?? "—"}
           </span>
         ) : (
-          <span className="wb-device-meta">未连接也可预览 3D 模型</span>
+          <span className="wb-device-meta">当前仅预览模型，插上键盘后点「连接键盘」</span>
         )}
       </div>
 

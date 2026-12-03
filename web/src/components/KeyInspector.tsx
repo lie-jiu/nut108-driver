@@ -1,7 +1,6 @@
 import { Badge, Button, Text, TextInput } from "@mantine/core";
 import { useCallback, useMemo, useState } from "react";
 
-import { WEBHID_WARNING } from "../api/types";
 import { MATRIX_CELLS } from "../lib/layout";
 import { findKeyByIndex, useApp, useConfirm } from "../store/app";
 import { useWorkspace } from "../store/workspace";
@@ -149,8 +148,8 @@ export function KeyInspector() {
     }
     const keys = base.map((raw, index) => draft.get(index) ?? raw);
     const ok = await confirm({
-      title: `写入第 ${layer + 1} 层键位？`,
-      body: `${WEBHID_WARNING}\n\n本次将改动 ${changed} 个键位；写入后会逐键读回比对，不一致立即报错。`,
+      title: `写入第 ${layer} 层键位？`,
+      body: `本次将改动 ${changed} 个键位；写入后会逐键读回比对，不一致立即报错。`,
       confirmLabel: "写入并读回",
     });
     if (!ok) {
@@ -178,10 +177,15 @@ export function KeyInspector() {
         <div>
           <div className="ki-eyebrow">按键功能</div>
           <div className="ki-title">
-            {selectedKey ? `键 ${selectedKey.keyIndex}` : "未选中"}
+            {selectedKey
+              ? currentName === "—"
+                ? `键位 ${selectedKey.keyIndex}`
+                : currentName.replace(/^KC_/, "")
+              : "未选中"}
             {selectedKey ? (
               <span className="ki-sub">
-                {currentName !== "—" ? `${currentName} · ` : ""}矩阵 {selectedKey.matrixCell}
+                键位 {selectedKey.keyIndex} · 第 {layer} 层
+                {` · 矩阵 ${selectedKey.matrixCell}`}
               </span>
             ) : null}
           </div>
@@ -250,6 +254,8 @@ export function KeyInspector() {
                 role="tab"
                 data-testid={`layer-tab-${index}`}
                 aria-selected={index === layer}
+                aria-label={index === 0 ? "第 0 层（基础层）" : `第 ${index} 层`}
+                title={index === 0 ? "第 0 层（基础层）" : `第 ${index} 层`}
                 className={index === layer ? "ki-layer is-active" : "ki-layer"}
                 onClick={() => {
                   switchLayer(index);
