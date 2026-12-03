@@ -11,6 +11,7 @@ import {
 import { findKeyByIndex, useApp, useConfirm } from "../store/app";
 import { useWorkspace } from "../store/workspace";
 import { hsToCss } from "../lib/layout";
+import { SparkIcon } from "./icons";
 import {
   effectOfMode,
   lightingModeFromEffect,
@@ -347,7 +348,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
       <header className="lb-head">
         <div className="lb-title">
           <span className="lb-glyph" aria-hidden>
-            ✦
+            <SparkIcon size={15} />
           </span>
           <div>
             <b>灯效</b>

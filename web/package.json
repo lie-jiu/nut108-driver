@@ -16,6 +16,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/fira-code": "^5.3.0",
+    "@fontsource/fira-sans": "^5.3.0",
+    "@fontsource/noto-sans-sc": "^5.3.1",
     "@mantine/core": "9.8.3",
     "@mantine/hooks": "9.8.3",
     "@react-three/drei": "10.7.9",

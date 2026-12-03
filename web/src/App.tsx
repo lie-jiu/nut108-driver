@@ -18,33 +18,30 @@ import {
   effectOfMode,
   type LightingModeKey,
 } from "./lib/lightingModes";
+import { accentShades, themeOf, type ThemeDefinition } from "./lib/theme";
 import { findKeyByIndex, useApp, type KeyboardKey } from "./store/app";
 import { useLiveKeyColors, useLivePreviewInfo } from "./store/liveFrame";
 import { useWorkspace } from "./store/workspace";
 import "./styles.css";
 
-/** VIA 的暖色系：深棕底 + 浅灰菜单 + 蜜桃色 accent。 */
-const theme = createTheme({
-  fontFamily:
-    '"Fira Sans", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
-  primaryColor: "nut",
-  colors: {
-    nut: [
-      "#fdf1ed",
-      "#f9e0d8",
-      "#f3c6b9",
-      "#efb4a8",
-      "#e99e8f",
-      "#dd8878",
-      "#c97263",
-      "#a95b4d",
-      "#7f4338",
-      "#552c25",
-    ],
-  },
-  defaultRadius: "sm",
-  headings: { fontWeight: "400" },
-});
+/**
+ * Mantine 主题从 `lib/theme.ts` 派生：primaryColor 的 10 阶由 accent 生成，
+ * 换主题时整棵 Mantine 树跟着换，不再有第二套硬编码色。
+ */
+function mantineThemeOf(theme: ThemeDefinition) {
+  return createTheme({
+    fontFamily:
+      '"Fira Sans", "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif',
+    primaryColor: "nut",
+    primaryShade: 6,
+    autoContrast: true,
+    colors: {
+      nut: accentShades(theme.palette.accent),
+    },
+    defaultRadius: "sm",
+    headings: { fontWeight: "400" },
+  });
+}
 
 const IDLE_KEY_COLOR = "#30333a";
 const IDLE_KEY_HSL: [number, number, number] = [0.58, 0.05, 0.18];
@@ -82,6 +79,7 @@ export default function App() {
 
   const viewMode = useWorkspace((state) => state.viewMode);
   const setViewMode = useWorkspace((state) => state.setViewMode);
+  const themeId = useWorkspace((state) => state.themeId);
   const reduceMotion = useWorkspace((state) => state.reduceMotion);
   const autoFocus = useWorkspace((state) => state.autoFocus);
   const showHints = useWorkspace((state) => state.showHints);
@@ -94,6 +92,14 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [macroOpen, setMacroOpen] = useState(false);
+
+  // 主题：Mantine 树与 CSS 变量都跟着 themeId 走，CSS 变量由 data-theme 驱动。
+  const activeTheme = useMemo(() => themeOf(themeId), [themeId]);
+  const mantineTheme = useMemo(() => mantineThemeOf(activeTheme), [activeTheme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = activeTheme.id;
+  }, [activeTheme]);
 
   useEffect(() => {
     void bootstrap();
@@ -236,12 +242,14 @@ export default function App() {
       : lightingMode === "rhythm"
         ? "音乐律动由系统输出回环驱动；底栏可启停、暂停和调参。"
         : selectedKey === null
-          ? "点键帽选中并聚焦；灯效在底栏切换，宏在右下角展开。"
+          ? "点键帽选中，或用方向键在画布上移动；灯效在底栏切换，宏在右下角展开。"
           : `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；右侧可改功能，Esc 回到全景。`;
 
   return (
-    <MantineProvider defaultColorScheme="dark" theme={theme}>
+    <MantineProvider defaultColorScheme="dark" theme={mantineTheme}>
       <div className="app-shell">
+        {/* 视觉上不出现，但给屏幕阅读器一个页面级标题，抽屉里的 h1 才有上级 */}
+        <h1 className="sr-only">NUT108 键盘工作台</h1>
         <WorkspaceBar
           onOpenSettings={() => {
             setMacroOpen(false);
@@ -276,9 +284,19 @@ export default function App() {
             ) : null}
 
             {livePreview.active ? (
+              /*
+               * 只播报「开了 + 来源」，fps 每帧都在变，留给视觉不播报，
+               * 免得和 boot-pill / Toast 抢同一个 live region。
+               */
               <div className="live-preview-badge" data-testid="live-preview-badge">
-                实时灯效 · {livePreview.source === "readback" ? "固件回读" : "律动镜像"} ·{" "}
-                {livePreview.fps} fps
+                <span role="status" aria-atomic="true" className="sr-only">
+                  实时灯效已开启，来源：
+                  {livePreview.source === "readback" ? "固件回读" : "律动镜像"}
+                </span>
+                <span aria-hidden="true">
+                  实时灯效 · {livePreview.source === "readback" ? "固件回读" : "律动镜像"} ·{" "}
+                  {livePreview.fps} fps
+                </span>
               </div>
             ) : null}
 

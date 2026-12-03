@@ -23,6 +23,7 @@ import * as THREE from "three";
 
 import { KEY_LED_COUNT } from "../../api/types";
 import { findArrowCluster } from "../../lib/arrowCluster";
+import { themeOf, type ThemePalette } from "../../lib/theme";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
 import { currentLiveFrame, liveRgbCss } from "../../store/liveFrame";
 import { useWorkspace } from "../../store/workspace";
@@ -262,6 +263,8 @@ interface KeycapProps {
   tone: Tone;
   marked: boolean;
   selected: boolean;
+  /** 选中态的发光色，跟随主题的 --selection。 */
+  selectionColor: string;
   reducedMotion: boolean;
   meshName: string;
   onSelect: () => void;
@@ -277,6 +280,7 @@ function Keycap({
   tone,
   marked,
   selected,
+  selectionColor,
   reducedMotion,
   meshName,
   onSelect,
@@ -299,7 +303,7 @@ function Keycap({
   const scale: [number, number, number] = [desired[0] / width, desired[1] / height, 1];
 
   useFrame(() => {
-    const target = selected ? 1.6 : hovered ? 0.9 : 0;
+    const target = selected ? 2.4 : hovered ? 0.9 : 0;
     if (mesh.current) {
       // reduced-motion 下直接就位，不做逐帧插值动效
       mesh.current.position.z = reducedMotion
@@ -308,8 +312,10 @@ function Keycap({
     }
   });
 
-  const emissive = selected ? "#c0c0c0" : marked ? "#a0a0a0" : "#808080";
-  const emissiveIntensity = selected ? 0.5 : marked ? 0.35 : 0.3;
+  // 选中靠「抬升 + 主题色微光」双信号，光别盖住键帽上的字符；
+  // 涂色草稿的标记保持中性灰，不抢选中。
+  const emissive = selected ? selectionColor : marked ? "#a2a2a2" : "#808080";
+  const emissiveIntensity = selected ? 0.16 : marked ? 0.3 : 0.26;
 
   return (
     <mesh
@@ -345,8 +351,8 @@ function Keycap({
         <meshPhongMaterial
           map={texture}
           color="#ffffff"
-          shininess={45}
-          specular="#2a2a2a"
+          shininess={30}
+          specular="#1c1e22"
           emissive={emissive}
           emissiveIntensity={emissiveIntensity}
         />
@@ -365,14 +371,12 @@ function Keycap({
  * 纹理的竖轴（v）才是灯条长度：box 的 ±y 面 u 沿 6 mm 高度、v 沿灯条宽度，
  * 早先按横轴画渐变，颜色全挤在 6 mm 高度里，正面看就是 4 个纯色段。
  */
-function paintLightBar(canvas: HTMLCanvasElement, colors: string[]): void {
+function paintLightBar(canvas: HTMLCanvasElement, colors: string[], fallback: string[]): void {
   const context = canvas.getContext("2d");
   if (!context) {
     return;
   }
-  const stops = colors.length
-    ? colors
-    : ["#ff3b30", "#ff9f0a", "#ffe83b", "#3ddc84", "#32d4e0", "#4a7dff", "#c04bff"];
+  const stops = colors.length ? colors : fallback;
   const { width, height } = canvas;
   context.clearRect(0, 0, width, height);
   if (stops.length === 1) {
@@ -400,12 +404,12 @@ function paintLightBar(canvas: HTMLCanvasElement, colors: string[]): void {
   });
 }
 
-function makeLightBarTexture(colors: string[]): THREE.CanvasTexture {
+function makeLightBarTexture(colors: string[], fallback: string[]): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   // 竖条：宽度只要够采样，长度方向给足像素让 5–6 格色块边界清楚。
   canvas.width = 8;
   canvas.height = 256;
-  paintLightBar(canvas, colors);
+  paintLightBar(canvas, colors, fallback);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -1018,14 +1022,16 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
 interface CaseProps {
   width: number;
   height: number;
-  /** RGB 记录第 6 行的 21 个锚点；空数组时用默认彩虹。 */
+  /** RGB 记录第 6 行的 21 个锚点；未连接时为空数组，用主题的克制色阶。 */
   anchorColors: string[];
+  /** 外壳、内胆与未连接灯条的配色，随主题变化。 */
+  palette: ThemePalette;
 }
 /**
  * 外壳：沿用 VIA case.tsx 的「侧面截面 + 沿宽度挤出」做法。
  * 截面是一块楔形（后高前低），真机是银色阳极铝 + 前脸导光条。
  */
-function Case({ width, height, anchorColors }: CaseProps) {
+function Case({ width, height, anchorColors, palette }: CaseProps) {
   const TOP = -5;
   const FRONT_THICK = 19;
   const BACK_THICK = 27;
@@ -1058,10 +1064,10 @@ function Case({ width, height, anchorColors }: CaseProps) {
         // 锚点 0 是物理最左端，所以第 0 段必须落在 z 最大端。
         z: totalBar / 2 - before - index * barGap - segWidth / 2,
         width: segWidth,
-        texture: makeLightBarTexture(anchorColors.slice(start, end)),
+        texture: makeLightBarTexture(anchorColors.slice(start, end), palette.barIdle),
       };
     });
-  }, [anchorColors, totalBar, usable, barGap]);
+  }, [anchorColors, totalBar, usable, barGap, palette]);
   useEffect(
     () => () => {
       for (const segment of barLayout) {
@@ -1102,7 +1108,7 @@ function Case({ width, height, anchorColors }: CaseProps) {
       for (let anchor = start; anchor < end; anchor += 1) {
         colors.push(liveRgbCss(frame, 109 + anchor, true, gain));
       }
-      paintLightBar(canvas, colors);
+      paintLightBar(canvas, colors, palette.barIdle);
       texture.needsUpdate = true;
     });
   });
@@ -1133,9 +1139,9 @@ function Case({ width, height, anchorColors }: CaseProps) {
           ]}
         />
         <meshPhongMaterial
-          color="#8f8c87"
-          shininess={70}
-          specular="#e8e4dc"
+          color={palette.caseBase}
+          shininess={84}
+          specular={palette.caseSpecular}
           flatShading={false}
         />
       </mesh>
@@ -1143,7 +1149,7 @@ function Case({ width, height, anchorColors }: CaseProps) {
       {/* 键区下沉的深色内胆，让键帽像嵌在铝壳里 */}
       <mesh position={[TOP + 0.4, 0, lengthX / 2]} receiveShadow>
         <boxGeometry args={[1.2, spanY - 12, width + 12]} />
-        <meshPhongMaterial color="#211f1d" shininess={18} specular="#111111" />
+        <meshPhongMaterial color={palette.caseInner} shininess={18} specular="#111111" />
       </mesh>
 
       {/* 前脸导光条：真机四段，每段独立渐变，段间留黑色断口 */}
@@ -1170,7 +1176,7 @@ function Case({ width, height, anchorColors }: CaseProps) {
       {/* 下方收边的暗槽 */}
       <mesh position={[TOP - 18, -spanY / 2 - 2.6, lengthX / 2]}>
         <boxGeometry args={[2.2, 0.8, lengthX - 26]} />
-        <meshPhongMaterial color="#8f8c86" shininess={40} />
+        <meshPhongMaterial color={palette.caseBase} shininess={40} />
       </mesh>
 
       {/* 桌面接触阴影（水平面：y × z） */}
@@ -1193,6 +1199,7 @@ interface BoardProps {
   anchorColors: string[];
   arrowLightColor: string;
   reducedMotion: boolean;
+  palette: ThemePalette;
 }
 
 function Board({
@@ -1206,6 +1213,7 @@ function Board({
   anchorColors,
   arrowLightColor,
   reducedMotion,
+  palette,
 }: BoardProps) {
   // 只保留 Draco（本地解码器），Meshopt 关掉：模型没用到 meshopt 扩展。
   const gltf = useGLTF(MODEL_URL, DRACO_PATH, false);
@@ -1260,7 +1268,7 @@ function Board({
 
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>
-      <Case width={width} height={height} anchorColors={anchorColors} />
+      <Case width={width} height={height} anchorColors={anchorColors} palette={palette} />
       <KeyGlow keys={layout.keys} width={width} height={height} />
       <ArrowAreaLight
         keys={layout.keys}
@@ -1288,6 +1296,7 @@ function Board({
             tone={entry.tone}
             marked={entry.marked}
             selected={entry.key.keyIndex === selected}
+            selectionColor={palette.selection}
             reducedMotion={reducedMotion}
             onSelect={() => {
               onSelect(entry.key.keyIndex);
@@ -1439,6 +1448,12 @@ export function ViaKeyboard({
   const width = layout.width * UNIT + BEZEL_X * 2;
   const height = layout.height * UNIT + BEZEL_Y * 2;
 
+  // 3D 读不到 CSS 变量，外壳/灯光/未连接灯条都从 theme.ts 取同一套值。
+  // 只改材质与灯光属性，不重建几何；纹理随 palette 变化由 Case 内的
+  // useMemo 重新生成，旧纹理在既有 cleanup 里 dispose()。
+  const themeId = useWorkspace((state) => state.themeId);
+  const palette = useMemo(() => themeOf(themeId).palette, [themeId]);
+
   const handleContextLost = useCallback(
     (event: Event) => {
       const canvas = event.target;
@@ -1468,10 +1483,12 @@ export function ViaKeyboard({
         gl.domElement.addEventListener("webglcontextlost", handleContextLost);
       }}
     >
-      <ambientLight intensity={0.5} />
+      {/* 环境光压到 0.34、主光提到 1.45：键帽顶/侧、外壳与内胆之间才有明暗层次，
+          否则平光下整块键盘会糊成一片灰。 */}
+      <ambientLight intensity={0.34} />
       <directionalLight
         position={[0, 340, 220]}
-        intensity={1.25}
+        intensity={1.45}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -1480,9 +1497,9 @@ export function ViaKeyboard({
         shadow-camera-top={height}
         shadow-camera-bottom={-height}
       />
-      <directionalLight position={[-220, 180, 160]} intensity={0.35} color="#dfe8ff" />
-      <pointLight position={[-240, 90, 140]} intensity={0.4} color="#bfe6ff" />
-      <pointLight position={[240, 80, 140]} intensity={0.3} color="#ffd2b0" />
+      <directionalLight position={[-220, 180, 160]} intensity={0.35} color={palette.lightCool} />
+      <pointLight position={[-240, 90, 140]} intensity={0.4} color={palette.lightCool} />
+      <pointLight position={[240, 80, 140]} intensity={0.3} color={palette.lightWarm} />
       <CameraRig
         width={width}
         height={height}
@@ -1510,6 +1527,7 @@ export function ViaKeyboard({
           anchorColors={anchorColors}
           arrowLightColor={arrowLightColor}
           reducedMotion={reducedMotion}
+          palette={palette}
         />
       </PresentationControls>
     </Canvas>

@@ -5,7 +5,9 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "types": ["vite/client"],
+    // node 只给 src/**/*.test.ts 读文件用（theme.test.ts 要核对 styles.css），
+    // 应用代码仍然只用浏览器 API。
+    "types": ["vite/client", "node"],
 
     "strict": true,
     "noUncheckedIndexedAccess": true,

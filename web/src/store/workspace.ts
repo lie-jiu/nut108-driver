@@ -3,11 +3,14 @@ import { create } from "zustand";
 import type { HsColor } from "../api/types";
 import { MATRIX_CELLS } from "../lib/layout";
 import type { LightingModeKey } from "../lib/lightingModes";
+import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "../lib/theme";
 
 export type ViewMode = "3d" | "2d";
 
 export interface UiPreferences {
   viewMode: ViewMode;
+  /** 界面主题；只影响本机观感，不写设备。 */
+  themeId: ThemeId;
   reduceMotion: boolean;
   /** 选中键后让相机平滑拉近；关掉后仍会打开右侧功能列表。 */
   autoFocus: boolean;
@@ -26,6 +29,19 @@ interface PersistedPreferences extends UiPreferences {
 }
 
 const STORAGE_KEY = "nut108.workspace";
+
+/**
+ * 首屏主题：`main.tsx` 在 React 挂载前就要把 `data-theme` 写上去，
+ * 否则会先闪一帧默认主题。这里直接读同一个 key，不经过 store。
+ */
+export function readStoredTheme(): ThemeId {
+  const forced = readParams()?.get("theme");
+  if (isThemeId(forced)) {
+    return forced;
+  }
+  const saved = readSaved().themeId;
+  return isThemeId(saved) ? saved : DEFAULT_THEME_ID;
+}
 
 function readParams(): URLSearchParams | null {
   if (typeof window === "undefined") {
@@ -51,6 +67,8 @@ function defaultPreferences(): UiPreferences {
   const params = readParams();
   const forcedView = params?.get("view");
   const forcedEffects = params?.get("effects");
+  // `?theme=amber` 只为截图/排障强制主题，不写回偏好。
+  const forcedTheme = params?.get("theme");
   const reduced =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -63,6 +81,11 @@ function defaultPreferences(): UiPreferences {
         : saved.viewMode === "2d" || saved.viewMode === "3d"
           ? saved.viewMode
           : "3d",
+    themeId: isThemeId(forcedTheme)
+      ? forcedTheme
+      : isThemeId(saved.themeId)
+        ? saved.themeId
+        : DEFAULT_THEME_ID,
     reduceMotion: saved.reduceMotion ?? reduced,
     autoFocus: saved.autoFocus ?? true,
     showHints: saved.showHints ?? true,
@@ -115,6 +138,7 @@ interface WorkspaceStore extends UiPreferences {
   rgbRecord: number;
 
   setViewMode: (mode: ViewMode) => void;
+  setThemeId: (id: ThemeId) => void;
   setReduceMotion: (value: boolean) => void;
   setAutoFocus: (value: boolean) => void;
   setShowHints: (value: boolean) => void;
@@ -148,6 +172,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
 
   setViewMode: (mode) => {
     set({ viewMode: mode });
+  },
+  setThemeId: (id) => {
+    set({ themeId: isThemeId(id) ? id : DEFAULT_THEME_ID });
   },
   setReduceMotion: (value) => {
     set({ reduceMotion: value });
@@ -218,6 +245,7 @@ let lastPersisted = "";
 useWorkspace.subscribe((state) => {
   const payload: PersistedPreferences = {
     viewMode: state.viewMode,
+    themeId: state.themeId,
     reduceMotion: state.reduceMotion,
     autoFocus: state.autoFocus,
     showHints: state.showHints,

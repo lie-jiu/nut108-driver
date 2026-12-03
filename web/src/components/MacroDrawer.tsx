@@ -13,6 +13,7 @@ import type { MacroAction } from "../api/types";
 import { toKeycodeOptions } from "../lib/keycodes";
 import { actionBytes, encodedLength } from "../lib/macros";
 import { useApp, useConfirm } from "../store/app";
+import { KeyboardIcon } from "./icons";
 
 const KIND_OPTIONS = [
   { value: "tap", label: "点按" },
@@ -328,7 +329,7 @@ export function MacroDrawer({ open, onToggle }: { open: boolean; onToggle: () =>
         onClick={onToggle}
       >
         <span className="macro-handle-icon" aria-hidden>
-          ⌨
+          <KeyboardIcon size={15} />
         </span>
         <span className="macro-handle-title">宏</span>
         <span className="macro-handle-summary">

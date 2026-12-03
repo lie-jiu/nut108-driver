@@ -22,6 +22,7 @@ import {
   type ProfileSummary,
 } from "../api/types";
 import { pickOpenFile, pickSaveFile } from "../lib/files";
+import { isThemeId, THEME_IDS, THEMES, type ThemeDefinition } from "../lib/theme";
 import { useApp, useConfirm } from "../store/app";
 import { useWorkspace } from "../store/workspace";
 import { WriteWarning } from "./WriteWarning";
@@ -78,6 +79,20 @@ function SectionHead({ title, desc }: { title: string; desc: string }) {
   );
 }
 
+/** 主题选项：4 色小卡先给出观感，再读名字，不必逐个点开试。 */
+function ThemeOption({ theme }: { theme: ThemeDefinition }) {
+  return (
+    <span className="theme-option">
+      <span className="theme-swatches" aria-hidden="true">
+        {theme.swatches.map((color) => (
+          <span key={color} style={{ background: color }} />
+        ))}
+      </span>
+      <span>{theme.label}</span>
+    </span>
+  );
+}
+
 function Row({
   label,
   hint,
@@ -124,6 +139,8 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
 
   const viewMode = useWorkspace((state) => state.viewMode);
   const setViewMode = useWorkspace((state) => state.setViewMode);
+  const themeId = useWorkspace((state) => state.themeId);
+  const setThemeId = useWorkspace((state) => state.setThemeId);
   const reduceMotion = useWorkspace((state) => state.reduceMotion);
   const setReduceMotion = useWorkspace((state) => state.setReduceMotion);
   const autoFocus = useWorkspace((state) => state.autoFocus);
@@ -404,6 +421,23 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                     aria-label="画布操作提示"
                   />
                 </Row>
+                <Row label="界面主题" hint="只换本机配色，3D 外壳与灯光会跟着冷暖变化">
+                  <SegmentedControl
+                    size="xs"
+                    value={themeId}
+                    data={THEME_IDS.map((id) => ({
+                      value: id,
+                      label: <ThemeOption theme={THEMES[id]} />,
+                    }))}
+                    onChange={(value) => {
+                      if (isThemeId(value)) {
+                        setThemeId(value);
+                      }
+                    }}
+                    aria-label="界面主题"
+                    data-testid="settings-theme"
+                  />
+                </Row>
                 <Divider my="md" />
                 <div className="settings-actions">
                   <Button
@@ -415,7 +449,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                     恢复界面默认
                   </Button>
                   <Text size="xs" c="dimmed">
-                    清除本机保存的视图、灯效模式与动效偏好。
+                    清除本机保存的主题、视图、灯效模式与动效偏好。
                   </Text>
                 </div>
               </section>

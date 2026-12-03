@@ -118,8 +118,75 @@ export function KeyboardStage({
 
   const effective: ViewMode = webgl && !renderFailed && view === "3d" ? "3d" : "2d";
 
+  /**
+   * 方向键在键位之间移动选中。3D 里的键帽是 WebGL 网格，DOM 里没有对应控件，
+   * 没有这条路径的话「选中某个键」就只能在 2D 或用鼠标完成。
+   *
+   * 选法：只看前进方向上的键，主轴位移 + 1.6 × 横向偏移 取最小，
+   * 于是从空格上按 ↑ 落到 B，而不是斜着跳到远处的键。
+   */
+  function moveSelection(dx: number, dy: number): void {
+    const keys = layout.keys;
+    const current = keys.find((key) => key.keyIndex === selected);
+    if (!current) {
+      const first = keys[0];
+      if (first) {
+        onSelect(first.keyIndex);
+      }
+      return;
+    }
+    const cx = current.x + current.w / 2;
+    const cy = current.y + current.h / 2;
+    let best: KeyboardKey | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (const key of keys) {
+      if (key.keyIndex === current.keyIndex) {
+        continue;
+      }
+      const kx = key.x + key.w / 2;
+      const ky = key.y + key.h / 2;
+      const along = (kx - cx) * dx + (ky - cy) * dy;
+      if (along <= 0.15) {
+        continue;
+      }
+      const cross = Math.abs((kx - cx) * dy - (ky - cy) * dx);
+      const score = along + cross * 1.6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = key;
+      }
+    }
+    if (best) {
+      onSelect(best.keyIndex);
+    }
+  }
+
+  const arrows: Record<string, readonly [number, number]> = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+  };
+
   return (
-    <div className="stage">
+    <div
+      className="stage"
+      role="group"
+      aria-label="键盘画布：方向键切换选中键，Esc 取消选中"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        // 2D 模式下焦点在键帽按钮上时，方向键交给按钮自己（不抢）
+        if (event.target !== event.currentTarget) {
+          return;
+        }
+        const dir = arrows[event.key];
+        if (!dir) {
+          return;
+        }
+        event.preventDefault();
+        moveSelection(dir[0], dir[1]);
+      }}
+    >
       <div className="stage-canvas">
         {effective === "3d" ? (
           <StageBoundary key={attempt} onFail={() => fallBack("3D 渲染出错")}>
