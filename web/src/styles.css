@@ -117,7 +117,8 @@
   /* ---------- 布局常量 ---------- */
   --bar-h: 56px;
   --macro-h: 36px;
-  --lighting-h: 288px;
+  /* 灯效栏高度按内容自适应，这个值只是上限（低高度屏才需要栏内滚动） */
+  --lighting-max: min(58vh, 520px);
   --radius: 12px;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 
@@ -306,14 +307,22 @@ code {
 
 .workspace {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  /* 宏抽屉把手常驻在底部，给它留出高度 */
+  padding-bottom: var(--macro-h);
 }
 
-/* 画布只占灯效栏与宏细栏以上的空间，底部设置永远可见。 */
+/*
+ * 画布和灯效栏是同一列里的两行：灯效栏按内容长高，画布自动让位，
+ * 不再靠固定高度 + 栏内滚动来塞下配置。
+ */
 .stage-zone {
-  position: absolute;
-  inset: 0 0 calc(var(--lighting-h) + var(--macro-h)) 0;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .boot-pill {
@@ -949,14 +958,14 @@ code {
 /* ---------- 底部灯效栏 ---------- */
 
 .lighting-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: var(--macro-h);
+  position: relative;
   z-index: var(--z-bar);
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
-  height: var(--lighting-h);
+  /* 进了正常流就要自己守住宽度：否则 nowrap 的子元素会把整页撑宽 */
+  min-width: 0;
+  max-height: var(--lighting-max);
   border-top: 1px solid var(--line-strong);
   background:
     radial-gradient(
@@ -970,6 +979,7 @@ code {
 
 .lb-head {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   gap: 16px;
   padding: 10px 18px 8px;
@@ -1132,6 +1142,7 @@ code {
 
 .lb-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 10px 18px 12px;
@@ -1140,7 +1151,6 @@ code {
 .lb-config {
   display: grid;
   gap: 10px;
-  height: 100%;
   min-height: 0;
   animation: lb-swap var(--dur-base) var(--ease-out) both;
 }
@@ -1181,7 +1191,6 @@ code {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.025);
-  overflow: auto;
 }
 
 /* 栏内内容按自然高度排列：块本身可滚动，但按钮/滑条不能被压扁成一条线。 */
@@ -2474,10 +2483,6 @@ code {
 /* ---------- 响应式 ---------- */
 
 @media (max-height: 820px) {
-  :root {
-    --lighting-h: 252px;
-  }
-
   .settings-head {
     padding: 14px 20px 10px;
   }
@@ -2489,7 +2494,6 @@ code {
 
 @media (max-height: 700px) {
   :root {
-    --lighting-h: 228px;
     --macro-h: 32px;
   }
 
@@ -2521,13 +2525,11 @@ code {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /*
-   * 两列布局下每块只剩半宽，原来一行放得下的说明会挤成两三行，
-   * 把提交块（唯一主 CTA）顶出可视区。这里只收起调节块的静态说明，
-   * 写设备前的安全提示（在提交块里）保留。
-   */
-  .lb-block:not(.lb-block-actions) .lb-hint {
-    display: none;
+
+  /* 三块布局在 2 列下会把提交块留在右下角、左下空一格：拉通更整齐 */
+  .lb-effect.is-three-col .lb-block-actions,
+  .lb-paint .lb-block-actions {
+    grid-column: 1 / -1;
   }
 
   .lb-body {
@@ -2536,11 +2538,6 @@ code {
 }
 
 @media (max-width: 900px) {
-  /* 两列底栏的内容比宽屏高一档，栏高要跟着给够，否则主 CTA 会被推到可视区外 */
-  :root {
-    --lighting-h: 300px;
-  }
-
   .wb-version,
   .macro-handle-hint {
     display: none;
@@ -2593,11 +2590,6 @@ code {
 }
 
 @media (max-width: 700px) {
-  /* 单列堆叠 + 44px 命中区会把底栏撑得很高，栏高按视口比例给，内容在栏内滚动 */
-  :root {
-    --lighting-h: min(56vh, 420px);
-  }
-
   /* 移动端：命中区一律 ≥44×44，相邻间距 ≥8px（鼠标精度不是理由）。 */
   .wb-icon-btn,
   .icon-button,
@@ -2628,8 +2620,18 @@ code {
     gap: var(--sp-2);
   }
 
-  /* 灯效模式改成横向一行滑动：44px 命中区下换行会把底栏吃光 */
+  /*
+   * 窄屏：标题和工具占第一行，模式条整行放第二行并横向滑动。
+   * 挤在同一行时模式条只剩几十像素，等于没有。
+   */
+  .lb-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
   .lb-modes {
+    order: 3;
+    flex: 1 0 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     padding-bottom: 2px;
@@ -2645,7 +2647,7 @@ code {
   .lb-effect.is-three-col,
   .lb-rhythm,
   .lb-paint {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .lb-config {
@@ -2665,7 +2667,10 @@ code {
   }
 
   .wb-sub,
-  .wb-device-name {
+  .wb-device-name,
+  /* 375 宽度下品牌 + 状态徽章 + 操作按钮挤不下，会把设置按钮推出屏幕；
+     连接状态由「连接键盘 / 断开」按钮文字表达，徽章可以收起来 */
+  .wb-status-badge {
     display: none;
   }
 }
