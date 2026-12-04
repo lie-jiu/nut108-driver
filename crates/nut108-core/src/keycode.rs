@@ -248,8 +248,11 @@ impl Keycode {
         if (range::KB..=range::KB_MAX).contains(&raw) {
             return KeycodeKind::Custom((raw & 0x3F) as u8);
         }
-        if let Some((_, name)) = EXTENDED_KEYCODES.iter().find(|(value, _)| *value == raw) {
-            return KeycodeKind::Named { raw, name };
+        if let Ok(index) = EXTENDED_KEYCODES.binary_search_by_key(&raw, |(value, _)| *value) {
+            return KeycodeKind::Named {
+                raw,
+                name: EXTENDED_KEYCODES[index].1,
+            };
         }
         KeycodeKind::Unknown(raw)
     }
@@ -397,11 +400,14 @@ impl core::fmt::Display for Keycode {
     }
 }
 
+/// 基础键码 usage → 规范名。
+///
+/// `BASIC_KEYCODES` 按 usage 升序且唯一（见测试），二分查找与逐项扫描等价。
 fn basic_name(usage: u8) -> Option<&'static str> {
     BASIC_KEYCODES
-        .iter()
-        .find(|(value, _)| *value == usage)
-        .map(|(_, name)| *name)
+        .binary_search_by_key(&usage, |(value, _)| *value)
+        .ok()
+        .map(|index| BASIC_KEYCODES[index].1)
 }
 
 /// 修饰位 → `LCTL|LSFT` 形式。
@@ -600,5 +606,39 @@ mod tests {
         // 零键码必须保留，不能被当成「空」丢掉
         assert_ne!(Keycode::NO, Keycode::TRANSPARENT);
         assert_eq!(Keycode::NO.raw(), 0);
+    }
+
+    /// 两张表必须升序且唯一：二分查找的前提，也顺手守住生成脚本的产物。
+    #[test]
+    fn keycode_tables_are_sorted_and_unique() {
+        assert!(BASIC_KEYCODES.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        assert!(
+            EXTENDED_KEYCODES
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0)
+        );
+    }
+
+    /// 全量比对：二分查找与旧的线性扫描在 0..=u16::MAX 上结果完全一致。
+    #[test]
+    fn binary_lookup_matches_linear_scan_for_every_value() {
+        for usage in 0..=u8::MAX {
+            let linear = BASIC_KEYCODES
+                .iter()
+                .find(|(value, _)| *value == usage)
+                .map(|(_, name)| *name);
+            assert_eq!(basic_name(usage), linear, "usage 0x{usage:02X}");
+        }
+        for raw in 0..=u16::MAX {
+            let linear = EXTENDED_KEYCODES
+                .iter()
+                .find(|(value, _)| *value == raw)
+                .map(|(_, name)| *name);
+            let binary = EXTENDED_KEYCODES
+                .binary_search_by_key(&raw, |(value, _)| *value)
+                .ok()
+                .map(|index| EXTENDED_KEYCODES[index].1);
+            assert_eq!(binary, linear, "raw 0x{raw:04X}");
+        }
     }
 }
