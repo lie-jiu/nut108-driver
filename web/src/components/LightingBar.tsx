@@ -371,8 +371,9 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   }
 
   /**
-   * 切换灯效模式。律动接管期间固件灯效已经让出，切过去也写不进设备，
-   * 所以先问一句「停止律动再切」，避免用户以为切换失败。
+   * 切换灯效模式。两种情况会先问一句，否则用户会以为切换失败或看到两套颜色叠加：
+   * - 律动接管期间固件灯效已让出，切过去写不进设备；
+   * - 实时预览开着时，帧色会盖住新灯效的示意色（3D 里还会和涂色高亮叠在一起）。
    */
   async function switchMode(next: LightingModeKey): Promise<void> {
     if (next === mode) {
@@ -388,6 +389,16 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
         return;
       }
       await setRhythm(false);
+    } else if (ledPreview && next !== "rhythm") {
+      const ok = await confirm({
+        title: "关闭实时预览并切换灯效？",
+        body: "实时预览会持续用设备回读的帧色覆盖键帽，和新灯效的示意色叠在一起。切到其他灯效前先关掉预览，键帽才会按新灯效显示。",
+        confirmLabel: "关闭预览并切换",
+      });
+      if (!ok) {
+        return;
+      }
+      await setLedPreview(false);
     }
     onModeChange(next);
   }
