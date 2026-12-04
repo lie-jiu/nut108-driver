@@ -371,9 +371,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   }
 
   /**
-   * 切换灯效模式。两种情况会先问一句，否则用户会以为切换失败或看到两套颜色叠加：
+   * 切换灯效模式。只有「单键上色」会先问一句并关掉预览：
    * - 律动接管期间固件灯效已让出，切过去写不进设备；
-   * - 实时预览开着时，帧色会盖住新灯效的示意色（3D 里还会和涂色高亮叠在一起）。
+   * - 进单键上色时预览帧色会盖住涂色示意，3D 里还会和高亮叠在一起，所以要确认。
+   * 其他固件灯效切换完全不动预览，也不弹窗。
    */
   async function switchMode(next: LightingModeKey): Promise<void> {
     if (next === mode) {
@@ -389,10 +390,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
         return;
       }
       await setRhythm(false);
-    } else if (ledPreview && next !== "rhythm") {
+    } else if (ledPreview && next === "paint") {
       const ok = await confirm({
-        title: "关闭实时预览并切换灯效？",
-        body: "实时预览会持续用设备回读的帧色覆盖键帽，和新灯效的示意色叠在一起。切到其他灯效前先关掉预览，键帽才会按新灯效显示。",
+        title: "关闭实时预览并进入单键上色？",
+        body: "实时预览会持续用设备回读的帧色覆盖键帽，涂色时看不到自己上的颜色。进入单键上色前先关掉预览，键帽才会按草稿显示。",
         confirmLabel: "关闭预览并切换",
       });
       if (!ok) {
