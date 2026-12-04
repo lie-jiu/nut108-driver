@@ -21,11 +21,10 @@ import {
 } from "react";
 import * as THREE from "three";
 
-import { KEY_LED_COUNT } from "../../api/types";
 import { findArrowCluster } from "../../lib/arrowCluster";
 import { themeOf, type ThemePalette } from "../../lib/theme";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
-import { currentLiveFrame, liveRgbCss } from "../../store/liveFrame";
+import { currentLiveFrame, liveLedIndex, liveRgbCss } from "../../store/liveFrame";
 import { useWorkspace } from "../../store/workspace";
 
 const MODEL_URL = "/models/keyboard_components.glb";
@@ -918,8 +917,6 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
   const texture = useMemo(() => makeKeyGlowTexture(), []);
   const scratch = useMemo(() => new THREE.Color(), []);
   const smoothedColors = useRef(new Float32Array(109 * 3));
-  // 「最亮的键」只跟帧内容有关；帧对象不可变，同一 seq 直接复用上一帧的结果。
-  const brightestCache = useRef({ seq: -1, index: 0 });
   useEffect(() => () => texture.dispose(), [texture]);
 
   const items = useMemo(
@@ -927,16 +924,21 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
       keys
         .map((key) => ({
           keyIndex: key.keyIndex,
-          // Esc 的 physical LED 10 是孤儿灯，不在 130 颗逻辑灯里；逐帧借当前
-          // 最亮的那颗键色做示意，保证它在预览里不会永远黑着。只影响 3D。
-          sourceIndex:
-            key.logicalLed >= 0 && key.keyIndex < KEY_LED_COUNT ? key.keyIndex : -1,
+          // Esc 的物理灯 10 是孤儿灯，不在 130 颗逻辑灯里；固件把它镜像到逻辑灯 0
+          // （`~` 键），所以预览读 0 号灯就是真机上 Esc 的颜色，不需要逐帧猜。
+          sourceIndex: liveLedIndex(key.keyIndex, key.logicalLed),
           x: (key.x + key.w / 2) * UNIT - width / 2,
           y: -((key.y + key.h / 2) * UNIT - height / 2),
           w: Math.max(key.w * UNIT * 1.2, 8),
           h: Math.max(key.h * UNIT * 1.2, 8),
         })),
     [keys, width, height],
+  );
+
+  /** 去重后的光源灯号；Esc 和 0 号灯同源，lerp 只做一次。 */
+  const sources = useMemo(
+    () => Array.from(new Set(items.map((item) => item.sourceIndex))),
+    [items],
   );
 
   useLayoutEffect(() => {
@@ -964,33 +966,10 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
     const mix = 1 - Math.exp(-delta * 18);
     const gain = useWorkspace.getState().previewGain;
     const smoothed = smoothedColors.current;
-    // Esc 借用当前最亮的键色：固件不控制它，纯 3D 示意。
-    let brightest = 0;
-    if (frame) {
-      if (brightestCache.current.seq !== frame.seq) {
-        let bestSum = -1;
-        let best = 0;
-        for (let key = 0; key < KEY_LED_COUNT; key += 1) {
-          const base = key * 3;
-          const sum =
-            (frame.colors[base] ?? 0) +
-            (frame.colors[base + 1] ?? 0) +
-            (frame.colors[base + 2] ?? 0);
-          if (sum > bestSum) {
-            bestSum = sum;
-            best = key;
-          }
-        }
-        brightestCache.current = { seq: frame.seq, index: best };
-      }
-      brightest = brightestCache.current.index;
-    }
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item) {
-        continue;
-      }
-      const base = (item.sourceIndex < 0 ? brightest : item.sourceIndex) * 3;
+    // 先按「唯一光源」lerp 一次：Esc 与 0 号灯同源，同一格不能一帧插值两遍，
+    // 否则那颗键（以及 Esc）会比别的键收敛得快，暗到亮时看着像提前点亮。
+    for (const source of sources) {
+      const base = source * 3;
       // 回读 USB 约 30 Hz（2.4G 1 Hz），仍逐帧 lerp：帧间隔抖动时不跳色。
       const currentRed = smoothed[base] ?? 0;
       const currentGreen = smoothed[base + 1] ?? 0;
@@ -1000,6 +979,13 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
         currentGreen + ((frame?.colors[base + 1] ?? 0) - currentGreen) * mix;
       smoothed[base + 2] =
         currentBlue + ((frame?.colors[base + 2] ?? 0) - currentBlue) * mix;
+    }
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item) {
+        continue;
+      }
+      const base = item.sourceIndex * 3;
       const red = smoothed[base] ?? 0;
       const green = smoothed[base + 1] ?? 0;
       const blue = smoothed[base + 2] ?? 0;

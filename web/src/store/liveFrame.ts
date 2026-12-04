@@ -138,6 +138,24 @@ export function useLivePreviewActive(): boolean {
   return useSyncExternalStore(subscribePreviewInfo, () => currentInfo.active);
 }
 
+/**
+ * Esc 的物理灯（10）不在 130 颗逻辑灯里，`0x2D` 没有它的字段。但固件补丁把
+ * 物理 10 镜像到物理 11（即逻辑灯 0，`~` 键）：**Esc 灯显示的就是 0 号灯的颜色**，
+ * 所以预览按 0 号灯渲染，和真机完全同源、稳定。
+ *
+ * 不要退回「借当前最亮键」：灯效逐帧变化时最亮键会换人，Esc 就跟着一颗一颗跳，
+ * 看着像在闪（锁定态最亮的是那颗绿指示键，于是 UI 里 Esc「一直闪绿」，真机并没有）。
+ */
+export const ESC_MIRROR_LED_INDEX = 0;
+
+/**
+ * 每颗键在 `led-frame.colors` 里的逻辑灯序号。`logicalLed < 0` 是固件灯表里
+ * 没有的键（当前只有显示层补的 Esc），走镜像源，不做逐帧猜测。
+ */
+export function liveLedIndex(keyIndex: number, logicalLed: number): number {
+  return logicalLed < 0 ? ESC_MIRROR_LED_INDEX : keyIndex;
+}
+
 export type LiveKeyColors = Array<[number, number, number]>;
 
 /** 2D 回退用：10 fps 取一次键区颜色，不追 30 fps 的 DOM 更新。 */

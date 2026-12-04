@@ -1,6 +1,6 @@
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
-import { useLiveKeyColors } from "../store/liveFrame";
+import { liveLedIndex, useLiveKeyColors } from "../store/liveFrame";
 
 interface Props {
   layout: KeyboardLayout;
@@ -34,7 +34,9 @@ export function Keyboard2D(props: Props) {
 function LiveKeyboard2D(props: Props) {
   const liveColors = useLiveKeyColors();
   const colorOf = (key: KeyboardKey): string => {
-    const rgb = liveColors?.[key.keyIndex];
+    // Esc 的孤儿灯不在 130 颗逻辑灯里，固件把它镜像到逻辑灯 0（`~` 键），
+    // 读 0 号灯就是真机上 Esc 的颜色 —— 与 3D 光晕同一口径。
+    const rgb = liveColors?.[liveLedIndex(key.keyIndex, key.logicalLed)];
     if (!rgb || (rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0)) {
       return props.colorOf(key);
     }
