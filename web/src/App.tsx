@@ -177,7 +177,13 @@ export default function App() {
     [displayRgb],
   );
 
-  const anchorColors = useMemo(() => anchorColorsOf(displayRgb), [displayRgb]);
+  // 灯条纹理按内容复用：涂一颗键也会让 displayRgb 换新数组，但 21 个锚点色没变。
+  // 用内容 key 做记忆，内容相同就返回同一份数组，Case 不会 dispose 再重建 4 张纹理。
+  const anchorKey = anchorColorsOf(displayRgb).join("\u0000");
+  const anchorColors = useMemo(
+    () => (anchorKey === "" ? [] : anchorKey.split("\u0000")),
+    [anchorKey],
+  );
 
   // 实时预览：3D 光晕在 useFrame 里直接读 store；2D 回退由 Keyboard2D 自己按 10 fps 取帧色。
   // 这里只订阅 active 布尔，fps/source 交给 LivePreviewBadge 自己订阅。
