@@ -241,7 +241,22 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
 
 // 偏好即时落盘；灯效模式也一起记住，下次启动保持同一套配置。
 // 选中键、RGB 草稿等高频字段不落盘，避免每点一次键都写 localStorage。
-let lastPersisted = "";
+/** 9 个持久化字段逐项比对：全等就不用 stringify，更不用写盘。 */
+function samePreferences(a: PersistedPreferences, b: PersistedPreferences): boolean {
+  return (
+    a.viewMode === b.viewMode &&
+    a.themeId === b.themeId &&
+    a.reduceMotion === b.reduceMotion &&
+    a.autoFocus === b.autoFocus &&
+    a.showHints === b.showHints &&
+    a.effectsExpanded === b.effectsExpanded &&
+    a.arrowLightColor === b.arrowLightColor &&
+    a.previewGain === b.previewGain &&
+    a.lightingMode === b.lightingMode
+  );
+}
+
+let lastPersisted: PersistedPreferences | null = null;
 useWorkspace.subscribe((state) => {
   const payload: PersistedPreferences = {
     viewMode: state.viewMode,
@@ -254,11 +269,11 @@ useWorkspace.subscribe((state) => {
     previewGain: state.previewGain,
     lightingMode: state.lightingMode,
   };
-  const serialized = JSON.stringify(payload);
-  if (serialized === lastPersisted) {
+  if (lastPersisted && samePreferences(lastPersisted, payload)) {
     return;
   }
-  lastPersisted = serialized;
+  lastPersisted = payload;
+  const serialized = JSON.stringify(payload);
   try {
     window.localStorage.setItem(STORAGE_KEY, serialized);
   } catch {
