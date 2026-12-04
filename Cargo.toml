@@ -34,3 +34,9 @@ missing_debug_implementations = "warn"
 all = { level = "deny", priority = -1 }
 # 下列是手工挑选的高价值项
 undocumented_unsafe_blocks = { level = "deny", priority = 1 }
+
+# release 产物：跨 crate 内联 + 单 codegen unit，运行时更快，代价是编译变慢。
+# 不设 panic = "abort"：会改变展开行为（catch_unwind / 后台线程兜底）。
+[profile.release]
+lto = "thin"
+codegen-units = 1
