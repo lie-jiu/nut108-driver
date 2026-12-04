@@ -317,3 +317,18 @@
 | 固件 F-P0-1 | `signalrgb.c` 新增 `signalrgb_repaint_pending` 与 `signalrgb_repaint_needed()`；`0x24`（compact 非原子 / full 直写）、`0x2A`、`0x2B`（非原子）、`0x29`、`0x25`、`0x26` 置位；`patch_nut108.py` 的 guard 改成 `if (signalrgb_repaint_needed()) { … }` 后再 `return true` | 仅代码评审（本机无 QMK 树） | CI 构建 + 刷机：推 10 帧停 5 s 画面保持 → `Fn` 切走再切回恢复 → 拔插 USB / 休眠唤醒 → 切 2.4G；`GPIO` 打点统计 flush 次数；`SIGNALRGB_RISING_ENABLE=0/1` 各跑一遍 |
 
 固件注意点：`0x24` 在 compact + 原子模式下**不**置脏（只写 shadow，画面要等 `0x2A`），否则 30 fps 推流会退化成每 16 ms 重铺一次；`0x2B` 同理只在非原子分支置脏。其余入口都置脏，宁可多铺一次也不能漏。
+
+### 第二批 P1 实施记录（2026-12-04）
+
+| 条目 | 改动 | 已验证 | 待验证 |
+|---|---|---|---|
+| 前端 P1-3 | `Keyboard3D.tsx`：`toneMapper` 改 `useMemo(..., [toneOf])`；`labelOf` 的兜底提为模块常量 `FALLBACK_LABEL`，`KeyboardStage.tsx` 不再每次 render 造内联闭包 | `tsc`、`vitest` 33 passed、`oxlint` 0 告警 | Profiler 看 `Board.entries` 重算次数；改键/主题切换截图 |
+| 前端 P1-4 | `via-keyboard.tsx`：CameraRig 新增 `focusCache`（按 `selected` 缓存 mesh），解析不到或 `parent === null`（键帽重挂载）时下一帧重查 | 同上 | 选中/旋转/换键的镜头轨迹一致；Performance 面板帧耗时 |
+| 前端 P1-5 | `liveFrame.ts`：改成模块级共享 400 ms 轮询器 + `useSyncExternalStore`，拆出 `useLivePreviewActive()`（App 只订阅布尔）与 `useLivePreviewInfo()`（`LivePreviewBadge` 自行订阅）；`App.tsx` 内联徽章改为组件 | 同上 | 开关预览瞬间徽章与 `live` 生效时机一致；截图比对 |
+| 后端 P1-2 | `session.rs`：`color_read_plan()` 改 `const COLOR_READ_PLAN: [(u8,u8);15]`，加编译期断言（分页 ≤9、总和 = 130） | `cargo test --workspace` 全绿（含回读流水线测试） | — |
+| 后端 P1-3 | `session.rs`：`write_stream_frame` 直接写 `[0u8; WRITE_SIZE]` 栈帧（`0x24`×N / `0x2B` / `0x2A`），新增 `write_frame` 复刻 `alive = false` 语义，删除 `write_no_response` | 新增 `stream_frames_match_public_encoders`：15 个颜色包 + 电平 + 提交逐帧与 `encode_write(encode_stream_packet(..))` 对拍 | trace JSONL 对拍 |
+| 后端 P1-4 | `keycode.rs`：`basic_name` 与 `kind` 的扩展表改 `binary_search_by_key` | 新增 `keycode_tables_are_sorted_and_unique`、`binary_lookup_matches_linear_scan_for_every_value`（`0..=0xFFFF` 全量与线性扫描一致） | — |
+| 后端 P1-5 | `commands.rs`：`catalog_entries()` 改 `OnceLock<Vec<KeycodeEntry>>` 缓存 + `clone` 返回，构造逻辑移到 `build_catalog()` | 全量测试（含 `keycode_catalog_has_no_duplicate_raw_values`） | 前后 JSON 快照 diff |
+| 后端 P1-6 | `commands.rs`：compact 镜像直接借用 `expand_stream` 返回的栈数组（去 `to_vec`）；full 镜像用循环外复用的 `mirror_buf`（去 `colors.clone()`），填充顺序与 `full_colors` 一致 | 全量测试 | 事件 JSON 对比（帧颜色序列一致） |
+
+P1 未做项：前端 P1-4 的「空闲全景状态无此开销」与 P1-5 的截图类验证需要浏览器实测；后端 P1-3 的 trace 对拍需要真机。
