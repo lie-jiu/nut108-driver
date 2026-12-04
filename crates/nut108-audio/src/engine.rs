@@ -78,6 +78,8 @@ impl Processor {
 struct StreamResampler {
     inner: Async<f32>,
     pending: Vec<f32>,
+    /// 输出块复用缓冲：每次迭代只 clear + resize，不重新分配。
+    chunk: Vec<f32>,
 }
 
 impl StreamResampler {
@@ -95,6 +97,7 @@ impl StreamResampler {
         Ok(Self {
             inner,
             pending: Vec::with_capacity(output_chunk * 2),
+            chunk: Vec::new(),
         })
     }
 
@@ -109,14 +112,15 @@ impl StreamResampler {
             let input = InterleavedSlice::new(&self.pending[..needed], 1, needed)
                 .map_err(|error| AudioError::Resample(error.to_string()))?;
             let capacity = self.inner.output_frames_next();
-            let mut chunk = vec![0.0f32; capacity];
-            let mut adapter = InterleavedSlice::new_mut(&mut chunk, 1, capacity)
+            self.chunk.clear();
+            self.chunk.resize(capacity, 0.0);
+            let mut adapter = InterleavedSlice::new_mut(&mut self.chunk, 1, capacity)
                 .map_err(|error| AudioError::Resample(error.to_string()))?;
             let (_, produced) = self
                 .inner
                 .process_into_buffer(&input, &mut adapter, None)
                 .map_err(|error| AudioError::Resample(error.to_string()))?;
-            output.extend_from_slice(&chunk[..produced]);
+            output.extend_from_slice(&self.chunk[..produced]);
             self.pending.drain(..needed);
         }
         Ok(output)
