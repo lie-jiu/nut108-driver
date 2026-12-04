@@ -130,9 +130,13 @@ function buildRows(keys: KeyboardKey[]): RowInfo {
   };
 }
 
+/** 复用同一个 Color 探针：键帽重算与每帧渲染都会调，别每次都 new。 */
+const CONTRAST_PROBE = new THREE.Color();
+
 function contrastText(hsl: [number, number, number]): string {
-  const color = new THREE.Color().setHSL(hsl[0], hsl[1], hsl[2]);
-  const luminance = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+  CONTRAST_PROBE.setHSL(hsl[0], hsl[1], hsl[2]);
+  const luminance =
+    0.2126 * CONTRAST_PROBE.r + 0.7152 * CONTRAST_PROBE.g + 0.0722 * CONTRAST_PROBE.b;
   return luminance > 0.6 ? "#141414" : "#f4f4f2";
 }
 
@@ -914,6 +918,8 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
   const texture = useMemo(() => makeKeyGlowTexture(), []);
   const scratch = useMemo(() => new THREE.Color(), []);
   const smoothedColors = useRef(new Float32Array(109 * 3));
+  // 「最亮的键」只跟帧内容有关；帧对象不可变，同一 seq 直接复用上一帧的结果。
+  const brightestCache = useRef({ seq: -1, index: 0 });
   useEffect(() => () => texture.dispose(), [texture]);
 
   const items = useMemo(
@@ -960,18 +966,30 @@ function KeyGlow({ keys, width, height }: KeyGlowProps) {
     const smoothed = smoothedColors.current;
     // Esc 借用当前最亮的键色：固件不控制它，纯 3D 示意。
     let brightest = 0;
-    let bestSum = -1;
     if (frame) {
-      for (let key = 0; key < KEY_LED_COUNT; key += 1) {
-        const base = key * 3;
-        const sum = (frame.colors[base] ?? 0) + (frame.colors[base + 1] ?? 0) + (frame.colors[base + 2] ?? 0);
-        if (sum > bestSum) {
-          bestSum = sum;
-          brightest = key;
+      if (brightestCache.current.seq !== frame.seq) {
+        let bestSum = -1;
+        let best = 0;
+        for (let key = 0; key < KEY_LED_COUNT; key += 1) {
+          const base = key * 3;
+          const sum =
+            (frame.colors[base] ?? 0) +
+            (frame.colors[base + 1] ?? 0) +
+            (frame.colors[base + 2] ?? 0);
+          if (sum > bestSum) {
+            bestSum = sum;
+            best = key;
+          }
         }
+        brightestCache.current = { seq: frame.seq, index: best };
       }
+      brightest = brightestCache.current.index;
     }
-    for (const [index, item] of items.entries()) {
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item) {
+        continue;
+      }
       const base = (item.sourceIndex < 0 ? brightest : item.sourceIndex) * 3;
       // 回读 USB 约 30 Hz（2.4G 1 Hz），仍逐帧 lerp：帧间隔抖动时不跳色。
       const currentRed = smoothed[base] ?? 0;
