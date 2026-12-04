@@ -1396,7 +1396,8 @@ fn rhythm_loop(args: RhythmLoopArgs) {
     // 镜像帧节流到 30 fps；HID 推流本身不受影响，前端不 setState 只看 buffer。
     let mut last_frame_emit = Instant::now();
     // full 模式镜像的复用缓冲：每帧 clear 后重填，避免 30 fps 下反复分配。
-    let mut mirror_buf: Vec<[u8; 3]> = Vec::with_capacity(nut108_core::protocol::LOGICAL_LED_COUNT);
+    let mut mirror_buf: Vec<[u8; 3]> =
+        Vec::with_capacity(usize::from(nut108_core::protocol::LOGICAL_LED_COUNT));
     let mode_name = if plan.mode == StreamMode::Compact {
         "compact"
     } else {
