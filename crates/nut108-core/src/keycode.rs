@@ -6,6 +6,8 @@
 //! 注意：`MT` / `LM` / `OSM` 的修饰键字段只有 5 位（`& 0x1F`），
 //! 右 Shift/Alt/GUI 表达不了 —— 这是 QMK 的限制，不是解析遗漏。
 
+use std::fmt::Write as _;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
@@ -260,32 +262,38 @@ impl Keycode {
     /// 人类可读名。未知键码回 `0x7C01` 形式。
     #[must_use]
     pub fn name(self) -> String {
+        let mut out = String::new();
+        // 写 String 不会失败；忽略返回值只为不引入 unwrap。
+        let _ = write!(out, "{self}");
+        out
+    }
+
+    /// `name()` 与 `Display` 共用的格式化逻辑：`Display` 直接写格式化器，
+    /// 不再先分配一个 String 再 `write_str`。
+    fn fmt_name(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.kind() {
-            KeycodeKind::None => "KC_NO".into(),
-            KeycodeKind::Transparent => "KC_TRNS".into(),
-            KeycodeKind::Basic { name, .. } => name.into(),
-            KeycodeKind::Modified { mods, base } => {
-                format!("{}({})", mods_name(mods), base.name())
-            }
-            KeycodeKind::ModTap { mods, tap } => {
-                format!("MT({},{})", mods_name(mods), tap.name())
-            }
-            KeycodeKind::LayerTap { layer, tap } => format!("LT({layer},{})", tap.name()),
+            KeycodeKind::None => f.write_str("KC_NO"),
+            KeycodeKind::Transparent => f.write_str("KC_TRNS"),
+            KeycodeKind::Basic { name, .. } => f.write_str(name),
+            // 嵌套键直接走 Display，省掉 base.name() 的中间 String。
+            KeycodeKind::Modified { mods, base } => write!(f, "{}({base})", mods_name(mods)),
+            KeycodeKind::ModTap { mods, tap } => write!(f, "MT({},{tap})", mods_name(mods)),
+            KeycodeKind::LayerTap { layer, tap } => write!(f, "LT({layer},{tap})"),
             KeycodeKind::LayerMod { layer, mods } => {
-                format!("LM({layer},{})", mods_name(mods))
+                write!(f, "LM({layer},{})", mods_name(mods))
             }
             KeycodeKind::LayerOp { op, arg } => {
                 if op == LayerOp::OneShotMod {
-                    format!("{}({})", op.mnemonic(), mods_name(arg))
+                    write!(f, "{}({})", op.mnemonic(), mods_name(arg))
                 } else {
-                    format!("{}({arg})", op.mnemonic())
+                    write!(f, "{}({arg})", op.mnemonic())
                 }
             }
-            KeycodeKind::TapDance(index) => format!("TD({index})"),
-            KeycodeKind::Macro(index) => format!("MACRO({index})"),
-            KeycodeKind::Custom(index) => format!("KB({index})"),
-            KeycodeKind::Named { name, .. } => name.to_string(),
-            KeycodeKind::Unknown(raw) => format!("0x{raw:04X}"),
+            KeycodeKind::TapDance(index) => write!(f, "TD({index})"),
+            KeycodeKind::Macro(index) => write!(f, "MACRO({index})"),
+            KeycodeKind::Custom(index) => write!(f, "KB({index})"),
+            KeycodeKind::Named { name, .. } => f.write_str(name),
+            KeycodeKind::Unknown(raw) => write!(f, "0x{raw:04X}"),
         }
     }
 
@@ -307,43 +315,48 @@ impl Keycode {
             return Ok(Self(raw));
         }
 
-        let upper = text.to_ascii_uppercase();
-        match upper.as_str() {
-            "KC_NO" | "NO" => return Ok(Self::NO),
-            "KC_TRNS" | "KC_TRANSPARENT" | "TRNS" => return Ok(Self::TRANSPARENT),
-            _ => {}
+        // 常见路径不分配：直接大小写不敏感比较，只有带参数的形式才大写化 head。
+        if text.eq_ignore_ascii_case("KC_NO") || text.eq_ignore_ascii_case("NO") {
+            return Ok(Self::NO);
+        }
+        if text.eq_ignore_ascii_case("KC_TRNS")
+            || text.eq_ignore_ascii_case("KC_TRANSPARENT")
+            || text.eq_ignore_ascii_case("TRNS")
+        {
+            return Ok(Self::TRANSPARENT);
         }
         if let Some(name) = BASIC_KEYCODES
             .iter()
-            .find(|(_, candidate)| candidate.eq_ignore_ascii_case(&upper))
+            .find(|(_, candidate)| candidate.eq_ignore_ascii_case(text))
             .map(|(value, _)| *value)
         {
             return Ok(Self(u16::from(name)));
         }
         if let Some((_, value)) = BASIC_ALIASES
             .iter()
-            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(&upper))
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(text))
         {
             return Ok(Self(u16::from(*value)));
         }
         if let Some((value, _)) = EXTENDED_KEYCODES
             .iter()
-            .find(|(_, candidate)| candidate.eq_ignore_ascii_case(&upper))
+            .find(|(_, candidate)| candidate.eq_ignore_ascii_case(text))
         {
             return Ok(Self(*value));
         }
 
-        let (head, tail) = upper
+        let (head, tail) = text
             .split_once('(')
             .ok_or_else(|| Error::Protocol(format!("无法解析键码 {text}")))?;
         let args = tail
             .strip_suffix(')')
             .ok_or_else(|| Error::Protocol(format!("括号不匹配 {text}")))?;
+        let head = head.to_ascii_uppercase();
 
-        match head {
+        match head.as_str() {
             "MO" | "TO" | "DF" | "TG" | "OSL" | "TT" | "PDF" => {
                 let layer = parse_u8(args)?;
-                let base = match head {
+                let base = match head.as_str() {
                     "TO" => range::TO,
                     "MO" => range::MOMENTARY,
                     "DF" => range::DEF_LAYER,
@@ -386,7 +399,7 @@ impl Keycode {
             "KB" | "CUSTOM" => Ok(Self(range::KB | u16::from(parse_u8(args)? & 0x3F))),
             _ => {
                 // 形如 `LCTL(KC_C)` 的修饰组合
-                let mods = parse_mods(head)?;
+                let mods = parse_mods(&head)?;
                 let base = Self::parse(args)?;
                 Ok(Self((u16::from(mods) << 8) | base.raw()))
             }
@@ -396,7 +409,7 @@ impl Keycode {
 
 impl core::fmt::Display for Keycode {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(&self.name())
+        self.fmt_name(f)
     }
 }
 
@@ -416,7 +429,8 @@ pub fn mods_name(mods: u8) -> String {
     if mods == 0 {
         return "MOD_NONE".into();
     }
-    let mut parts = Vec::new();
+    // 直接拼字符串：最多 4 个名字 + 3 个分隔符，预分配够用，不再走 Vec + join。
+    let mut out = String::with_capacity(24);
     for (bit, name) in [
         (mods::LCTL, "LCTL"),
         (mods::LSFT, "LSFT"),
@@ -428,10 +442,13 @@ pub fn mods_name(mods: u8) -> String {
         (mods::RGUI, "RGUI"),
     ] {
         if mods & bit != 0 {
-            parts.push(name);
+            if !out.is_empty() {
+                out.push('|');
+            }
+            out.push_str(name);
         }
     }
-    parts.join("|")
+    out
 }
 
 /// `LCTL|LSFT` 形式 → 修饰位。
