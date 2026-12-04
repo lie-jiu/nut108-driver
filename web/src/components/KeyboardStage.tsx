@@ -51,8 +51,8 @@ interface Props {
   selected: number | null;
   onSelect: (keyIndex: number) => void;
   colorOf: (key: KeyboardKey) => string;
-  /** 2D 回退用的实时灯色；3D 光晕直接读 liveFrame store，不走 React。 */
-  liveColorOf?: (key: KeyboardKey) => string;
+  /** 2D 回退时开实时灯色；3D 光晕直接读 liveFrame store，不走 React。 */
+  live?: boolean;
   labelOf?: (key: KeyboardKey) => string;
   /** 3D 需要 HSL 三元组。 */
   colorOfHsl: (key: KeyboardKey) => [number, number, number];
@@ -77,7 +77,7 @@ export function KeyboardStage({
   selected,
   onSelect,
   colorOf,
-  liveColorOf,
+  live = false,
   labelOf,
   colorOfHsl,
   toneOf,
@@ -213,8 +213,8 @@ export function KeyboardStage({
               layout={layout}
               selected={selected}
               onSelect={onSelect}
-              colorOf={liveColorOf ?? colorOf}
-              live={Boolean(liveColorOf)}
+              colorOf={colorOf}
+              live={live}
               {...(labelOf ? { labelOf } : {})}
               {...(toneOf ? { toneOf } : {})}
             />

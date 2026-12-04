@@ -1,5 +1,6 @@
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
+import { useLiveKeyColors } from "../store/liveFrame";
 
 interface Props {
   layout: KeyboardLayout;
@@ -11,7 +12,7 @@ interface Props {
   labelOf?: (key: KeyboardKey) => string;
   /** 真机键帽配色（底色 + 字色）；改键页传，灯效页按 RGB 预览不传。 */
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
-  /** 实时预览期间键帽底色改吃 colorOf，不用物理配色。 */
+  /** 实时预览期间键帽底色改吃实时帧色，不用物理配色。 */
   live?: boolean;
 }
 
@@ -21,15 +22,28 @@ const UNIT = 34;
  * 2D 精确编辑视图。WebGL 不可用、上下文丢失或用户主动切换时用它，
  * 功能与 3D 完全一致；配色口径也与 3D 对齐（有物理配色时用物理配色）。
  */
-export function Keyboard2D({
-  layout,
-  selected,
-  onSelect,
-  colorOf,
-  labelOf,
-  toneOf,
-  live = false,
-}: Props) {
+export function Keyboard2D(props: Props) {
+  // 只有实时预览才挂载取帧组件：非预览状态下不跑 10 Hz 轮询。
+  return props.live ? <LiveKeyboard2D {...props} /> : <KeyGrid {...props} />;
+}
+
+/**
+ * 2D 实时预览。自己按 10 fps 取帧色，不把 10 Hz 状态抬到 App：
+ * 全黑帧当作「这一格没有灯」，回退到记录色/草稿，与旧版 liveColorOf 同义。
+ */
+function LiveKeyboard2D(props: Props) {
+  const liveColors = useLiveKeyColors();
+  const colorOf = (key: KeyboardKey): string => {
+    const rgb = liveColors?.[key.keyIndex];
+    if (!rgb || (rgb[0] === 0 && rgb[1] === 0 && rgb[2] === 0)) {
+      return props.colorOf(key);
+    }
+    return `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`;
+  };
+  return <KeyGrid {...props} colorOf={colorOf} live />;
+}
+
+function KeyGrid({ layout, selected, onSelect, colorOf, labelOf, toneOf, live = false }: Props) {
   return (
     <div
       className="kb2d"

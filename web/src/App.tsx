@@ -20,7 +20,7 @@ import {
 } from "./lib/lightingModes";
 import { accentShades, themeOf, type ThemeDefinition } from "./lib/theme";
 import { findKeyByIndex, useApp, type KeyboardKey } from "./store/app";
-import { useLiveKeyColors, useLivePreviewInfo } from "./store/liveFrame";
+import { useLivePreviewInfo } from "./store/liveFrame";
 import { useWorkspace } from "./store/workspace";
 import "./styles.css";
 
@@ -155,19 +155,9 @@ export default function App() {
 
   const anchorColors = useMemo(() => anchorColorsOf(displayRgb), [displayRgb]);
 
-  // 实时预览：3D 光晕在 useFrame 里直接读 store；这里只给 2D 回退低频取色。
-  const liveKeyColors = useLiveKeyColors();
+  // 实时预览：3D 光晕在 useFrame 里直接读 store；2D 回退由 Keyboard2D 自己按 10 fps 取帧色，
+  // 这里只留一个 400 ms 低频的开关状态，避免 10 Hz 帧把整棵树一起重渲染。
   const livePreview = useLivePreviewInfo();
-  const liveColorOf = useCallback(
-    (key: KeyboardKey): string => {
-      const liveRgb = liveKeyColors?.[key.keyIndex];
-      if (!liveRgb || (liveRgb[0] === 0 && liveRgb[1] === 0 && liveRgb[2] === 0)) {
-        return colorOf(key);
-      }
-      return `rgb(${liveRgb[0]} ${liveRgb[1]} ${liveRgb[2]})`;
-    },
-    [liveKeyColors, colorOf],
-  );
 
   // 涂色模式下草稿与设备记录不同的键加一圈标记；其他模式不打扰视线。
   const markOf = useCallback(
@@ -264,7 +254,7 @@ export default function App() {
               selected={selectedKey}
               onSelect={handleSelect}
               colorOf={colorOf}
-              {...(livePreview.active ? { liveColorOf } : {})}
+              live={livePreview.active}
               labelOf={labelOf}
               colorOfHsl={colorOfHsl}
               {...(painting ? {} : { toneOf: keycapTone })}
