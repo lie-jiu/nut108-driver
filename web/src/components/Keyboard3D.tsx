@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import { ViaKeyboard } from "./keyboard3d/via-keyboard";
@@ -26,6 +28,9 @@ interface Props {
   onContextLost?: (reason: string) => void;
 }
 
+/** 没传 `labelOf` 时的键帽文字：键位号。模块常量，避免每次 render 新函数击穿下层 memo。 */
+const FALLBACK_LABEL = (key: KeyboardKey): string => String(key.keyIndex);
+
 /** 3D 键盘：VIA 移植的挤出外壳 + GLB 键帽，按真机配色/灯效上色。 */
 export function Keyboard3D({
   layout,
@@ -41,16 +46,22 @@ export function Keyboard3D({
   autoFocus = true,
   onContextLost,
 }: Props) {
-  const toneMapper = toneOf
-    ? (key: KeyboardKey, label: string) => {
-        const tone = toneOf(key, label);
-        return {
-          background: tone.base,
-          foreground: tone.legend,
-          metal: tone.metal === true,
-        };
-      }
-    : undefined;
+  // 只有 toneOf 变了才重建：它是 Board.entries 的依赖，每次 render 新闭包会让
+  // 109 颗键的 tone/label/mark 全部重算（还带一次 gltf 场景查找）。
+  const toneMapper = useMemo(
+    () =>
+      toneOf
+        ? (key: KeyboardKey, label: string) => {
+            const tone = toneOf(key, label);
+            return {
+              background: tone.base,
+              foreground: tone.legend,
+              metal: tone.metal === true,
+            };
+          }
+        : undefined,
+    [toneOf],
+  );
 
   return (
     <ViaKeyboard
@@ -58,7 +69,7 @@ export function Keyboard3D({
       selected={selected}
       onSelect={onSelect}
       colorOf={colorOf}
-      labelOf={labelOf ?? ((key) => String(key.keyIndex))}
+      labelOf={labelOf ?? FALLBACK_LABEL}
       {...(toneMapper ? { toneOf: toneMapper } : {})}
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}

@@ -196,7 +196,7 @@ export function KeyboardStage({
                 selected={selected}
                 onSelect={onSelect}
                 colorOf={colorOfHsl}
-                labelOf={labelOf ?? ((key) => String(key.keyIndex))}
+                {...(labelOf ? { labelOf } : {})}
                 {...(toneOf ? { toneOf } : {})}
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
