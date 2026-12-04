@@ -76,3 +76,40 @@
 - 移植了 [the-via/app](https://github.com/the-via/app) @ `75a7275`（GPL-3.0）的 3D 渲染代码与键帽 GLB 资产，清单见 `THIRD_PARTY_NOTICES.md`。
 - 对应源码：本仓库 0.3.0 版本提交（构建时 HEAD 即对应 commit）。
 - 便携版目录不附带源码；分发时请同时提供对应 commit 的源码归档。
+
+## 7. 2026-12-03 重打
+
+| 项 | 值 |
+|---|---|
+| 构建日期 | 2026-12-03 |
+| 构建命令 | 同上（`tauri build --bundles msi --ci`，版本号未改，仍为 0.3.0） |
+| `NUT108 Driver_0.3.0_x64_en-US.msi` | 18,161,664 B（17.32 MiB）；SHA256 `e08353eb3650c1f49fcf149814b9e655012e1057cee6dd4c842b95e0dfa5e842` |
+| `nut108-app_0.3.0_x64.exe`（便携） | 27,293,184 B（26.03 MiB）；SHA256 `9b7f336a7e62a3a2c0d010c68af89f75b2bde932498d837dfb1cf1e55052418d` |
+| 本地产物目录 | `release/0.3.0-2026-12-03/`（上一版 `release/0.3.0/` 保留作对照） |
+
+相对 2026-12-02 的首版，这次打包进了之后落地的改动：`0x2D` 读色 / `0x2E` 设备状态（连接徽章、只读灯色预览）、实时灯效预览、双主题与本地字体、单页工作台视觉修整。字体（Noto Sans SC 子集 + Fira）在 `web/dist` 里占 11.48 MiB，导致 MSI 从 5.72 MiB 增至 17.32 MiB、便携 exe 从 14.33 MiB 增至 26.03 MiB。
+
+版本号仍是 0.3.0；若作为正式版本对外发布，建议先升版本号再重打，避免与首版 0.3.0 混淆。
+
+## 8. 2026-12-04 重打（当前 HEAD `316bc62`）
+
+| 项 | 值 |
+|---|---|
+| 构建日期 | 2026-12-04 |
+| 源码 | `v0.3.0` tag 指向的 `316bc62`（律动中/实时预览开着时切灯效先弹窗确认，涂色模式不拉镜头、不出检查器，断连清状态） |
+| 构建命令 | `node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci -f tauri,custom-protocol --config '{"build":{"beforeBuildCommand":""}}'`（在 `crates/nut108-app` 下执行；本机 `pnpm` shim 坏，前端先用本地 `.bin/tsc` + `.bin/vite` 重建） |
+| `NUT108 Driver_0.3.0_x64_en-US.msi` | 18,145,280 B（17.30 MiB）；SHA256 `4428d0164a1c958c602e9867d73cae0e2480248c7fdf6cd0c395a64fc6592e70` |
+| `nut108-app_0.3.0_x64.exe`（便携） | 26,791,936 B（25.54 MiB）；SHA256 `4a326d3a28cdb115c912c1f9b269b4bfa80a46f5b45cbd0ef26ef21861af9eb8` |
+| 本地产物目录 | `release/0.3.0-2026-12-04/`（前两版保留作对照） |
+
+MSI 元数据与上版一致：`Name="NUT108 Driver"`、`Version="0.3.0"`、`UpgradeCode=937b71b5-2cb6-5aef-a360-f05971b7892f`、`InstallScope=perMachine`，因此覆盖安装会升级而不是并存。WiX 每次打包含时间戳，SHA256 必然与上一版不同。
+
+## 9. 待发布修复（2026-12-05，尚未重打包）
+
+| 修复 | 说明 |
+|---|---|
+| 关闭实时预览不再卡窗口 | 回读线程在 2.4G 的 1 s 睡眠里看不到停止标志；改为 50 ms 分段睡眠，并在读帧后、发帧前再查一次标志，避免停止后补一帧把画布重新点亮。停止命令不再 join 线程，改 detach |
+| 切灯效不再误关预览 | 只有进入「单键上色」时才确认并关闭实时预览；切其他固件灯效保持预览与帧色不变 |
+| Esc 光晕闪色 | 原先逐帧借「最亮键」颜色，灯效一动就跟着跳（锁定态最亮的是绿色指示键，表现为「UI 里 Esc 一直闪绿、真机没闪」）；改为按固件镜像关系读逻辑灯 0（`~` 键），2D/3D 同口径 |
+
+门禁：`cargo fmt --check`、`cargo test -p nut108-app --features tauri`、`cargo clippy -p nut108-app --features tauri --all-targets`、前端 `tsc --noEmit` / `oxlint` / `vitest`（35 项）/ `vite build`、mock + headless CDP 探针帧验证、`tools/ui-smoke.mjs` 59/59 均通过。以上改动只进源码，`release/0.3.0-2026-12-04/` 的安装包不含它们。
