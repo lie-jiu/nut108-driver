@@ -332,3 +332,21 @@
 | 后端 P1-6 | `commands.rs`：compact 镜像直接借用 `expand_stream` 返回的栈数组（去 `to_vec`）；full 镜像用循环外复用的 `mirror_buf`（去 `colors.clone()`），填充顺序与 `full_colors` 一致 | 全量测试 | 事件 JSON 对比（帧颜色序列一致） |
 
 P1 未做项：前端 P1-4 的「空闲全景状态无此开销」与 P1-5 的截图类验证需要浏览器实测；后端 P1-3 的 trace 对拍需要真机。
+
+### 第三批 P2 实施记录（2026-12-04）
+
+| 条目 | 改动 | 已验证 | 待验证 |
+|---|---|---|---|
+| 前端 P2-6 | `App.tsx`：`anchorColors` 改为按内容 key（21 色 `join("\u0000")` + `split`）记忆，涂非锚点键不再让 `Case` dispose/重建 4 张 `CanvasTexture` | `tsc`、`vitest` 33 passed、`oxlint` 0 告警 | 连续涂色时统计纹理上传次数；灯条截图对比 |
+| 前端 P2-7 | `app.ts`：新增 `sameDeviceStatus()` 逐字段比对，2 s 轮询结果不变就不 `set` | 同上 | 连接后 Profiler 无 0.5 Hz 多余 commit；电量/连接变化仍能刷新 |
+| 前端 P2-8 | `workspace.ts`：持久化订阅先比 9 个字段，全等直接 return，不再每次 `stringify` | 同上 | 主题/模式仍能落盘；连点键时 `stringify` 次数为 0 |
+| 前端 P2-9 | `via-keyboard.tsx`：`contrastText` 复用模块级 `THREE.Color`；`KeyGlow` 改索引循环；`brightest` 按 `frame.seq` 缓存 | 同上 | 颜色截图一致；`useFrame` 耗时略降 |
+| 前端 P2-10 | `KeyboardStage.tsx`：WebGL 只探测一次，initializer 同时给出 `webgl` 与 `fallbackReason`，删除重复探测的 effect | 同上 | 禁用 WebGL 仍回退 2D 并显示同样提示 |
+| 后端 P2-7 | `macros::readback_matches()` 取代 `clone + resize + eq`，actor 与 apply 两处调用 | 新增 `readback_matches_padded_compare`：容量 0/1/4/28/1380 × 各长度与 `pad_to_capacity` 结果全组合对拍 | `m4_apply` 与宏写回测试（已随全量跑） |
+| 后端 P2-8 | `Keycode`：新增 `fmt_name()` 供 `Display` 直写，`name()` 走 `Display`；嵌套键不再先 `name()`；`mods_name` 直拼字符串；`parse` 去掉无条件 `to_ascii_uppercase`（只有带参数形式大写 head） | 全量 keycode 测试（含 round-trip、别名、错误分支） | — |
+| 后端 P2-9 | `session.rs`：`write_keymap_chunk` / `write_macro_chunk` 用 `[0u8; 4 + MAX_CHUNK_BYTES]` 栈数组拼 payload | `m2_keymap`、`m2_macros` | — |
+| 后端 P2-10 | `engine.rs`：`StreamResampler` 增加复用 `chunk`，每次迭代 `clear + resize` 代替 `vec![0.0; capacity]` | `m6_engine` 与全量测试 | 非 48 kHz 采集时与旧输出逐样本对比 |
+| 后端 P2-11 | 根 `Cargo.toml` 新增 `[profile.release] lto = "thin"`、`codegen-units = 1`；未设 `panic = "abort"` | `cargo build --release -p nut108-runtime` 通过 | 正式出包后跑一遍性能基准 |
+| 固件 F-P2-3 | `signalrgb_active` 静态位：indicators 的 `sync_mode()` 是唯一读 `rgb_matrix_config.mode` 的地方（每帧刷新），housekeeping 改读 `signalrgb_is_active()`；`0x25`/`0x26` 直接写位 | 桩头文件 `-fsyntax-only -Wall -Wextra` 三种宏组合通过 | 刷机后确认 `Fn` 切走灯效仍在 ≤1 帧内交还（电池/心跳恢复） |
+
+固件 F-P2-3 的取舍：housekeeping 跑得比 flush 频繁得多，缓存只由每帧的 indicators 钩子刷新，因此用户切走灯效后最多滞后一帧（16 ms）失效；这期间只可能少跑一次电池/心跳查询，肉眼无感。若要求零滞后，就得两处各读一次 mode，等于回到改动前。
