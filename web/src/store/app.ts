@@ -200,6 +200,22 @@ function idleRhythm(targetFps = RHYTHM_DEFAULTS.fps): RhythmStatus {
   };
 }
 
+/** 两个设备状态是否完全一致：一致就不 set，避免 2 s 轮询带来的无意义重渲染。 */
+function sameDeviceStatus(a: DeviceStatus, b: DeviceStatus): boolean {
+  return (
+    a.battery === b.battery &&
+    a.connection === b.connection &&
+    a.bluetooth_channel === b.bluetooth_channel &&
+    a.transport === b.transport &&
+    a.module === b.module &&
+    a.charging === b.charging &&
+    a.full === b.full &&
+    a.srgb_active === b.srgb_active &&
+    a.compact === b.compact &&
+    a.levels_valid === b.levels_valid
+  );
+}
+
 let subscribed = false;
 let subscribing = false;
 /** 连接事件和 connect() 自身都会触发刷新；合并成一次，避免 startup 读两遍设备。 */
@@ -510,8 +526,12 @@ export const useApp = create<AppStore>((set, get) => {
         return;
       }
       try {
-        const deviceStatus = await call<DeviceStatus>("device_status");
-        set({ deviceStatus });
+        const next = await call<DeviceStatus>("device_status");
+        const current = get().deviceStatus;
+        if (current && sameDeviceStatus(current, next)) {
+          return;
+        }
+        set({ deviceStatus: next });
       } catch {
         // 状态轮询失败不弹 toast：拔插、写事务、老固件都会读不到，属于常态。
       }
