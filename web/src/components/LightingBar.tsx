@@ -111,6 +111,101 @@ const FALLBACK_LIGHTING: LightingState = {
 };
 
 /**
+ * 律动实时面板：唯一订阅完整 `rhythm` 的地方。
+ *
+ * 后端每 100 ms 推一次 21 段电平，`rhythm` 对象因此每 100 ms 换新。
+ * 把这块单独拆出来，整栏（Slider/Select/Popover）就不会跟着 10 Hz 重建。
+ * 只在律动模式挂载——切到灯效/涂色时连订阅都没有。
+ */
+function RhythmLivePanel({
+  busy,
+  deviceReady,
+  onModeChange,
+}: {
+  busy: boolean;
+  deviceReady: boolean;
+  onModeChange: (mode: LightingModeKey) => void;
+}) {
+  const rhythm = useApp((state) => state.rhythm);
+  const setRhythm = useApp((state) => state.setRhythm);
+  const pauseRhythm = useApp((state) => state.pauseRhythm);
+  const resumeRhythm = useApp((state) => state.resumeRhythm);
+  const confirm = useConfirm((state) => state.confirm);
+
+  async function toggleRhythm(on: boolean): Promise<void> {
+    // 用 getState 读最新值：事件回调不把整个 rhythm 对象拖进依赖。
+    if (on && !useApp.getState().rhythm.running) {
+      const ok = await confirm({
+        title: "开始音乐律动？",
+        body: `开始后键盘灯由系统输出回环接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。暂停只冻结灯光，停止才交还固件。`,
+        confirmLabel: "开始律动",
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    await setRhythm(on);
+    if (on) {
+      onModeChange("rhythm");
+    }
+  }
+
+  return (
+    <div className="lb-block lb-rhythm-live">
+      <div className="lb-block-title">
+        实时状态
+        <Badge
+          color={rhythm.running ? (rhythm.paused ? "yellow" : "teal") : "gray"}
+          variant="light"
+        >
+          {rhythm.paused ? "已暂停" : rhythm.running ? "运行中" : "已停止"}
+        </Badge>
+      </div>
+      <Spectrum compact levels={rhythm.levels} />
+      <div className="lb-stats" data-testid="rhythm-stats">
+        {rhythm.error
+          ? rhythm.error
+          : rhythm.running
+            ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 累计 ${rhythm.frames_total.toLocaleString("zh-CN")} 帧${rhythm.paused ? "（已暂停，键盘保留最后一帧）" : ""}`
+            : "启动后由系统输出回环驱动 21 段频谱；静音时 0 包/s"}
+      </div>
+      <div className="lb-inline-actions">
+        <Switch
+          size="sm"
+          checked={rhythm.running}
+          disabled={busy || (!rhythm.running && !deviceReady)}
+          onChange={(event) => {
+            void toggleRhythm(event.currentTarget.checked);
+          }}
+          aria-label="音乐律动开关"
+        />
+        <Button
+          size="compact-xs"
+          variant="light"
+          disabled={!rhythm.running}
+          onClick={() => {
+            void (rhythm.paused ? resumeRhythm() : pauseRhythm());
+          }}
+        >
+          {rhythm.paused ? "继续" : "暂停"}
+        </Button>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          color="gray"
+          disabled={!rhythm.running}
+          onClick={() => {
+            void setRhythm(false);
+          }}
+        >
+          停止
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * 底部灯效设置栏。所有模式互斥，只渲染当前模式的一份配置；
  * 切换时整个配置区重新挂载并做一次淡入/位移动画，不会留下旧控件。
  */
@@ -119,7 +214,8 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const rgb = useApp((state) => state.rgb);
   const rgbReadOnly = useApp((state) => state.rgbReadOnly);
   const layout = useApp((state) => state.layout);
-  const rhythm = useApp((state) => state.rhythm);
+  // 只订阅 running 布尔：完整 rhythm（levels/fps/…）由 RhythmLivePanel 自己订阅。
+  const rhythmRunning = useApp((state) => state.rhythm.running);
   const settings = useApp((state) => state.settings);
   const devices = useApp((state) => state.rhythmDevices);
   const snapshot = useApp((state) => state.snapshot);
@@ -134,9 +230,6 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const applyRgb = useApp((state) => state.applyRgb);
   const readRgb = useApp((state) => state.readRgb);
   const loadRhythmDevices = useApp((state) => state.loadRhythmDevices);
-  const setRhythm = useApp((state) => state.setRhythm);
-  const pauseRhythm = useApp((state) => state.pauseRhythm);
-  const resumeRhythm = useApp((state) => state.resumeRhythm);
   const updateSettings = useApp((state) => state.updateSettings);
   const saveAndRestartRhythm = useApp((state) => state.saveAndRestartRhythm);
   const resetSettings = useApp((state) => state.resetSettings);
@@ -276,28 +369,11 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     await applyRgb(rgbDraft, true);
   }
 
-  async function toggleRhythm(on: boolean): Promise<void> {
-    if (on && !rhythm.running) {
-      const ok = await confirm({
-        title: "开始音乐律动？",
-        body: `开始后键盘灯由系统输出回环接管，固件灯效暂时让出；停止或退出应用会发送 0x26 交还。暂停只冻结灯光，停止才交还固件。`,
-        confirmLabel: "开始律动",
-      });
-      if (!ok) {
-        return;
-      }
-    }
-    await setRhythm(on);
-    if (on) {
-      onModeChange("rhythm");
-    }
-  }
-
   async function saveRhythm(restart: boolean): Promise<void> {
     if (!dirtyRhythm) {
       return;
     }
-    if (restart && rhythm.running) {
+    if (restart && useApp.getState().rhythm.running) {
       if (await saveAndRestartRhythm(rhythmDraft)) {
         setRhythmDraft(useApp.getState().settings);
       }
@@ -368,7 +444,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               className={[
                 "lb-mode",
                 item.value === mode ? "is-active" : "",
-                item.value === "rhythm" && rhythm.running ? "is-live" : "",
+                item.value === "rhythm" && rhythmRunning ? "is-live" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -377,7 +453,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               }}
             >
               {item.label}
-              {item.value === "rhythm" && rhythm.running ? <i className="lb-live-dot" /> : null}
+              {item.value === "rhythm" && rhythmRunning ? <i className="lb-live-dot" /> : null}
             </button>
           ))}
           <span className="lb-mode-sep" aria-hidden />
@@ -505,7 +581,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 <Button
                   size="compact-xs"
                   variant="default"
-                  disabled={disabled || !readbackSupported || rhythm.running}
+                  disabled={disabled || !readbackSupported || rhythmRunning}
                   onClick={() => {
                     void readDeviceColors();
                   }}
@@ -514,7 +590,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 </Button>
               </Group>
               <Text size="xs" c="dimmed" mt={4}>
-                {rhythm.running
+                {rhythmRunning
                   ? "律动运行中不能读，先停止律动"
                   : readbackSupported
                     ? "只读预览，不写设备；覆盖 109 颗按键灯 + 21 个灯条锚点"
@@ -536,7 +612,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   aria-label="实时灯效预览开关"
                   data-testid="led-preview-switch"
                   checked={ledPreview}
-                  disabled={disabled || !readbackSupported || rhythm.running}
+                  disabled={disabled || !readbackSupported || rhythmRunning}
                   onChange={(event) => {
                     void setLedPreview(event.currentTarget.checked);
                   }}
@@ -696,57 +772,11 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
 
         {modeKind === "rhythm" ? (
           <div className="lb-config lb-rhythm" data-testid="lighting-config-rhythm">
-            <div className="lb-block lb-rhythm-live">
-              <div className="lb-block-title">
-                实时状态
-                <Badge
-                  color={rhythm.running ? (rhythm.paused ? "yellow" : "teal") : "gray"}
-                  variant="light"
-                >
-                  {rhythm.paused ? "已暂停" : rhythm.running ? "运行中" : "已停止"}
-                </Badge>
-              </div>
-              <Spectrum compact levels={rhythm.levels} />
-              <div className="lb-stats" data-testid="rhythm-stats">
-                {rhythm.error
-                  ? rhythm.error
-                  : rhythm.running
-                    ? `${rhythm.fps.toFixed(1)} fps · ${rhythm.packets_per_second.toFixed(0)} 包/s · 累计 ${rhythm.frames_total.toLocaleString("zh-CN")} 帧${rhythm.paused ? "（已暂停，键盘保留最后一帧）" : ""}`
-                    : "启动后由系统输出回环驱动 21 段频谱；静音时 0 包/s"}
-              </div>
-              <div className="lb-inline-actions">
-                <Switch
-                  size="sm"
-                  checked={rhythm.running}
-                  disabled={busy !== null || (!rhythm.running && !deviceReady)}
-                  onChange={(event) => {
-                    void toggleRhythm(event.currentTarget.checked);
-                  }}
-                  aria-label="音乐律动开关"
-                />
-                <Button
-                  size="compact-xs"
-                  variant="light"
-                  disabled={!rhythm.running}
-                  onClick={() => {
-                    void (rhythm.paused ? resumeRhythm() : pauseRhythm());
-                  }}
-                >
-                  {rhythm.paused ? "继续" : "暂停"}
-                </Button>
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  color="gray"
-                  disabled={!rhythm.running}
-                  onClick={() => {
-                    void setRhythm(false);
-                  }}
-                >
-                  停止
-                </Button>
-              </div>
-            </div>
+            <RhythmLivePanel
+              busy={busy !== null}
+              deviceReady={deviceReady}
+              onModeChange={onModeChange}
+            />
 
             <div className="lb-block">
               <div className="lb-block-title">音频响应</div>
@@ -824,10 +854,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 size="compact-sm"
                 disabled={busy !== null || !dirtyRhythm}
                 onClick={() => {
-                  void saveRhythm(rhythm.running);
+                  void saveRhythm(rhythmRunning);
                 }}
               >
-                {rhythm.running ? "保存并重启" : "保存参数"}
+                {rhythmRunning ? "保存并重启" : "保存参数"}
               </Button>
               <Group gap={6}>
                 <Button
