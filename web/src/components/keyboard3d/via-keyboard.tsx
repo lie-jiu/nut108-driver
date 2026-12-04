@@ -1341,6 +1341,12 @@ function CameraRig({
   const viewDirection = useRef(new THREE.Vector3());
   const screenRight = useRef(new THREE.Vector3());
   const initialized = useRef(false);
+  // 选中键的 mesh 缓存：`scene.getObjectByName` 是整棵场景树递归，选中期间每帧都查
+  // 一次没必要。选中变了、还没解析到、或旧对象已被卸载（parent 为空）时才重查。
+  const focusCache = useRef<{ index: number | null; object: THREE.Object3D | null }>({
+    index: null,
+    object: null,
+  });
 
   const framing = useMemo(() => {
     const perspective = camera as THREE.PerspectiveCamera;
@@ -1368,8 +1374,15 @@ function CameraRig({
   }, [camera, framing]);
 
   useFrame((_, delta) => {
-    const focusObject =
-      selected !== null && autoFocus ? scene.getObjectByName(`nut-key-${selected}`) : undefined;
+    let focusObject: THREE.Object3D | undefined;
+    if (selected !== null && autoFocus) {
+      const cached = focusCache.current;
+      if (cached.index !== selected || cached.object === null || cached.object.parent === null) {
+        cached.index = selected;
+        cached.object = scene.getObjectByName(`nut-key-${selected}`) ?? null;
+      }
+      focusObject = cached.object ?? undefined;
+    }
     if (focusObject) {
       focusObject.updateWorldMatrix(true, false);
       focusObject.getWorldPosition(focusPoint.current);
