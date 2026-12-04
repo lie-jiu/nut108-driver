@@ -323,9 +323,11 @@ impl<T: HidTransport> Actor<T> {
             .write_macro_buffer(&bytes, self.macro_capacity)
             .and_then(|()| {
                 let readback = self.session.read_macro_buffer(self.macro_capacity)?;
-                let mut expected = bytes.clone();
-                expected.resize(self.macro_capacity as usize, 0);
-                Ok(readback == expected)
+                Ok(nut108_core::macros::readback_matches(
+                    &bytes,
+                    &readback,
+                    self.macro_capacity,
+                ))
             });
         self.end_transaction();
         result

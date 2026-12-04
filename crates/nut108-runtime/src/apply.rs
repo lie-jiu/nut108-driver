@@ -231,9 +231,11 @@ pub(crate) fn run<T: HidTransport>(
             }
             session.write_macro_buffer(&macros.bytes, context.macro_capacity)?;
             let readback = session.read_macro_buffer(context.macro_capacity)?;
-            let mut expected = macros.bytes.clone();
-            expected.resize(context.macro_capacity as usize, 0);
-            if readback != expected {
+            if !nut108_core::macros::readback_matches(
+                &macros.bytes,
+                &readback,
+                context.macro_capacity,
+            ) {
                 return Err(Error::Protocol("宏读回与写入不一致".into()));
             }
             Ok(Some(format!("{} 字节读回一致", macros.bytes.len())))

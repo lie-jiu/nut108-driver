@@ -222,6 +222,19 @@ pub fn pad_to_capacity(bytes: &[u8], capacity: u16) -> Result<Vec<u8>> {
     Ok(padded)
 }
 
+/// 读回缓冲是否等于「写入字节 + 尾部补零到容量」。
+///
+/// 与 `pad_to_capacity(bytes, capacity)? == readback` 完全同义，但不再复制一份
+/// 期望值：宏写回校验每次都会走这条路径。
+#[must_use]
+pub fn readback_matches(bytes: &[u8], readback: &[u8], capacity: u16) -> bool {
+    let capacity = capacity as usize;
+    if bytes.len() > capacity || readback.len() != capacity {
+        return false;
+    }
+    readback[..bytes.len()] == bytes[..] && readback[bytes.len()..].iter().all(|&byte| byte == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +322,30 @@ mod tests {
         assert_eq!(padded.len(), 1380);
         assert_eq!(&padded[..3], &[1, 4, 0]);
         assert!(pad_to_capacity(&[0; 1381], 1380).is_err());
+    }
+
+    /// 读回比对必须与「补齐后整体相等」完全同义，且不复制期望值。
+    #[test]
+    fn readback_matches_padded_compare() {
+        for capacity in [0u16, 1, 4, 28, 1380] {
+            for len in 0..=capacity as usize {
+                let bytes: Vec<u8> = (0..len).map(|index| (index % 251) as u8).collect();
+                let padded = pad_to_capacity(&bytes, capacity).unwrap();
+                assert!(
+                    readback_matches(&bytes, &padded, capacity),
+                    "capacity {capacity} len {len}"
+                );
+                // 尾部任何一位非 0 都不算匹配（除非写入本身覆盖了那一位）。
+                if !bytes.is_empty() {
+                    let mut dirty = padded.clone();
+                    dirty[len - 1] ^= 0xFF;
+                    assert!(!readback_matches(&bytes, &dirty, capacity));
+                }
+            }
+            // 超出容量：pad_to_capacity 报错，比对一律 false。
+            let too_long = vec![0u8; capacity as usize + 1];
+            assert!(!readback_matches(&too_long, &too_long, capacity));
+        }
     }
 
     #[test]
