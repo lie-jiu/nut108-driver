@@ -230,6 +230,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const applyRgb = useApp((state) => state.applyRgb);
   const readRgb = useApp((state) => state.readRgb);
   const loadRhythmDevices = useApp((state) => state.loadRhythmDevices);
+  const setRhythm = useApp((state) => state.setRhythm);
   const updateSettings = useApp((state) => state.updateSettings);
   const saveAndRestartRhythm = useApp((state) => state.saveAndRestartRhythm);
   const resetSettings = useApp((state) => state.resetSettings);
@@ -369,6 +370,28 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     await applyRgb(rgbDraft, true);
   }
 
+  /**
+   * 切换灯效模式。律动接管期间固件灯效已经让出，切过去也写不进设备，
+   * 所以先问一句「停止律动再切」，避免用户以为切换失败。
+   */
+  async function switchMode(next: LightingModeKey): Promise<void> {
+    if (next === mode) {
+      return;
+    }
+    if (rhythmRunning && next !== "rhythm") {
+      const ok = await confirm({
+        title: "停止音乐律动并切换灯效？",
+        body: "律动正在接管键盘灯，切到其他灯效前需要先停止律动（会发送 0x26 把灯光交还固件）。停止后原灯效会恢复。",
+        confirmLabel: "停止并切换",
+      });
+      if (!ok) {
+        return;
+      }
+      await setRhythm(false);
+    }
+    onModeChange(next);
+  }
+
   async function saveRhythm(restart: boolean): Promise<void> {
     if (!dirtyRhythm) {
       return;
@@ -449,7 +472,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 .filter(Boolean)
                 .join(" ")}
               onClick={() => {
-                onModeChange(item.value);
+                void switchMode(item.value);
               }}
             >
               {item.label}
@@ -485,7 +508,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   data-testid={`lighting-mode-${item.value.replace(":", "-")}`}
                   className={item.value === mode ? "lb-mode is-active" : "lb-mode"}
                   onClick={() => {
-                    onModeChange(item.value);
+                    void switchMode(item.value);
                   }}
                 >
                   {item.label}

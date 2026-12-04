@@ -384,6 +384,8 @@ export const useApp = create<AppStore>((set, get) => {
                 set({ snapshot });
                 if (snapshot.state === "disconnected") {
                   clearLiveFrame();
+                  // 拔线后顶栏不能继续显示上一次的「USB 有线 · 已充满」。
+                  set({ deviceStatus: null, deviceColors: null });
                 }
                 if (snapshot.state === "ready") {
                   if (!get().keymap) {

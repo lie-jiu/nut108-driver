@@ -293,7 +293,7 @@ export default function App() {
               arrowLightColor={arrowLightColor}
               view={viewMode}
               onViewChange={setViewMode}
-              autoFocus={autoFocus}
+              autoFocus={autoFocus && !painting}
               reducedMotion={reduceMotion}
             />
 
@@ -307,7 +307,8 @@ export default function App() {
 
             {showHints ? <div className="stage-hint-bar">{hint}</div> : null}
 
-            <KeyInspector />
+            {/* 涂色模式点键是为了上色，不弹改键面板；否则每次涂色都挡住半屏。 */}
+            {painting ? null : <KeyInspector />}
           </div>
 
           <LightingBar mode={lightingMode} modes={modes} onModeChange={handleModeChange} />
