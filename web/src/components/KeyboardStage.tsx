@@ -3,7 +3,6 @@ import {
   Component,
   Suspense,
   lazy,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -89,19 +88,17 @@ export function KeyboardStage({
   autoFocus = true,
   reducedMotion = false,
 }: Props) {
-  const [webgl, setWebgl] = useState(() => hasWebgl());
-  // WebGL 能力（探测）与渲染失败（运行时）分开：失败后仍允许重试 3D。
+  // WebGL 能力只探测一次：initializer 同时给出结果与回退原因，不再额外跑一遍 effect
+  // 建第二个 canvas/getContext（StrictMode 下还会翻倍）。
+  const [probe] = useState(() => {
+    const available = hasWebgl();
+    return { available, reason: available ? null : "当前环境不支持 WebGL" };
+  });
+  const webgl = probe.available;
+  // 渲染失败（运行时）与能力探测分开：失败后仍允许重试 3D。
   const [renderFailed, setRenderFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
-
-  useEffect(() => {
-    const available = hasWebgl();
-    setWebgl(available);
-    if (!available) {
-      setFallbackReason("当前环境不支持 WebGL");
-    }
-  }, []);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(probe.reason);
 
   function fallBack(reason: string): void {
     setRenderFailed(true);
