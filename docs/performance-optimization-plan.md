@@ -360,7 +360,10 @@ P1 未做项：前端 P1-4 的「空闲全景状态无此开销」与 P1-5 的�
 ```bash
 cargo test -p nut108-app --features tauri            # 12 passed（含 keycode_catalog_has_no_duplicate_raw_values）
 cargo clippy -p nut108-app --features tauri --all-targets   # 0 告警
-cargo build --release -p nut108-app --features tauri        # LTO 配置下的完整产物
+# 出可双击运行的产物必须同时开 custom-protocol，否则 release 的 exe 仍连 localhost:1420（白屏）
+cargo build --release -p nut108-app --features tauri,custom-protocol
 ```
 
 复验中修掉一个真实类型错误：`Vec::with_capacity(nut108_core::protocol::LOGICAL_LED_COUNT)` —— 该常量是 `u16`，需要 `usize::from(..)`。**后续改 `commands.rs` 必须带 `--features tauri` 验证。**
+
+另记一条打包陷阱：只开 `tauri` feature 打出来的 release exe 体积 13.0 MB、`web/dist` 根本没嵌进去，双击是白屏；加上 `custom-protocol` 后体积 26.8 MB 才是可运行产物。`Cargo.toml` 的 feature 注释里早有这条说明，验证命令漏了它。
