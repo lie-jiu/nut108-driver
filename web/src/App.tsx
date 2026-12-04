@@ -20,7 +20,7 @@ import {
 } from "./lib/lightingModes";
 import { accentShades, themeOf, type ThemeDefinition } from "./lib/theme";
 import { findKeyByIndex, useApp, type KeyboardKey } from "./store/app";
-import { useLivePreviewInfo } from "./store/liveFrame";
+import { useLivePreviewActive, useLivePreviewInfo } from "./store/liveFrame";
 import { useWorkspace } from "./store/workspace";
 import "./styles.css";
 
@@ -61,6 +61,30 @@ function anchorColorsOf(cells: Array<{ h: number; s: number }> | null): string[]
     const sat = Math.max(0.45, (color.s / 255) * 100);
     return `hsl(${Math.round(hue)} ${Math.round(sat)}% 58%)`;
   });
+}
+
+/**
+ * 实时预览徽章。自己订阅完整 info：fps 每 400 ms 都可能变，挂在 App 上会把整棵树
+ * 一起重渲染；App 只订阅 active 布尔，两者共用同一个 400 ms 轮询器。
+ */
+function LivePreviewBadge() {
+  const livePreview = useLivePreviewInfo();
+  /*
+   * 只播报「开了 + 来源」，fps 每帧都在变，留给视觉不播报，
+   * 免得和 boot-pill / Toast 抢同一个 live region。
+   */
+  return (
+    <div className="live-preview-badge" data-testid="live-preview-badge">
+      <span role="status" aria-atomic="true" className="sr-only">
+        实时灯效已开启，来源：
+        {livePreview.source === "readback" ? "固件回读" : "律动镜像"}
+      </span>
+      <span aria-hidden="true">
+        实时灯效 · {livePreview.source === "readback" ? "固件回读" : "律动镜像"} ·{" "}
+        {livePreview.fps} fps
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -155,9 +179,9 @@ export default function App() {
 
   const anchorColors = useMemo(() => anchorColorsOf(displayRgb), [displayRgb]);
 
-  // 实时预览：3D 光晕在 useFrame 里直接读 store；2D 回退由 Keyboard2D 自己按 10 fps 取帧色，
-  // 这里只留一个 400 ms 低频的开关状态，避免 10 Hz 帧把整棵树一起重渲染。
-  const livePreview = useLivePreviewInfo();
+  // 实时预览：3D 光晕在 useFrame 里直接读 store；2D 回退由 Keyboard2D 自己按 10 fps 取帧色。
+  // 这里只订阅 active 布尔，fps/source 交给 LivePreviewBadge 自己订阅。
+  const liveActive = useLivePreviewActive();
 
   // 涂色模式下草稿与设备记录不同的键加一圈标记；其他模式不打扰视线。
   const markOf = useCallback(
@@ -254,7 +278,7 @@ export default function App() {
               selected={selectedKey}
               onSelect={handleSelect}
               colorOf={colorOf}
-              live={livePreview.active}
+              live={liveActive}
               labelOf={labelOf}
               colorOfHsl={colorOfHsl}
               {...(painting ? {} : { toneOf: keycapTone })}
@@ -273,22 +297,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {livePreview.active ? (
-              /*
-               * 只播报「开了 + 来源」，fps 每帧都在变，留给视觉不播报，
-               * 免得和 boot-pill / Toast 抢同一个 live region。
-               */
-              <div className="live-preview-badge" data-testid="live-preview-badge">
-                <span role="status" aria-atomic="true" className="sr-only">
-                  实时灯效已开启，来源：
-                  {livePreview.source === "readback" ? "固件回读" : "律动镜像"}
-                </span>
-                <span aria-hidden="true">
-                  实时灯效 · {livePreview.source === "readback" ? "固件回读" : "律动镜像"} ·{" "}
-                  {livePreview.fps} fps
-                </span>
-              </div>
-            ) : null}
+            {liveActive ? <LivePreviewBadge /> : null}
 
             {showHints ? <div className="stage-hint-bar">{hint}</div> : null}
 

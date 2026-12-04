@@ -4,7 +4,7 @@
  * 30 fps 的帧**不进 React**：3D 光晕与前灯条在 useFrame 里直接读缓冲区；
  * 只有 2D 回退（10 fps）与状态徽章用 hook 低频取快照。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { KEY_LED_COUNT, LOGICAL_LED_COUNT, type LedFrame } from "../api/types";
 
@@ -74,7 +74,7 @@ export function subscribeLiveFrame(listener: Listener): () => void {
   };
 }
 
-/** 徽章用的低频快照。 */
+/** 状态徽章用的低频快照。 */
 export interface LivePreviewInfo {
   active: boolean;
   source: "stream" | "readback" | null;
@@ -90,25 +90,52 @@ export function livePreviewInfo(): LivePreviewInfo {
   };
 }
 
+// 低频快照的共享轮询器：徽章要完整 info，App 只要 active，但两者必须读同一份快照，
+// 否则会出现「徽章已经显示新 source，App 还在用旧 active」这种半拍状态。
+let currentInfo: LivePreviewInfo = livePreviewInfo();
+const infoListeners = new Set<Listener>();
+let infoTimer: number | null = null;
+
+/** 值没变就不通知，订阅方也就不会重渲染。 */
+function refreshPreviewInfo(): void {
+  const next = livePreviewInfo();
+  if (
+    next.active === currentInfo.active &&
+    next.source === currentInfo.source &&
+    next.fps === currentInfo.fps
+  ) {
+    return;
+  }
+  currentInfo = next;
+  for (const listener of infoListeners) {
+    listener();
+  }
+}
+
+function subscribePreviewInfo(listener: Listener): () => void {
+  infoListeners.add(listener);
+  // 挂载时先对齐一次，避免最多 400 ms 的陈旧状态。
+  refreshPreviewInfo();
+  if (infoTimer === null) {
+    infoTimer = window.setInterval(refreshPreviewInfo, 400);
+  }
+  return () => {
+    infoListeners.delete(listener);
+    if (infoListeners.size === 0 && infoTimer !== null) {
+      window.clearInterval(infoTimer);
+      infoTimer = null;
+    }
+  };
+}
+
 /** 状态徽章：每 400 ms 刷一次，TTL 过期后自动熄灭。 */
 export function useLivePreviewInfo(): LivePreviewInfo {
-  const [info, setInfo] = useState(livePreviewInfo);
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const next = livePreviewInfo();
-      setInfo((previous) =>
-        previous.active === next.active &&
-        previous.source === next.source &&
-        previous.fps === next.fps
-          ? previous
-          : next,
-      );
-    }, 400);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, []);
-  return info;
+  return useSyncExternalStore(subscribePreviewInfo, () => currentInfo);
+}
+
+/** 只关心「有没有实时预览」时用它：fps 变化不会触发订阅方重渲染。 */
+export function useLivePreviewActive(): boolean {
+  return useSyncExternalStore(subscribePreviewInfo, () => currentInfo.active);
 }
 
 export type LiveKeyColors = Array<[number, number, number]>;
