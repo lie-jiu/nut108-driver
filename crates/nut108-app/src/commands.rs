@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -773,6 +773,13 @@ const VIA_CUSTOM_KEYCODES: &[&str] = &[
 /// `Select` 遇到重复 value 会直接抛错并卸载整棵 React 树（表现为黑屏），所以
 /// 在数据源头去重；参数化名更适合宏编辑器，覆盖扩展表里的名字。
 fn catalog_entries() -> Vec<KeycodeEntry> {
+    // 目录是编译期常量派生的，进程内不变：构造一次（约 700 项、含 parse），
+    // 之后每次调用只 clone 一份返回。
+    static CACHE: OnceLock<Vec<KeycodeEntry>> = OnceLock::new();
+    CACHE.get_or_init(build_catalog).clone()
+}
+
+fn build_catalog() -> Vec<KeycodeEntry> {
     let mut entries = Vec::with_capacity(600);
     entries.push(KeycodeEntry {
         raw: 0,
@@ -1388,6 +1395,8 @@ fn rhythm_loop(args: RhythmLoopArgs) {
     let mut last_level_emit = Instant::now();
     // 镜像帧节流到 30 fps；HID 推流本身不受影响，前端不 setState 只看 buffer。
     let mut last_frame_emit = Instant::now();
+    // full 模式镜像的复用缓冲：每帧 clear 后重填，避免 30 fps 下反复分配。
+    let mut mirror_buf: Vec<[u8; 3]> = Vec::with_capacity(nut108_core::protocol::LOGICAL_LED_COUNT);
     let mode_name = if plan.mode == StreamMode::Compact {
         "compact"
     } else {
@@ -1524,25 +1533,41 @@ fn rhythm_loop(args: RhythmLoopArgs) {
 
             // 镜像自己发出的帧：compact 按固件 rank 规则展开成 130 颗，
             // full 已经是 130 颗（整列同亮，不套 rising 遮罩）。
+            // 两条路径都直接借用现成缓冲，不再 to_vec / clone。
             if last_frame_emit.elapsed() >= Duration::from_millis(33) {
                 last_frame_emit = Instant::now();
-                let mirror = if plan.mode == StreamMode::Compact {
-                    state
-                        .preview
-                        .expand_stream(&frame.levels, &frame.colors)
-                        .to_vec()
+                if plan.mode == StreamMode::Compact {
+                    // expand_stream 返回 `[[u8;3]; 130]` 栈数组，直接借用即可。
+                    let mirror = state.preview.expand_stream(&frame.levels, &frame.colors);
+                    emit_led_frame(
+                        &app,
+                        &state,
+                        LedFrameSource::Stream,
+                        &mirror,
+                        levels,
+                        mode_name,
+                        false,
+                    );
                 } else {
-                    colors.clone()
-                };
-                emit_led_frame(
-                    &app,
-                    &state,
-                    LedFrameSource::Stream,
-                    &mirror,
-                    levels,
-                    mode_name,
-                    false,
-                );
+                    // 与 `nut108_audio::full_colors` 同序：先 109 颗键（按 KEY_BAND），
+                    // 再 21 颗锚点；复用缓冲只清空不重新分配。
+                    mirror_buf.clear();
+                    mirror_buf.extend(
+                        nut108_audio::KEY_BAND
+                            .iter()
+                            .map(|band| frame.colors[*band]),
+                    );
+                    mirror_buf.extend_from_slice(&frame.colors);
+                    emit_led_frame(
+                        &app,
+                        &state,
+                        LedFrameSource::Stream,
+                        &mirror_buf,
+                        levels,
+                        mode_name,
+                        false,
+                    );
+                }
             }
 
             match client.stream_frame(colors, levels) {
