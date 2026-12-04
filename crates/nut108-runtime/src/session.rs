@@ -653,14 +653,14 @@ impl<T: HidTransport> Session<T> {
         if bytes.len() > keymap::MAX_CHUNK_BYTES {
             return Err(Error::Protocol(format!("分块 {} 字节超过 28", bytes.len())));
         }
-        let mut payload = vec![
-            ViaCommand::DynamicKeymapSetBuffer.code(),
-            (offset >> 8) as u8,
-            offset as u8,
-            bytes.len() as u8,
-        ];
-        payload.extend_from_slice(bytes);
-        self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        // 栈上拼 payload：4 字节头 + ≤28 字节数据 = ≤32，正好一帧，不再分配 Vec。
+        let mut payload = [0u8; 4 + keymap::MAX_CHUNK_BYTES];
+        payload[0] = ViaCommand::DynamicKeymapSetBuffer.code();
+        payload[1] = (offset >> 8) as u8;
+        payload[2] = offset as u8;
+        payload[3] = bytes.len() as u8;
+        payload[4..4 + bytes.len()].copy_from_slice(bytes);
+        self.transact(&payload[..4 + bytes.len()], DEFAULT_TIMEOUT_MS)?;
         Ok(())
     }
 
@@ -804,14 +804,14 @@ impl<T: HidTransport> Session<T> {
                 bytes.len()
             )));
         }
-        let mut payload = vec![
-            ViaCommand::MacroSetBuffer.code(),
-            (offset >> 8) as u8,
-            offset as u8,
-            bytes.len() as u8,
-        ];
-        payload.extend_from_slice(bytes);
-        self.transact(&payload, DEFAULT_TIMEOUT_MS)?;
+        // 同 keymap 分块：4 字节头 + ≤28 字节数据，栈数组直接给 transact。
+        let mut payload = [0u8; 4 + keymap::MAX_CHUNK_BYTES];
+        payload[0] = ViaCommand::MacroSetBuffer.code();
+        payload[1] = (offset >> 8) as u8;
+        payload[2] = offset as u8;
+        payload[3] = bytes.len() as u8;
+        payload[4..4 + bytes.len()].copy_from_slice(bytes);
+        self.transact(&payload[..4 + bytes.len()], DEFAULT_TIMEOUT_MS)?;
         Ok(())
     }
 
