@@ -350,3 +350,17 @@ P1 未做项：前端 P1-4 的「空闲全景状态无此开销」与 P1-5 的�
 | 固件 F-P2-3 | `signalrgb_active` 静态位：indicators 的 `sync_mode()` 是唯一读 `rgb_matrix_config.mode` 的地方（每帧刷新），housekeeping 改读 `signalrgb_is_active()`；`0x25`/`0x26` 直接写位 | 桩头文件 `-fsyntax-only -Wall -Wextra` 三种宏组合通过 | 刷机后确认 `Fn` 切走灯效仍在 ≤1 帧内交还（电池/心跳恢复） |
 
 固件 F-P2-3 的取舍：housekeeping 跑得比 flush 频繁得多，缓存只由每帧的 indicators 钩子刷新，因此用户切走灯效后最多滞后一帧（16 ms）失效；这期间只可能少跑一次电池/心跳查询，肉眼无感。若要求零滞后，就得两处各读一次 mode，等于回到改动前。
+
+### 验证口径修正（2026-12-04 22:00）
+
+`crates/nut108-app/src/commands.rs` 整个模块被 `#[cfg(feature = "tauri")]` 门控，默认的 `cargo test --workspace` / `cargo clippy --workspace` **完全不编译它**。因此第一批 P1-5、第二批 P1-5/P1-6 以及本批 app 侧改动，此前只被「无 feature」的构建检查过（等于没检查）。
+
+复验命令（全部通过）：
+
+```bash
+cargo test -p nut108-app --features tauri            # 12 passed（含 keycode_catalog_has_no_duplicate_raw_values）
+cargo clippy -p nut108-app --features tauri --all-targets   # 0 告警
+cargo build --release -p nut108-app --features tauri        # LTO 配置下的完整产物
+```
+
+复验中修掉一个真实类型错误：`Vec::with_capacity(nut108_core::protocol::LOGICAL_LED_COUNT)` —— 该常量是 `u16`，需要 `usize::from(..)`。**后续改 `commands.rs` 必须带 `--features tauri` 验证。**
