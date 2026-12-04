@@ -9,9 +9,8 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
     ANCHOR_COUNT, ArrowLightStatus, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET,
-    REPORT_SIZE, SrgbCommand, ViaCommand, decode_device_status, decode_led_colors,
-    encode_arrow_light, encode_frame_commit, encode_led_colors_query, encode_levels,
-    encode_stream_packet, encode_write, validate_response,
+    REPORT_SIZE, SrgbCommand, ViaCommand, WRITE_SIZE, decode_device_status, decode_led_colors,
+    encode_arrow_light, encode_led_colors_query, encode_write, validate_response,
 };
 use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
@@ -417,25 +416,40 @@ impl<T: HidTransport> Session<T> {
         let mut writes = 0;
         for (index, chunk) in colors.chunks(MAX_LEDS_PER_PACKET).enumerate() {
             let start = index * MAX_LEDS_PER_PACKET;
-            let payload = encode_stream_packet(start as u16, chunk)?;
-            self.write_no_response(&payload)?;
+            // 直接按 `encode_write(encode_stream_packet(..))` 的字节布局写栈帧：
+            // 本路径 colors ≤ 130、chunk ≤ 9、start + count ≤ 130、payload ≤ 30，
+            // 两个编码函数里的长度/边界/空负载分支全都不可达，字节完全相同。
+            let mut frame = [0u8; WRITE_SIZE];
+            frame[1] = SrgbCommand::StreamRgbData.code();
+            frame[2] = start as u8;
+            frame[3] = chunk.len() as u8;
+            for (offset, color) in chunk.iter().enumerate() {
+                frame[4 + offset * 3..7 + offset * 3].copy_from_slice(color);
+            }
+            self.write_frame(&frame)?;
             writes += 1;
         }
         if let Some(levels) = levels {
-            self.write_no_response(&encode_levels(levels))?;
+            // 同上：`0x2B` + 21 段电平 = 22 字节，远小于一帧。
+            let mut frame = [0u8; WRITE_SIZE];
+            frame[1] = SrgbCommand::SetLevels.code();
+            frame[2..2 + levels.len()].copy_from_slice(levels);
+            self.write_frame(&frame)?;
             writes += 1;
         }
         if commit {
-            self.write_no_response(&encode_frame_commit())?;
+            let mut frame = [0u8; WRITE_SIZE];
+            frame[1] = SrgbCommand::FrameCommit.code();
+            self.write_frame(&frame)?;
             writes += 1;
         }
         self.drain_stream_errors()?;
         Ok(writes)
     }
 
-    fn write_no_response(&mut self, payload: &[u8]) -> Result<()> {
-        let frame = encode_write(payload)?;
-        if let Err(error) = self.transport.write(&frame) {
+    /// 写一整帧；失败语义与原 `write_no_response` 一致（传输错误即判死）。
+    fn write_frame(&mut self, frame: &[u8; WRITE_SIZE]) -> Result<()> {
+        if let Err(error) = self.transport.write(frame) {
             self.alive = false;
             return Err(error);
         }
@@ -555,7 +569,7 @@ impl<T: HidTransport> Session<T> {
     }
 
     fn read_all_led_colors_with(&mut self, window: usize, timeout_ms: u64) -> Result<Vec<[u8; 3]>> {
-        let plan = color_read_plan();
+        let plan = COLOR_READ_PLAN;
         let mut colors = Vec::with_capacity(LOGICAL_LED_COUNT as usize);
         let mut sent = 0usize;
         let mut received = 0usize;
@@ -816,17 +830,38 @@ impl<T: HidTransport> Session<T> {
     }
 }
 
-/// 130 颗逻辑灯的读色分页：`(start, count)`，末页 4 颗。
-fn color_read_plan() -> Vec<(u8, u8)> {
-    let mut plan = Vec::new();
-    let mut start = 0u16;
-    while start < LOGICAL_LED_COUNT {
-        let count = (LOGICAL_LED_COUNT - start).min(MAX_LEDS_PER_PACKET as u16) as u8;
-        plan.push((start as u8, count));
-        start += u16::from(count);
+/// 130 颗逻辑灯的读色分页：`(start, count)`，14 包 × 9 颗 + 末页 4 颗。
+///
+/// 固定表而不是每次现算：回读预览 30 fps 时每帧都要这份计划。
+const COLOR_READ_PLAN: [(u8, u8); 15] = [
+    (0, 9),
+    (9, 9),
+    (18, 9),
+    (27, 9),
+    (36, 9),
+    (45, 9),
+    (54, 9),
+    (63, 9),
+    (72, 9),
+    (81, 9),
+    (90, 9),
+    (99, 9),
+    (108, 9),
+    (117, 9),
+    (126, 4),
+];
+
+/// 编译期守住「表覆盖全部逻辑灯」：改 `LOGICAL_LED_COUNT` 或分页上限时这里先炸。
+const _: () = {
+    let mut index = 0;
+    let mut total = 0usize;
+    while index < COLOR_READ_PLAN.len() {
+        assert!(COLOR_READ_PLAN[index].1 as usize <= MAX_LEDS_PER_PACKET);
+        total += COLOR_READ_PLAN[index].1 as usize;
+        index += 1;
     }
-    plan
-}
+    assert!(total == LOGICAL_LED_COUNT as usize);
+};
 
 /// 26 字节 `[S,H]` 序列 → HS 列表。
 fn decode_hs(bytes: &[u8]) -> Result<Vec<HsColor>> {
@@ -1023,6 +1058,37 @@ mod tests {
         let colors = [[7u8, 8, 9]; LOGICAL_LED_COUNT as usize];
         let writes = session.write_stream_frame(&colors, None, true).unwrap();
         assert_eq!(writes, 16, "15 个颜色包 + 1 个提交");
+    }
+
+    /// 栈帧快路径必须与公共 `encode_write(encode_stream_packet(..))` 逐字节一致。
+    #[test]
+    fn stream_frames_match_public_encoders() {
+        let colors: Vec<[u8; 3]> = (0..LOGICAL_LED_COUNT)
+            .map(|index| [index as u8, (index * 2) as u8, (index * 3) as u8])
+            .collect();
+        let levels = [17u8; ANCHOR_COUNT as usize];
+        let mut session = Session::new(StreamingTransport::new([]));
+        session
+            .write_stream_frame(&colors, Some(&levels), true)
+            .expect("帧写入成功");
+        let written = session.transport.written;
+
+        let mut expected = Vec::new();
+        for (index, chunk) in colors.chunks(MAX_LEDS_PER_PACKET).enumerate() {
+            let payload = nut108_core::protocol::encode_stream_packet(
+                (index * MAX_LEDS_PER_PACKET) as u16,
+                chunk,
+            )
+            .unwrap();
+            expected.push(encode_write(&payload).unwrap());
+        }
+        expected.push(encode_write(&nut108_core::protocol::encode_levels(&levels)).unwrap());
+        expected.push(encode_write(&nut108_core::protocol::encode_frame_commit()).unwrap());
+
+        assert_eq!(written.len(), expected.len());
+        for (index, (got, want)) in written.iter().zip(expected.iter()).enumerate() {
+            assert_eq!(got, want, "第 {index} 帧");
+        }
     }
 
     #[test]
