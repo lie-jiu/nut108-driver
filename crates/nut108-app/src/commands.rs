@@ -1053,6 +1053,11 @@ fn led_preview_loop(app: AppHandle, state: AppState, stop: Arc<AtomicBool>, clie
         }
         match client.read_all_led_colors_pipelined(window) {
             Ok(colors) if colors.len() == 130 => {
+                // 停止标志可能刚在读帧期间置位：此时不能再发帧，
+                // 否则前端已经 clearLiveFrame 的画布会被这一帧重新点亮。
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
                 emit_led_frame(
                     &app,
                     &state,
@@ -1069,12 +1074,25 @@ fn led_preview_loop(app: AppHandle, state: AppState, stop: Arc<AtomicBool>, clie
             }
         }
         next += interval;
-        let now = Instant::now();
-        if next > now {
-            thread::sleep(next - now);
-        } else {
-            next = now;
+        if next <= Instant::now() {
+            // 落后太多（读帧超周期）就不要追帧，从当前时间重新起拍。
+            next = Instant::now();
         }
+        sleep_until(next, &stop);
+    }
+}
+
+/// 分段睡眠：2.4G 的 1 s 周期下也要能及时看到停止标志。
+fn sleep_until(deadline: Instant, stop: &AtomicBool) {
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return;
+        }
+        thread::sleep((deadline - now).min(Duration::from_millis(50)));
     }
 }
 

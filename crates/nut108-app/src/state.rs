@@ -160,12 +160,17 @@ pub struct LedPreviewSession {
 }
 
 impl LedPreviewSession {
-    /// 通知线程停止并等待退出。
+    /// 通知线程停止，**不 join**。
+    ///
+    /// 调用方是 Tauri 同步命令（跑在 UI 线程上），而回读线程最坏情况正卡在
+    /// 一次 130 颗 `0x2D` 读里（设备被写命令占用时能到数秒）。在这里 join
+    /// 会把窗口消息循环一起堵死 —— 表现就是点「关闭预览」后整个窗口未响应。
+    ///
+    /// 句柄丢弃即 detach：线程下一轮看到停止标志就退出，进程退出时由 OS 回收。
+    /// 循环里在发帧前还会再查一次标志，所以退出前不会补一帧把画布重新点亮。
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        let _ = self.thread.take();
     }
 }
 
