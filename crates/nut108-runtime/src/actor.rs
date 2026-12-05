@@ -105,6 +105,24 @@ pub enum Request {
         /// 回执：不一致的格数。
         reply: Sender<Result<usize>>,
     },
+    /// 写入上色层（`0x2F`，固件 69.2.0 起）。
+    ApplyPaintLayer {
+        /// 130 逻辑灯位 × 17 字节位图。
+        mask: Vec<u8>,
+        /// 130 个逻辑灯位的 H/S。
+        colors: Vec<HsColor>,
+        /// 是否启用。
+        enabled: bool,
+        /// 回执。
+        reply: Sender<Result<()>>,
+    },
+    /// 清空上色层，并把图层开关恢复到 `enabled`。
+    ClearPaintLayer {
+        /// 清空后是否保持启用。
+        enabled: bool,
+        /// 回执。
+        reply: Sender<Result<()>>,
+    },
     /// 读原始宏缓冲。
     ReadMacros(Sender<Result<Vec<u8>>>),
     /// 写宏缓冲并读回比对（完整写事务）。
@@ -367,6 +385,56 @@ impl<T: HidTransport> Actor<T> {
             let readback = actor.session.read_rgb_record(record)?;
             Ok(readback.iter().filter(|cell| **cell != color).count())
         })
+    }
+
+    /// 上色层能力检查：老固件没有 `0x2F`，直接报错让 UI 提示升级。
+    fn ensure_paint_layer(&self) -> Result<()> {
+        let capabilities = self
+            .capabilities
+            .as_ref()
+            .ok_or_else(|| Error::DeviceBusy("设备尚未握手".into()))?;
+        if !capabilities.supports_paint_layer {
+            return Err(Error::Protocol(
+                "固件不支持上色层（需要 69.2.0 及以上）".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// 写上色层。律动推流期间（`Servicing`）也允许写，actor 串行保证不会插进
+    /// `0x24` → `0x2A` 的帧中间；写完后下一帧覆写即生效。
+    fn apply_paint_layer(
+        &mut self,
+        mask: Vec<u8>,
+        colors: Vec<HsColor>,
+        enabled: bool,
+    ) -> Result<()> {
+        if !matches!(self.state, DeviceState::Ready | DeviceState::Servicing) {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.ensure_paint_layer()?;
+        let result = self.session.apply_paint_layer(&mask, &colors, enabled);
+        self.finish_paint_io(result)
+    }
+
+    /// 清空上色层，并把图层开关恢复到 `enabled`。
+    fn clear_paint_layer(&mut self, enabled: bool) -> Result<()> {
+        if !matches!(self.state, DeviceState::Ready | DeviceState::Servicing) {
+            return Err(Error::DeviceBusy(format!("当前状态 {:?}", self.state)));
+        }
+        self.ensure_paint_layer()?;
+        let result = self.session.clear_paint_layer(enabled);
+        self.finish_paint_io(result)
+    }
+
+    /// 上色层写失败时若传输已死，立即收敛到断开并停推流（与帧推流一致），
+    /// 避免快照停在 Ready 让 UI 误以为设备还在。
+    fn finish_paint_io(&mut self, result: Result<()>) -> Result<()> {
+        if result.is_err() && !self.session.is_alive() {
+            self.streaming = None;
+            self.set_state(DeviceState::Disconnected);
+        }
+        result
     }
 
     /// 通用写事务：进入 `Servicing`，执行，必然离开。
@@ -788,6 +856,17 @@ impl<T: HidTransport> Actor<T> {
             } => {
                 let _ = reply.send(self.fill_rgb_record(record, color, save));
             }
+            Request::ApplyPaintLayer {
+                mask,
+                colors,
+                enabled,
+                reply,
+            } => {
+                let _ = reply.send(self.apply_paint_layer(mask, colors, enabled));
+            }
+            Request::ClearPaintLayer { enabled, reply } => {
+                let _ = reply.send(self.clear_paint_layer(enabled));
+            }
             Request::ReadMacros(reply) => {
                 let _ = reply.send(self.read_macros());
             }
@@ -1059,6 +1138,26 @@ impl RuntimeClient {
             save,
             reply,
         })
+    }
+
+    /// 写入上色层（固件 69.2.0 起）。
+    pub fn apply_paint_layer(
+        &self,
+        mask: Vec<u8>,
+        colors: Vec<HsColor>,
+        enabled: bool,
+    ) -> Result<()> {
+        self.call(|reply| Request::ApplyPaintLayer {
+            mask,
+            colors,
+            enabled,
+            reply,
+        })
+    }
+
+    /// 清空上色层，并把图层开关恢复到 `enabled`。
+    pub fn clear_paint_layer(&self, enabled: bool) -> Result<()> {
+        self.call(|reply| Request::ClearPaintLayer { enabled, reply })
     }
 
     /// 发一帧原始命令并返回完整响应（排查用）。

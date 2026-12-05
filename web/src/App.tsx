@@ -48,12 +48,29 @@ const IDLE_KEY_HSL: [number, number, number] = [0.58, 0.05, 0.18];
 const ANCHOR_START = 126;
 const ANCHOR_COUNT = 21;
 
-function anchorColorsOf(cells: Array<{ h: number; s: number }> | null): string[] {
-  if (!cells) {
+function anchorColorsOf(
+  cells: Array<{ h: number; s: number }> | null,
+  paintLocked: boolean[] | null = null,
+  paintColors: Array<{ h: number; s: number }> | null = null,
+  paintEnabled = false,
+): string[] {
+  const hasPaintedAnchor =
+    paintEnabled &&
+    paintLocked !== null &&
+    Array.from({ length: ANCHOR_COUNT }, (_, index) => paintLocked[ANCHOR_START + index]).some(
+      Boolean,
+    );
+  // 没有基础帧色、也没有锁定锚点时返回空数组，交给 3D 的默认彩虹/空闲色；
+  // 否则会把整条侧灯条刷成黑色。
+  if (!cells && !hasPaintedAnchor) {
     return [];
   }
   return Array.from({ length: ANCHOR_COUNT }, (_, index) => {
-    const color = cells[ANCHOR_START + index];
+    const cell = ANCHOR_START + index;
+    const color =
+      paintEnabled && paintLocked?.[cell]
+        ? paintColors?.[cell]
+        : cells?.[cell];
     if (!color || color.s === 0) {
       return "#1a1a1a";
     }
@@ -112,6 +129,9 @@ export default function App() {
   const selectedKey = useWorkspace((state) => state.selectedKey);
   const setSelectedKey = useWorkspace((state) => state.setSelectedKey);
   const rgbDraft = useWorkspace((state) => state.rgbDraft);
+  const paintLocked = useWorkspace((state) => state.paintLocked);
+  const paintEnabled = useWorkspace((state) => state.paintEnabled);
+  const paintColor = useWorkspace((state) => state.paintColor);
   const arrowLightColor = useWorkspace((state) => state.arrowLightColor);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,23 +183,34 @@ export default function App() {
 
   const colorOf = useCallback(
     (key: KeyboardKey): string => {
+      if (paintEnabled && paintLocked[key.matrixCell]) {
+        return hsToCss(rgbDraft?.[key.matrixCell] ?? paintColor);
+      }
       const cell = displayRgb?.[key.matrixCell];
       return cell ? hsToCss(cell) : IDLE_KEY_COLOR;
     },
-    [displayRgb],
+    [displayRgb, paintEnabled, paintLocked, rgbDraft, paintColor],
   );
 
   const colorOfHsl = useCallback(
     (key: KeyboardKey): [number, number, number] => {
+      if (paintEnabled && paintLocked[key.matrixCell]) {
+        return hsToHsl(rgbDraft?.[key.matrixCell] ?? paintColor);
+      }
       const cell = displayRgb?.[key.matrixCell];
       return cell ? hsToHsl(cell) : IDLE_KEY_HSL;
     },
-    [displayRgb],
+    [displayRgb, paintEnabled, paintLocked, rgbDraft, paintColor],
   );
 
   // 灯条纹理按内容复用：涂一颗键也会让 displayRgb 换新数组，但 21 个锚点色没变。
   // 用内容 key 做记忆，内容相同就返回同一份数组，Case 不会 dispose 再重建 4 张纹理。
-  const anchorKey = anchorColorsOf(displayRgb).join("\u0000");
+  const anchorKey = anchorColorsOf(
+    displayRgb,
+    paintLocked,
+    rgbDraft,
+    paintEnabled,
+  ).join("\u0000");
   const anchorColors = useMemo(
     () => (anchorKey === "" ? [] : anchorKey.split("\u0000")),
     [anchorKey],
@@ -258,7 +289,7 @@ export default function App() {
   const hint = !deviceReady
     ? "未连接 · 当前是预览模式；顶部「连接键盘」后即可写入。"
     : painting
-      ? "点键帽即用画笔颜色涂色；改完在底栏点「写入 147 格」才落盘。"
+      ? "点键帽即涂色并锁定；上色层实时下发，动态灯效/律动不会改掉这些键。"
       : lightingMode === "rhythm"
         ? "音乐律动由系统输出回环驱动；底栏可启停、暂停和调参。"
         : selectedKey === null

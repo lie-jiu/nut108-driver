@@ -791,6 +791,7 @@ fn probe(json: bool) -> Result<()> {
         println!("装饰灯      0x2C {}", caps.supports_arrow_light);
         println!("读色        0x2D {}", caps.supports_led_readback);
         println!("状态        0x2E {}", caps.supports_device_status);
+        println!("上色层      0x2F {}", caps.supports_paint_layer);
         println!("层数        {}", caps.layers);
         println!(
             "宏          {} 条 / {} 字节",

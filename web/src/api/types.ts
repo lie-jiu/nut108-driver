@@ -192,6 +192,8 @@ export interface DeviceCapabilities {
   supports_led_readback: boolean;
   /** 69.1.0 起：`0x2E` 设备状态（电量/连接方式）。 */
   supports_device_status: boolean;
+  /** 69.2.0 起：`0x2F` 上色层，动态灯效/律动不改变锁定键。 */
+  supports_paint_layer: boolean;
 }
 
 export type ConnectionKind = "usb" | "bluetooth" | "wireless24" | "unknown";

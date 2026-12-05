@@ -4,6 +4,7 @@
 //! 与官方 Web Driver 前端封装（见 `docs/baseline/official-web-driver.md`）。
 
 use crate::error::{Error, Result};
+use crate::types::HsColor;
 
 /// `0x342D`：WEIKAV / LEKU。
 pub const VENDOR_ID: u16 = 0x342D;
@@ -153,6 +154,8 @@ pub enum SrgbCommand {
     GetLedColors = 0x2D,
     /// 读设备状态：电量 / 连接方式 / 接管标志（69.1.0 起）。
     GetDeviceStatus = 0x2E,
+    /// 上色层：锁定键在动态灯效/律动之后逐帧覆写（69.2.0 起）。
+    SetPaintLayer = 0x2F,
 }
 
 impl SrgbCommand {
@@ -180,9 +183,139 @@ impl SrgbCommand {
             0x2C => Self::SetArrowLight,
             0x2D => Self::GetLedColors,
             0x2E => Self::GetDeviceStatus,
+            0x2F => Self::SetPaintLayer,
             _ => return None,
         })
     }
+}
+
+/// `0x2F` 的子操作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PaintLayerOp {
+    /// 写 130 bit 位图，一次发完。
+    SetMask = 0,
+    /// 写颜色（H/S），单包最多 [`PAINT_LEDS_PER_PACKET`] 颗。
+    SetColors = 1,
+    /// 清空 mask 与颜色。
+    Clear = 2,
+    /// 启停上色层，不清数据。
+    Enable = 3,
+}
+
+/// `0x2F` 的响应状态（`response[2]`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PaintLayerStatus {
+    /// 成功。
+    Ok = 0,
+    /// `start + count > 130`。
+    Bounds = 253,
+    /// 单包数量超限或请求过短。
+    LedCount = 254,
+    /// 未知子操作。
+    UnknownOp = 255,
+}
+
+impl PaintLayerStatus {
+    /// 由响应字节反查。
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Ok),
+            253 => Some(Self::Bounds),
+            254 => Some(Self::LedCount),
+            255 => Some(Self::UnknownOp),
+            _ => None,
+        }
+    }
+}
+
+/// 130 个逻辑灯位的 mask 字节数（17 字节 = 136 bit，末 6 bit 未用）。
+pub const PAINT_MASK_BYTES: usize = 17;
+/// 0x2F 颜色单包上限：4 字节头 + 14 × 2 字节 H/S = 32。
+pub const PAINT_LEDS_PER_PACKET: usize = 14;
+
+/// 编码 `0x2F` 写 mask。
+pub fn encode_paint_mask(mask: &[u8]) -> Result<Vec<u8>> {
+    if mask.len() != PAINT_MASK_BYTES {
+        return Err(Error::Protocol(format!(
+            "上色层 mask 需要 {PAINT_MASK_BYTES} 字节，收到 {}",
+            mask.len()
+        )));
+    }
+    let mut payload = Vec::with_capacity(2 + PAINT_MASK_BYTES);
+    payload.push(SrgbCommand::SetPaintLayer.code());
+    payload.push(PaintLayerOp::SetMask as u8);
+    payload.extend_from_slice(mask);
+    Ok(payload)
+}
+
+/// 编码 `0x2F` 写一段颜色：`[0x2F, 1, start, count, H,S, ...]`。
+pub fn encode_paint_colors(start: u8, colors: &[HsColor]) -> Result<Vec<u8>> {
+    if colors.is_empty() {
+        return Err(Error::Protocol("上色层颜色包不能为空".into()));
+    }
+    if colors.len() > PAINT_LEDS_PER_PACKET {
+        return Err(Error::Protocol(format!(
+            "上色层单包 {} 颗，超过 {PAINT_LEDS_PER_PACKET}",
+            colors.len()
+        )));
+    }
+    if u16::from(start) + colors.len() as u16 > LOGICAL_LED_COUNT {
+        return Err(Error::Protocol(format!(
+            "上色层区间 {start}..{} 超出上限 {LOGICAL_LED_COUNT}",
+            u16::from(start) + colors.len() as u16
+        )));
+    }
+    let mut payload = Vec::with_capacity(4 + colors.len() * 2);
+    payload.extend_from_slice(&[
+        SrgbCommand::SetPaintLayer.code(),
+        PaintLayerOp::SetColors as u8,
+        start,
+        colors.len() as u8,
+    ]);
+    for color in colors {
+        payload.push(color.h);
+        payload.push(color.s);
+    }
+    Ok(payload)
+}
+
+/// 编码 `0x2F` 清空上色层。
+#[must_use]
+pub fn encode_paint_clear() -> [u8; 2] {
+    [SrgbCommand::SetPaintLayer.code(), PaintLayerOp::Clear as u8]
+}
+
+/// 编码 `0x2F` 启停上色层。
+#[must_use]
+pub fn encode_paint_enable(enabled: bool) -> [u8; 3] {
+    [
+        SrgbCommand::SetPaintLayer.code(),
+        PaintLayerOp::Enable as u8,
+        u8::from(enabled),
+    ]
+}
+
+/// 解码 `0x2F` 响应，返回 `(op, status)`。
+pub fn decode_paint_response(response: &[u8]) -> Result<(u8, PaintLayerStatus)> {
+    if response.len() != REPORT_SIZE {
+        return Err(Error::Protocol(format!(
+            "0x2F 响应 {} 字节，期望 {REPORT_SIZE}",
+            response.len()
+        )));
+    }
+    if response[0] != SrgbCommand::SetPaintLayer.code() {
+        return Err(Error::Protocol(format!(
+            "0x2F 响应命令号 {:#04x} 不符",
+            response[0]
+        )));
+    }
+    let op = response[1];
+    let status = PaintLayerStatus::from_code(response[2])
+        .ok_or_else(|| Error::Protocol(format!("0x2F 响应状态 {} 未知", response[2])))?;
+    Ok((op, status))
 }
 
 /// `0x2D` 的响应状态（`response[3]`）。
@@ -532,11 +665,11 @@ mod tests {
 
     #[test]
     fn srgb_command_round_trips() {
-        for code in 0x21u8..=0x2E {
+        for code in 0x21u8..=0x2F {
             let cmd = SrgbCommand::from_code(code).expect("已知命令");
             assert_eq!(cmd.code(), code);
         }
-        assert!(SrgbCommand::from_code(0x2F).is_none());
+        assert!(SrgbCommand::from_code(0x30).is_none());
     }
 
     #[test]
@@ -670,6 +803,49 @@ mod tests {
         assert_eq!(encoded.len(), 22);
         assert_eq!((encoded[0], encoded[21]), (0x2B, 7));
         assert_eq!(encode_frame_commit(), [0x2A]);
+    }
+
+    #[test]
+    fn paint_layer_encoders_match_wire_format() {
+        let mut mask = [0u8; PAINT_MASK_BYTES];
+        mask[0] = 0b0000_0101;
+        let encoded = encode_paint_mask(&mask).unwrap();
+        assert_eq!(encoded.len(), 2 + PAINT_MASK_BYTES);
+        assert_eq!((encoded[0], encoded[1]), (0x2F, 0));
+        assert_eq!(&encoded[2..], &mask);
+
+        let colors = [HsColor::new(10, 20), HsColor::new(30, 40)];
+        let encoded = encode_paint_colors(7, &colors).unwrap();
+        assert_eq!(encoded, vec![0x2F, 1, 7, 2, 10, 20, 30, 40]);
+        assert!(encode_paint_colors(0, &[]).is_err());
+        assert!(encode_paint_colors(0, &[HsColor::new(0, 0); 15]).is_err());
+        assert!(encode_paint_colors(129, &colors).is_err(), "129+2 越界");
+
+        assert_eq!(encode_paint_clear(), [0x2F, 2]);
+        assert_eq!(encode_paint_enable(true), [0x2F, 3, 1]);
+        assert_eq!(encode_paint_enable(false), [0x2F, 3, 0]);
+
+        let mut resp = [0u8; REPORT_SIZE];
+        resp[0] = 0x2F;
+        resp[1] = 1;
+        resp[2] = 0;
+        assert_eq!(
+            decode_paint_response(&resp).unwrap(),
+            (1, PaintLayerStatus::Ok)
+        );
+        for (code, status) in [
+            (253, PaintLayerStatus::Bounds),
+            (254, PaintLayerStatus::LedCount),
+            (255, PaintLayerStatus::UnknownOp),
+        ] {
+            resp[2] = code;
+            assert_eq!(decode_paint_response(&resp).unwrap().1, status);
+        }
+        resp[2] = 7;
+        assert!(decode_paint_response(&resp).is_err(), "未知状态必须报错");
+        resp[0] = 0x2E;
+        resp[2] = 0;
+        assert!(decode_paint_response(&resp).is_err(), "命令号不符必须报错");
     }
 
     #[test]

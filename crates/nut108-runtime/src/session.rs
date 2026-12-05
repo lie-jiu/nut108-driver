@@ -9,8 +9,10 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, bytes_per_layer, decode, encode, layer_offset, plan_chunks};
 use nut108_core::protocol::{
     ANCHOR_COUNT, ArrowLightStatus, DEFAULT_TIMEOUT_MS, LOGICAL_LED_COUNT, MAX_LEDS_PER_PACKET,
-    REPORT_SIZE, SrgbCommand, ViaCommand, WRITE_SIZE, decode_device_status, decode_led_colors,
-    encode_arrow_light, encode_led_colors_query, encode_write, validate_response,
+    PAINT_LEDS_PER_PACKET, PAINT_MASK_BYTES, PaintLayerStatus, REPORT_SIZE, SrgbCommand,
+    ViaCommand, WRITE_SIZE, decode_device_status, decode_led_colors, decode_paint_response,
+    encode_arrow_light, encode_led_colors_query, encode_paint_clear, encode_paint_colors,
+    encode_paint_enable, encode_paint_mask, encode_write, validate_response,
 };
 use nut108_core::rgb;
 use nut108_core::transport::{HidTransport, TransportInfo};
@@ -517,6 +519,67 @@ impl<T: HidTransport> Session<T> {
                 "0x2C 响应状态 {} 未知",
                 response[2]
             ))),
+        }
+    }
+
+    /// 写入上色层（`0x2F`，69.2.0 起）。
+    ///
+    /// mask 是 130 个逻辑灯位的 17 字节位图；colors 是同一套逻辑序的 130 个
+    /// H/S。只写固件 RAM，不碰 EEPROM。颜色按每包 14 颗拆包。
+    pub fn apply_paint_layer(
+        &mut self,
+        mask: &[u8],
+        colors: &[HsColor],
+        enabled: bool,
+    ) -> Result<()> {
+        if mask.len() != PAINT_MASK_BYTES {
+            return Err(Error::Protocol(format!(
+                "上色层 mask 需要 {PAINT_MASK_BYTES} 字节，收到 {}",
+                mask.len()
+            )));
+        }
+        // 130 位之后没有灯位；高 6 位必须为 0，避免主机把越界位误发给固件。
+        if mask[PAINT_MASK_BYTES - 1] & 0b1111_1100 != 0 {
+            return Err(Error::Protocol("上色层 mask 超出 130 个灯位".into()));
+        }
+        if colors.len() != LOGICAL_LED_COUNT as usize {
+            return Err(Error::Protocol(format!(
+                "上色层颜色需要 {LOGICAL_LED_COUNT} 颗，收到 {}",
+                colors.len()
+            )));
+        }
+
+        self.paint_transact(&encode_paint_mask(mask)?, 0)?;
+        for (index, chunk) in colors.chunks(PAINT_LEDS_PER_PACKET).enumerate() {
+            let start = (index * PAINT_LEDS_PER_PACKET) as u8;
+            self.paint_transact(&encode_paint_colors(start, chunk)?, 1)?;
+        }
+        self.paint_transact(&encode_paint_enable(enabled), 3)?;
+        Ok(())
+    }
+
+    /// 清空固件里的上色层，并把图层开关恢复到 `enabled`。
+    ///
+    /// 固件 `CLEAR` 会把图层重新置为启用，这里显式补一帧 `ENABLE`，
+    /// 不让主机侧开关状态依赖 UI 后续补发。
+    pub fn clear_paint_layer(&mut self, enabled: bool) -> Result<()> {
+        self.paint_transact(&encode_paint_clear(), 2)?;
+        self.paint_transact(&encode_paint_enable(enabled), 3)
+    }
+
+    fn paint_transact(&mut self, payload: &[u8], expected_op: u8) -> Result<()> {
+        let response = self.transact(payload, DEFAULT_TIMEOUT_MS)?;
+        let (op, status) = decode_paint_response(&response)?;
+        if op != expected_op {
+            return Err(Error::Protocol(format!(
+                "0x2F 响应子操作 {op} 与请求 {expected_op} 不符"
+            )));
+        }
+        match status {
+            PaintLayerStatus::Ok => Ok(()),
+            PaintLayerStatus::Bounds => Err(Error::Protocol("上色层区间越界".into())),
+            PaintLayerStatus::LedCount => Err(Error::Protocol("上色层单包数量超限".into())),
+            PaintLayerStatus::UnknownOp => Err(Error::Protocol("固件不认识该上色层子操作".into())),
         }
     }
 
@@ -1101,6 +1164,45 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code(), "protocol");
         assert!(error.to_string().contains("253"));
+    }
+
+    #[test]
+    fn paint_layer_splits_colors_and_checks_status() {
+        let mut script = vec![Step::response(0x2F, &[(1, 0), (2, 0)])];
+        for _ in 0..10 {
+            script.push(Step::response(0x2F, &[(1, 1), (2, 0)]));
+        }
+        script.push(Step::response(0x2F, &[(1, 3), (2, 0)]));
+
+        let mut session = Session::new(ScriptedTransport::new(script));
+        let colors = vec![HsColor::new(9, 8); 130];
+        let mut mask = [0u8; PAINT_MASK_BYTES];
+        mask[0] = 1;
+        session
+            .apply_paint_layer(&mask, &colors, true)
+            .expect("上色层写入成功");
+
+        let written = session.transport.written();
+        assert_eq!(written.len(), 12, "1 mask + 10 color + 1 enable");
+        assert_eq!(&written[0][1..3], &[0x2F, 0]);
+        assert_eq!(&written[1][1..5], &[0x2F, 1, 0, 14]);
+        assert_eq!(&written[10][1..5], &[0x2F, 1, 126, 4]);
+        assert_eq!(&written[11][1..4], &[0x2F, 3, 1]);
+    }
+
+    #[test]
+    fn clear_paint_layer_restores_enable_state() {
+        let script = vec![
+            Step::response(0x2F, &[(1, 2), (2, 0)]),
+            Step::response(0x2F, &[(1, 3), (2, 0)]),
+        ];
+        let mut session = Session::new(ScriptedTransport::new(script));
+        session.clear_paint_layer(true).expect("清空并恢复启用");
+
+        let written = session.transport.written();
+        assert_eq!(written.len(), 2, "CLEAR + ENABLE");
+        assert_eq!(&written[0][1..3], &[0x2F, 2]);
+        assert_eq!(&written[1][1..4], &[0x2F, 3, 1]);
     }
 
     #[test]

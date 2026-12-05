@@ -102,6 +102,9 @@ const state = {
     h: Math.round((cell * 255) / MATRIX_CELLS),
     s: 200,
   })) as HsColor[],
+  /** 上色层：17 字节 mask + 130 颗逻辑灯颜色；mock 只存不算。 */
+  paintMask: new Array<number>(17).fill(0) as number[],
+  paintColors: Array.from({ length: 130 }, () => ({ h: 0, s: 0 })) as HsColor[],
   macros: [
     [
       { kind: "tap", keycode: 0x0b },
@@ -274,6 +277,7 @@ const capabilities: DeviceCapabilities = {
   supports_arrow_light: true,
   supports_led_readback: true,
   supports_device_status: true,
+  supports_paint_layer: true,
 };
 
 function snapshot(): Snapshot {
@@ -654,6 +658,31 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       state.rgb = [...cells];
       emit("rgb-updated", { mismatched: 0 });
       return { mismatched: 0 } as T;
+    }
+    case "apply_paint_layer": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      const mask = (args?.["mask"] as number[] | undefined) ?? [];
+      const colors = (args?.["colors"] as HsColor[] | undefined) ?? [];
+      if (mask.length !== 17) {
+        fail("protocol", "上色层 mask 需要 17 字节");
+      }
+      if (colors.length !== 130) {
+        fail("protocol", "上色层颜色需要 130 颗");
+      }
+      state.paintMask = [...mask];
+      state.paintColors = [...colors];
+      emit("paint-layer-updated", { enabled: Boolean(args?.["enabled"]) });
+      return null as T;
+    }
+    case "clear_paint_layer": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      state.paintMask = new Array<number>(17).fill(0) as number[];
+      state.paintColors = Array.from({ length: 130 }, () => ({ h: 0, s: 0 })) as HsColor[];
+      return null as T;
     }
     case "read_macros": {
       const payload: MacroView = {

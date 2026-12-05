@@ -50,6 +50,8 @@ pub fn run() {
             commands::read_led_colors,
             commands::read_rgb,
             commands::apply_rgb,
+            commands::apply_paint_layer,
+            commands::clear_paint_layer,
             commands::read_macros,
             commands::write_macros,
             commands::read_sleep,

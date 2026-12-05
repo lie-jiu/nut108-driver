@@ -26,6 +26,10 @@ export interface UiPreferences {
 
 interface PersistedPreferences extends UiPreferences {
   lightingMode?: LightingModeKey;
+  /** 上色层：147 格锁定标记与颜色；主机侧持久化，连接后重推固件。 */
+  paintLocked?: boolean[];
+  paintEnabled?: boolean;
+  rgbDraft?: HsColor[] | null;
 }
 
 const STORAGE_KEY = "nut108.workspace";
@@ -128,11 +132,52 @@ function initialMode(): LightingModeKey {
   return "effect:2";
 }
 
+function isHsColor(value: unknown): value is HsColor {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const color = value as Partial<HsColor>;
+  return (
+    typeof color.h === "number" &&
+    Number.isInteger(color.h) &&
+    color.h >= 0 &&
+    color.h <= 255 &&
+    typeof color.s === "number" &&
+    Number.isInteger(color.s) &&
+    color.s >= 0 &&
+    color.s <= 255
+  );
+}
+
+function savedPaintLocked(): boolean[] {
+  const saved = readSaved().paintLocked;
+  if (!Array.isArray(saved) || saved.length !== MATRIX_CELLS) {
+    return new Array<boolean>(MATRIX_CELLS).fill(false);
+  }
+  return saved.map((value) => value === true);
+}
+
+function savedPaintEnabled(): boolean {
+  return readSaved().paintEnabled !== false;
+}
+
+function savedRgbDraft(): HsColor[] | null {
+  const saved = readSaved().rgbDraft;
+  if (!Array.isArray(saved) || saved.length !== MATRIX_CELLS || !saved.every(isHsColor)) {
+    return null;
+  }
+  return saved;
+}
+
 interface WorkspaceStore extends UiPreferences {
   lightingMode: LightingModeKey;
   selectedKey: number | null;
   /** 逐键上色草稿；null 表示还没读过记录 0。 */
   rgbDraft: HsColor[] | null;
+  /** 上色层锁定标记：true = 该矩阵格在动态灯效/律动下保持固定。 */
+  paintLocked: boolean[];
+  /** 上色层总开关。 */
+  paintEnabled: boolean;
   paintColor: HsColor;
   /** 当前预览的记录号；只有 0 可写。 */
   rgbRecord: number;
@@ -151,6 +196,9 @@ interface WorkspaceStore extends UiPreferences {
   setPaintColor: (color: HsColor) => void;
   setRgbRecord: (record: number) => void;
   paintKey: (matrixCell: number, color?: HsColor) => void;
+  /** 解除单格锁定（颜色保留）。 */
+  unlockKey: (matrixCell: number) => void;
+  setPaintEnabled: (enabled: boolean) => void;
   fillRgb: (color: HsColor) => void;
   clearRgb: () => void;
   resetPreferences: () => void;
@@ -166,7 +214,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...initialPrefs,
   lightingMode: initialMode(),
   selectedKey: null,
-  rgbDraft: null,
+  rgbDraft: savedRgbDraft(),
+  paintLocked: savedPaintLocked(),
+  paintEnabled: savedPaintEnabled(),
   paintColor: { h: 8, s: 220 },
   rgbRecord: 0,
 
@@ -219,18 +269,41 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     set((state) => {
       const next = state.rgbDraft ? [...state.rgbDraft] : emptyRgb();
       next[matrixCell] = paint;
-      return { rgbDraft: next };
+      const locked = [...state.paintLocked];
+      locked[matrixCell] = true;
+      return { rgbDraft: next, paintLocked: locked };
     });
   },
+  unlockKey: (matrixCell) => {
+    set((state) => {
+      const locked = [...state.paintLocked];
+      locked[matrixCell] = false;
+      return { paintLocked: locked };
+    });
+  },
+  setPaintEnabled: (enabled) => {
+    set({ paintEnabled: enabled });
+  },
   fillRgb: (color) => {
-    set({ rgbDraft: new Array<HsColor>(MATRIX_CELLS).fill(color) });
+    set({
+      rgbDraft: new Array<HsColor>(MATRIX_CELLS).fill(color),
+      paintLocked: new Array<boolean>(MATRIX_CELLS).fill(true),
+    });
   },
   clearRgb: () => {
-    set({ rgbDraft: emptyRgb() });
+    set({
+      rgbDraft: emptyRgb(),
+      paintLocked: new Array<boolean>(MATRIX_CELLS).fill(false),
+    });
   },
   resetPreferences: () => {
     const prefs = defaultPreferences();
-    set({ ...prefs });
+    set({
+      ...prefs,
+      rgbDraft: null,
+      paintLocked: new Array<boolean>(MATRIX_CELLS).fill(false),
+      paintEnabled: true,
+    });
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -239,9 +312,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
 }));
 
-// 偏好即时落盘；灯效模式也一起记住，下次启动保持同一套配置。
-// 选中键、RGB 草稿等高频字段不落盘，避免每点一次键都写 localStorage。
-/** 9 个持久化字段逐项比对：全等就不用 stringify，更不用写盘。 */
+// 偏好即时落盘；灯效模式与上色层也一起记住，下次启动保持同一套配置。
+// 上色层是主机侧真相：连接后重推固件，所以必须持久化。
+/** 逐项比对：全等就不用 stringify，更不用写盘。 */
 function samePreferences(a: PersistedPreferences, b: PersistedPreferences): boolean {
   return (
     a.viewMode === b.viewMode &&
@@ -252,7 +325,10 @@ function samePreferences(a: PersistedPreferences, b: PersistedPreferences): bool
     a.effectsExpanded === b.effectsExpanded &&
     a.arrowLightColor === b.arrowLightColor &&
     a.previewGain === b.previewGain &&
-    a.lightingMode === b.lightingMode
+    a.lightingMode === b.lightingMode &&
+    a.paintEnabled === b.paintEnabled &&
+    JSON.stringify(a.paintLocked) === JSON.stringify(b.paintLocked) &&
+    JSON.stringify(a.rgbDraft) === JSON.stringify(b.rgbDraft)
   );
 }
 
@@ -268,6 +344,9 @@ useWorkspace.subscribe((state) => {
     arrowLightColor: state.arrowLightColor,
     previewGain: state.previewGain,
     lightingMode: state.lightingMode,
+    paintLocked: state.paintLocked,
+    paintEnabled: state.paintEnabled,
+    rgbDraft: state.rgbDraft,
   };
   if (lastPersisted && samePreferences(lastPersisted, payload)) {
     return;

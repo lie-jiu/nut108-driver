@@ -157,6 +157,10 @@ interface AppStore {
   pulseArrowLight: (action: ArrowLightAction) => Promise<boolean>;
   readRgb: (record: number) => Promise<void>;
   applyRgb: (cells: HsColor[], save: boolean) => Promise<void>;
+  /** 推送上色层（固件 69.2.0+）；mask 17 字节，colors 130 颗逻辑灯。 */
+  applyPaintLayer: (mask: number[], colors: HsColor[], enabled: boolean) => Promise<boolean>;
+  /** 清空固件里的上色层，并把图层开关恢复到 `enabled`。 */
+  clearPaintLayer: (enabled: boolean) => Promise<boolean>;
   readMacros: () => Promise<void>;
   writeMacros: (macros: MacroAction[][]) => Promise<void>;
   writeSleep: (minutes: number) => Promise<void>;
@@ -636,6 +640,26 @@ export const useApp = create<AppStore>((set, get) => {
         }
       } catch (error) {
         failure(error);
+      }
+    },
+
+    applyPaintLayer: async (mask, colors, enabled) => {
+      try {
+        await call<null>("apply_paint_layer", { mask, colors, enabled });
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
+      }
+    },
+
+    clearPaintLayer: async (enabled) => {
+      try {
+        await call<null>("clear_paint_layer", { enabled });
+        return true;
+      } catch (error) {
+        failure(error);
+        return false;
       }
     },
 

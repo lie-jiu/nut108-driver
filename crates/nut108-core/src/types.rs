@@ -377,6 +377,8 @@ pub struct DeviceCapabilities {
     pub supports_led_readback: bool,
     /// 是否支持 `0x2E` 设备状态（69.1.0 起）。
     pub supports_device_status: bool,
+    /// 是否支持 `0x2F` 上色层（69.2.0 起）：动态灯效/律动不会改变锁定键。
+    pub supports_paint_layer: bool,
 }
 
 impl DeviceCapabilities {
@@ -398,6 +400,7 @@ impl DeviceCapabilities {
             supports_arrow_light: false,
             supports_led_readback: false,
             supports_device_status: false,
+            supports_paint_layer: false,
         }
     }
 
@@ -414,6 +417,7 @@ impl DeviceCapabilities {
         self.supports_arrow_light = version >= FirmwareVersion(69, 0, 3);
         self.supports_led_readback = version >= FirmwareVersion(69, 1, 0);
         self.supports_device_status = version >= FirmwareVersion(69, 1, 0);
+        self.supports_paint_layer = version >= FirmwareVersion(69, 2, 0);
     }
 
     /// 通道是否可写。
@@ -524,6 +528,16 @@ mod tests {
         caps.apply_signalrgb_version(FirmwareVersion(69, 1, 0));
         assert!(caps.supports_led_readback);
         assert!(caps.supports_device_status);
+    }
+
+    #[test]
+    fn paint_layer_requires_firmware_69_2_0() {
+        let mut caps = DeviceCapabilities::v0_1(FirmwareKind::SignalRgb, 12, 5);
+        assert!(!caps.supports_paint_layer);
+        caps.apply_signalrgb_version(FirmwareVersion(69, 1, 1));
+        assert!(!caps.supports_paint_layer, "69.1.x 没有 0x2F");
+        caps.apply_signalrgb_version(FirmwareVersion(69, 2, 0));
+        assert!(caps.supports_paint_layer);
     }
 
     #[test]

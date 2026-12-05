@@ -488,6 +488,53 @@ pub async fn apply_rgb(
     Ok(result)
 }
 
+/// 写入上色层（固件 69.2.0 起，`0x2F`）。
+///
+/// 只写固件 RAM，不进 EEPROM；律动推流期间也允许调用，由 actor 串行插在
+/// 帧之间。mask 是 130 个逻辑灯位的 17 字节位图，colors 是同一逻辑序的 H/S。
+#[tauri::command]
+pub async fn apply_paint_layer(
+    state: State<'_, AppState>,
+    mask: Vec<u8>,
+    colors: Vec<HsColor>,
+    enabled: bool,
+) -> ApiResult<()> {
+    let app_state = state.inner().clone();
+    run_blocking(move || {
+        if mask.len() != nut108_core::protocol::PAINT_MASK_BYTES {
+            return Err(ApiError::new(
+                "protocol",
+                format!(
+                    "上色层 mask 需要 {} 字节，收到 {}",
+                    nut108_core::protocol::PAINT_MASK_BYTES,
+                    mask.len()
+                ),
+            ));
+        }
+        if colors.len() != nut108_core::protocol::LOGICAL_LED_COUNT as usize {
+            return Err(ApiError::new(
+                "protocol",
+                format!(
+                    "上色层颜色需要 {} 颗，收到 {}",
+                    nut108_core::protocol::LOGICAL_LED_COUNT,
+                    colors.len()
+                ),
+            ));
+        }
+        with_client(&app_state, |client| {
+            client.apply_paint_layer(mask, colors, enabled)
+        })
+    })
+    .await
+}
+
+/// 清空固件里的上色层，并把图层开关恢复到 `enabled`。
+#[tauri::command]
+pub async fn clear_paint_layer(state: State<'_, AppState>, enabled: bool) -> ApiResult<()> {
+    let app_state = state.inner().clone();
+    run_blocking(move || with_client(&app_state, |client| client.clear_paint_layer(enabled))).await
+}
+
 #[tauri::command]
 pub async fn read_macros(state: State<'_, AppState>) -> ApiResult<MacroView> {
     let app_state = state.inner().clone();

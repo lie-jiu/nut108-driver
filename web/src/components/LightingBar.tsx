@@ -1,5 +1,5 @@
 import { Badge, Button, Group, Popover, Select, Slider, Switch, Text } from "@mantine/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   LIGHTING_RANGES,
@@ -11,6 +11,7 @@ import {
 import { findKeyByIndex, useApp, useConfirm } from "../store/app";
 import { useWorkspace } from "../store/workspace";
 import { hsToCss } from "../lib/layout";
+import { buildPaintLayer } from "../lib/paintLayer";
 import { SparkIcon } from "./icons";
 import {
   effectOfMode,
@@ -228,6 +229,8 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const busy = useApp((state) => state.busy);
   const applyLighting = useApp((state) => state.applyLighting);
   const applyRgb = useApp((state) => state.applyRgb);
+  const applyPaintLayer = useApp((state) => state.applyPaintLayer);
+  const clearPaintLayer = useApp((state) => state.clearPaintLayer);
   const readRgb = useApp((state) => state.readRgb);
   const loadRhythmDevices = useApp((state) => state.loadRhythmDevices);
   const setRhythm = useApp((state) => state.setRhythm);
@@ -249,6 +252,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const setRgbDraft = useWorkspace((state) => state.setRgbDraft);
   const paintColor = useWorkspace((state) => state.paintColor);
   const setPaintColor = useWorkspace((state) => state.setPaintColor);
+  const paintLocked = useWorkspace((state) => state.paintLocked);
+  const paintEnabled = useWorkspace((state) => state.paintEnabled);
+  const setPaintEnabled = useWorkspace((state) => state.setPaintEnabled);
+  const unlockKey = useWorkspace((state) => state.unlockKey);
   const rgbRecord = useWorkspace((state) => state.rgbRecord);
   const setRgbRecord = useWorkspace((state) => state.setRgbRecord);
   const paintKey = useWorkspace((state) => state.paintKey);
@@ -257,6 +264,7 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
 
   const [draft, setDraft] = useState<LightingState | null>(lighting);
   const [rhythmDraft, setRhythmDraft] = useState<AppSettings>(settings);
+  const lastPaintKey = useRef("");
 
   const modeKind = mode === "rhythm" || mode === "paint" ? mode : "effect";
   const activeEffect = effectOfMode(mode) ?? draft?.effect ?? FALLBACK_LIGHTING.effect;
@@ -286,7 +294,8 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   }, [settings]);
 
   useEffect(() => {
-    if (rgb) {
+    // 只做首次种子：上色层是主机侧真相，后续设备读回不覆盖用户草稿。
+    if (rgb && !useWorkspace.getState().rgbDraft) {
       setRgbDraft(rgb);
     }
   }, [rgb, setRgbDraft]);
@@ -301,6 +310,53 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   const dirtyRhythm = JSON.stringify(rhythmDraft) !== JSON.stringify(settings);
   const selected = findKeyByIndex(layout, selectedKey);
   const recordIsWritable = rgbRecord === 0;
+  const supportsPaintLayer = capabilities?.supports_paint_layer === true;
+
+  // 上色层只在固件支持时下发；mask/颜色按 147 格草稿压成 130 逻辑灯。
+  const paintWire = useMemo(
+    () => (rgbDraft && layout ? buildPaintLayer(layout, paintLocked, rgbDraft) : null),
+    [layout, paintLocked, rgbDraft],
+  );
+
+  useEffect(() => {
+    // 律动推流期间 actor 处于 servicing；上色层仍可写（actor 串行插在帧间）。
+    const writable =
+      snapshot.state === "ready" || snapshot.state === "servicing";
+    if (!supportsPaintLayer || !paintWire || !writable) {
+      if (snapshot.state === "disconnected" || snapshot.state === "connecting") {
+        lastPaintKey.current = "";
+      }
+      return;
+    }
+    const key = JSON.stringify({
+      mask: paintWire.mask,
+      colors: paintWire.colors,
+      enabled: paintEnabled,
+    });
+    if (key === lastPaintKey.current) {
+      return;
+    }
+    // 画笔连续点选时合并成一次下发，避免每次点击都打 10 个 HID 包。
+    const timer = window.setTimeout(() => {
+      void applyPaintLayer(paintWire.mask, paintWire.colors, paintEnabled).then(
+        (ok) => {
+          // 成功后记住内容；失败不记，下一次编辑或重连会重试。
+          if (ok) {
+            lastPaintKey.current = key;
+          }
+        },
+      );
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    supportsPaintLayer,
+    paintWire,
+    paintEnabled,
+    snapshot.state,
+    applyPaintLayer,
+  ]);
 
   const deviceOptions = useMemo(
     () => [
@@ -371,16 +427,25 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
   }
 
   /**
-   * 切换灯效模式。只有「单键上色」会先问一句并关掉预览：
-   * - 律动接管期间固件灯效已让出，切过去写不进设备；
-   * - 进单键上色时预览帧色会盖住涂色示意，3D 里还会和高亮叠在一起，所以要确认。
-   * 其他固件灯效切换完全不动预览，也不弹窗。
+   * 切换模式。
+   *
+   * 基础层（固件灯效 / 音乐律动）仍互斥；上色层是独立图层，所以在支持
+   * `0x2F` 的固件上，进入「单键上色」不会停律动、也不关实时预览——回读帧
+   * 本身已经包含锁定键，涂色时看到的就是最终效果。
+   *
+   * 老固件（< 69.2.0）没有上色层，保留原来的互斥行为：进涂色前停律动、
+   * 关预览，并提示升级。
    */
   async function switchMode(next: LightingModeKey): Promise<void> {
     if (next === mode) {
       return;
     }
-    if (rhythmRunning && next !== "rhythm") {
+    const enteringLegacyPaint = next === "paint" && !supportsPaintLayer;
+    if (
+      rhythmRunning &&
+      next !== "rhythm" &&
+      !(next === "paint" && supportsPaintLayer)
+    ) {
       const ok = await confirm({
         title: "停止音乐律动并切换灯效？",
         body: "律动正在接管键盘灯，切到其他灯效前需要先停止律动（会发送 0x26 把灯光交还固件）。停止后原灯效会恢复。",
@@ -390,10 +455,10 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
         return;
       }
       await setRhythm(false);
-    } else if (ledPreview && next === "paint") {
+    } else if (enteringLegacyPaint && ledPreview) {
       const ok = await confirm({
         title: "关闭实时预览并进入单键上色？",
-        body: "实时预览会持续用设备回读的帧色覆盖键帽，涂色时看不到自己上的颜色。进入单键上色前先关掉预览，键帽才会按草稿显示。",
+        body: "当前固件不支持上色层（需要 69.2.0+）。实时预览会覆盖键帽，涂色时看不到自己上的颜色；进入单键上色前先关掉预览。",
         confirmLabel: "关闭预览并切换",
       });
       if (!ok) {
@@ -447,9 +512,23 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
     }
   }
 
-  function readRecord(): void {
-    void readRgb(rgbRecord);
-    if (rgbRecord !== 0) {
+  async function readRecord(): Promise<void> {
+    await readRgb(rgbRecord);
+    if (rgbRecord === 0) {
+      // 记录 0 是固件渲染的逐键颜色，读回后同步进上色层草稿并重推。
+      // 图层关闭时锁定键读到的是基础灯效色，必须保留草稿里的原始颜色，
+      // 否则一次读回就把上色层的颜色抹掉了。
+      const cells = useApp.getState().rgb;
+      if (cells) {
+        const workspace = useWorkspace.getState();
+        const merged = cells.map((color, cell) =>
+          workspace.paintLocked[cell] && !workspace.paintEnabled
+            ? (workspace.rgbDraft?.[cell] ?? color)
+            : color,
+        );
+        setRgbDraft(merged);
+      }
+    } else {
       notify("info", `正在预览只读记录 ${rgbRecord}`);
     }
   }
@@ -531,7 +610,11 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
 
         <div className="lb-head-tools">
           <Badge color={deviceReady ? "teal" : "gray"} variant="light">
-            {deviceReady ? deviceEffectBadge : "未连接 · 预览"}
+            {deviceReady
+              ? deviceEffectBadge
+              : snapshot.state === "servicing"
+                ? "设备忙碌 · 律动/写入中"
+                : "未连接 · 预览"}
           </Badge>
           <Popover width={300} position="top-end" shadow="md" withinPortal>
             <Popover.Target>
@@ -960,6 +1043,39 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
               <span className="lb-hint">在模型上点键帽即涂色；也可先选中再点下方按钮</span>
             </div>
 
+            <div className="lb-block" data-testid="paint-layer">
+              <div className="lb-block-title">
+                上色层
+                <Badge color={supportsPaintLayer ? "teal" : "gray"} variant="light">
+                  {supportsPaintLayer
+                    ? `${paintWire?.lockedAddressable ?? 0} 个可寻址灯位`
+                    : "需固件 69.2.0+"}
+                </Badge>
+              </div>
+              <Group justify="space-between" align="center" gap="xs">
+                <div>
+                  <Text size="xs" fw={600}>
+                    动态灯效 / 律动下保持颜色
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {supportsPaintLayer
+                      ? "固件在每帧效果之后覆写锁定键；切换灯效或律动都不会改掉它们。"
+                      : "当前固件没有上色层，切到动态效果或律动会覆盖已上色键。"}
+                  </Text>
+                </div>
+                <Switch
+                  size="xs"
+                  aria-label="上色层开关"
+                  data-testid="paint-layer-switch"
+                  checked={paintEnabled}
+                  disabled={!supportsPaintLayer}
+                  onChange={(event) => {
+                    setPaintEnabled(event.currentTarget.checked);
+                  }}
+                />
+              </Group>
+            </div>
+
             <div className="lb-block">
               <div className="lb-block-title">快捷颜色</div>
               <div className="lb-palette">
@@ -989,6 +1105,18 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                 <Button
                   size="compact-xs"
                   variant="default"
+                  disabled={!selected || !recordIsWritable}
+                  onClick={() => {
+                    if (selected) {
+                      unlockKey(selected.matrixCell);
+                    }
+                  }}
+                >
+                  解锁选中键
+                </Button>
+                <Button
+                  size="compact-xs"
+                  variant="default"
                   disabled={!recordIsWritable}
                   onClick={() => {
                     fillRgb(paintColor);
@@ -1001,14 +1129,25 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   variant="subtle"
                   color="gray"
                   disabled={!recordIsWritable}
-                  onClick={clearRgb}
+                  onClick={() => {
+                    clearRgb();
+                    if (
+                      supportsPaintLayer &&
+                      (snapshot.state === "ready" || snapshot.state === "servicing")
+                    ) {
+                      // 固件 CLEAR 会强制启用图层，这里带上当前开关状态一起恢复。
+                      void clearPaintLayer(useWorkspace.getState().paintEnabled);
+                    }
+                  }}
                 >
-                  清空
+                  清空图层
                 </Button>
               </Group>
               <span className="lb-hint">
                 {selected
-                  ? `键位 ${selectedKey} · 矩阵槽位 ${selected.matrixCell}`
+                  ? `键位 ${selectedKey} · 矩阵槽位 ${selected.matrixCell}${
+                      paintLocked[selected.matrixCell] ? " · 已锁定" : ""
+                    }`
                   : "尚未选中键"}
               </span>
             </div>
@@ -1035,7 +1174,9 @@ export function LightingBar({ mode, modes, onModeChange }: Props) {
                   size="compact-xs"
                   variant="default"
                   disabled={disabled}
-                  onClick={readRecord}
+                  onClick={() => {
+                    void readRecord();
+                  }}
                 >
                   读取记录
                 </Button>
