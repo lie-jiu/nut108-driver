@@ -112,4 +112,19 @@ MSI 元数据与上版一致：`Name="NUT108 Driver"`、`Version="0.3.0"`、`Upg
 | 切灯效不再误关预览 | 只有进入「单键上色」时才确认并关闭实时预览；切其他固件灯效保持预览与帧色不变 |
 | Esc 光晕闪色 | 原先逐帧借「最亮键」颜色，灯效一动就跟着跳（锁定态最亮的是绿色指示键，表现为「UI 里 Esc 一直闪绿、真机没闪」）；改为按固件镜像关系读逻辑灯 0（`~` 键），2D/3D 同口径 |
 
-门禁：`cargo fmt --check`、`cargo test -p nut108-app --features tauri`、`cargo clippy -p nut108-app --features tauri --all-targets`、前端 `tsc --noEmit` / `oxlint` / `vitest`（35 项）/ `vite build`、mock + headless CDP 探针帧验证、`tools/ui-smoke.mjs` 59/59 均通过。以上改动只进源码，`release/0.3.0-2026-12-04/` 的安装包不含它们。
+门禁：`cargo fmt --check`、`cargo test -p nut108-app --features tauri`、`cargo clippy -p nut108-app --features tauri --all-targets`、前端 `tsc --noEmit` / `oxlint` / `vitest`（35 项）/ `vite build`、mock + headless CDP 探针帧验证、`tools/ui-smoke.mjs` 59/59 均通过。**这些修复已在 §10 的 2026-12-05 重打包里**；`release/0.3.0-2026-12-04/` 的旧包（已清理）不含它们。
+
+## 10. 2026-12-05 重打（当前 HEAD `77fb42b`）
+
+| 项 | 值 |
+|---|---|
+| 构建日期 | 2026-12-05 |
+| 源码 | `77fb42b`（关闭预览不卡 UI、切灯效仅在涂色时关预览、Esc 预览按固件镜像跟随 0 号灯，以及本文件 §7–§9 的文档） |
+| 构建命令 | 先在 `web/` 跑 `./node_modules/.bin/vite build` 并 `touch crates/nut108-app/src/main.rs`，再在 `crates/nut108-app` 下执行 `node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci -f tauri,custom-protocol --config '{"build":{"beforeBuildCommand":""}}'` |
+| `NUT108 Driver_0.3.0_x64_en-US.msi` | 18,145,280 B（17.30 MiB）；SHA256 `e5ca2fafb7213ea625c32d43ab67f225133f5f685d12b7b3bce635aa26948be2` |
+| `nut108-app_0.3.0_x64.exe`（便携） | 26,792,448 B（25.54 MiB）；SHA256 `aa2b300a4e8b300b45ed6bb95df40693bc0418f9cbc82952efbfc3f8a4018538` |
+| 本地产物目录 | `release/0.3.0-2026-12-05/`（含 `SHA256SUMS.txt`，`sha256sum -c` 两项均 OK） |
+
+内嵌校验：便携 exe 里能搜到本次 `web/dist` 的资源名 `index-CybGWoyo.js` / `index-DATzaLYA.css`，确认不是只开 `tauri` feature 的 13 MB 白屏版。版本号仍是 0.3.0，未改 MSI 的 `UpgradeCode`，覆盖安装仍会升级。
+
+**旧包清理（2026-12-05）**：`release/` 下的 `0.1.0`、`0.1.0-2026-12-01`、`0.3.0`、`0.3.0-2026-12-03`、`0.3.0-2026-12-04`、`0.3.0-2026-12-05`（仅便携 exe 的旧副本）及 `m6` 已全部删除；`target/release/bundle/msi/` 里两份旧 MSI 也已清除。上面 §7–§9 的记录只作历史溯源，对应文件不再在本地保留。
