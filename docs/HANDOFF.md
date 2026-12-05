@@ -438,6 +438,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |
 | [plan-live-led-preview.md](plan-live-led-preview.md) | 实时灯效预览：律动帧镜像 / `0x2D` 回读（USB 30 fps）/ 底部漫反射，P1/P2 已实现 |
 | [release-notes-0.3.0.md](release-notes-0.3.0.md) | 0.3.0 产物、SHA256、12-03/12-04/12-05 三次重打与当前包 |
+| [release-notes-0.3.1.md](release-notes-0.3.1.md) | 0.3.1 相对 0.3.0 的变化、版本锚点、CI 产物与人工验收边界 |
+| [plan-github-actions.md](plan-github-actions.md) | tag 驱动出包与发布：门禁复用、版本校验、产物约定、发布动作选型与验收 |
 | [design-refresh-brief.md](design-refresh-brief.md) / [design-refresh-plan.md](design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
 | [performance-optimization-plan.md](performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
 | [baseline/battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性：硬件事实与不可行结论 |

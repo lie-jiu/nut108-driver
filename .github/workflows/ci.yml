@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 env:
@@ -129,3 +130,131 @@ jobs:
               json.loads(path.read_text(encoding="utf-8"))
           print("fixtures ok")
           PY
+
+  release:
+    name: release
+    needs: [rust, web, fixtures]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具链
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 解析并校验版本
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          BASE="${VERSION%%-*}"
+          case "$VERSION" in
+            [0-9]*.[0-9]*.[0-9]*) : ;;
+            *) echo "::error::tag $TAG 不是 vX.Y.Z[-rcN] 格式"; exit 1 ;;
+          esac
+          CARGO_VERSION=$(awk '/^\[workspace.package\]/{p=1;next} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+          TAURI_VERSION=$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('crates/nut108-app/tauri.conf.json','utf8')).version)")
+          WEB_VERSION=$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('web/package.json','utf8')).version)")
+          for item in "Cargo.toml:$CARGO_VERSION" "tauri.conf.json:$TAURI_VERSION" "web/package.json:$WEB_VERSION"; do
+            FILE="${item%%:*}"
+            ACTUAL="${item#*:}"
+            if [ "$ACTUAL" != "$BASE" ]; then
+              echo "::error::tag $TAG 的基准版本 $BASE 与 $FILE 的 $ACTUAL 不一致"
+              exit 1
+            fi
+          done
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "tag: $TAG · base: $BASE（三处版本一致）"
+
+      - name: 构建前端产物（供 Tauri 嵌入）
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: 打包 MSI 与便携 exe
+        working-directory: crates/nut108-app
+        run: node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci -f tauri,custom-protocol
+
+      - name: 收集产物、生成说明并校验 SHA256
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          MSI_SRC="target/release/bundle/msi/NUT108 Driver_${BASE}_x64_en-US.msi"
+          EXE_SRC="target/release/nut108-app.exe"
+          test -f "$MSI_SRC" || { echo "::error::缺少 $MSI_SRC"; exit 1; }
+          test -f "$EXE_SRC" || { echo "::error::缺少 $EXE_SRC"; exit 1; }
+          cp "$MSI_SRC" "out/NUT108 Driver_${BASE}_x64_en-US.msi"
+          cp "$EXE_SRC" "out/nut108-app_${VERSION}_x64.exe"
+          NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/release-notes-${BASE}.md"
+          {
+            echo "# NUT108 Driver ${TAG}"
+            echo
+            echo "CI 从 tag \`${TAG}\` 构建，源码版本 \`${BASE}\`。发布说明见 [docs/release-notes-${BASE}.md](${NOTES_URL})。"
+            if [[ "$TAG" == *-* ]]; then
+              echo
+              echo "> 预发行版：供验证，确认无误后再打无后缀 tag。"
+            fi
+            echo
+            echo "## 产物"
+            echo
+            echo "- \`NUT108 Driver_${BASE}_x64_en-US.msi\`"
+            echo "- \`nut108-app_${VERSION}_x64.exe\`（便携版）"
+            echo "- \`SHA256SUMS.txt\`（下载后运行 \`sha256sum -c SHA256SUMS.txt\`）"
+            echo
+            echo "MSI 每次打包哈希会变（WiX 写时间戳），以本次 \`SHA256SUMS.txt\` 为准。"
+          } > out/RELEASE_NOTES.md
+          (cd out && sha256sum "NUT108 Driver_${BASE}_x64_en-US.msi" "nut108-app_${VERSION}_x64.exe" > SHA256SUMS.txt)
+          (cd out && sha256sum -c SHA256SUMS.txt)
+
+      - name: 上传构建产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driver-v${{ env.VERSION }}
+          path: out/*
+
+      - name: 拒绝重复 tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::tag $GITHUB_REF_NAME 已有 Release，不覆盖；请先人工处理"
+            exit 1
+          fi
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: NUT108 Driver ${{ github.ref_name }}
+          body_path: ${{ github.workspace }}/out/RELEASE_NOTES.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          working_directory: out
+          files: |
+            *.msi
+            *.exe
+            SHA256SUMS.txt
+          fail_on_unmatched_files: true

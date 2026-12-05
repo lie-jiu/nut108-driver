@@ -89,6 +89,8 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | [docs/business-logic.md](docs/business-logic.md) | 写事务、actor、索引映射、Profile 应用与错误语义 |
 | [docs/ui-skeleton.md](docs/ui-skeleton.md) | 单页工作台结构、组件边界、灯效模式口径与验收 |
 | [docs/release-notes-0.3.0.md](docs/release-notes-0.3.0.md) | 0.3.0 产物、SHA256、MSI 属性、12-03/12-04/12-05 三次重打与当前包 |
+| [docs/release-notes-0.3.1.md](docs/release-notes-0.3.1.md) | 0.3.1 相对 0.3.0 的变化、版本锚点、CI 产物清单与人工验收边界 |
+| [docs/plan-github-actions.md](docs/plan-github-actions.md) | tag 驱动出包与发布：门禁复用、版本校验、产物约定、发布动作选型与验收 |
 | [docs/verification-runbook.md](docs/verification-runbook.md) | 修复轮真机验证流程、DFU 验收矩阵与坑速查 |
 | [docs/design-refresh-brief.md](docs/design-refresh-brief.md) / [docs/design-refresh-plan.md](docs/design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差与未覆盖项） |
 | [docs/performance-optimization-plan.md](docs/performance-optimization-plan.md) | 前端/后端/固件性能候选清单与三批实施记录 |
