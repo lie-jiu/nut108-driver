@@ -9,7 +9,7 @@
 分两条数据源、一套渲染：
 
 1. **我们自己推的动态**（律动 / 未来 SignalRGB 推流）→ 镜像发出的帧，本地 30 fps 渲染，**不读设备**。
-2. **固件自己算的灯效**（QMK 16 种效果、逐键记录）→ 用 `0x2D` 回读（USB 8–10 Hz / 2.4G 2–3 Hz），前端插值。
+2. **固件自己算的灯效**（QMK 16 种效果、逐键记录）→ 用 `0x2D` 回读（USB 流水线窗口 8 实测 **30 fps** / 2.4G 约 **1 Hz**），前端插值。一发一收的旧口径见 §2。
 3. 装饰灯没有读回通道，只能示意；前灯条由 21 个锚点驱动，回读/镜像都覆盖。
 4. 视觉上不做"给键帽贴彩色贴图"，而是**键帽下方发光 + 底部漫反射**（用户要的"从键帽底部漫反色上来"）。
 
@@ -27,8 +27,8 @@
 
 | 路径 | 数据量 | 实测耗时 | 可用帧率 |
 |---|---|---|---|
-| `0x2D` 读 130 颗（USB 有线） | 15 包 × 32 B | 连接后约 **64 ms** | 上限 ~15 Hz，实用 8–10 Hz |
-| `0x2D` 读 130 颗（2.4G dongle） | 15 包 | **305 ms**（20 ms/包是 dongle 轮询） | 2–3 Hz，会顿 |
+| `0x2D` 读 130 颗（USB 有线） | 15 包 × 32 B | 一发一收约 **64 ms**；流水线窗口 8 中位 **25 ms**（§P2 实测） | 一发一收上限 ~15 Hz；流水线 **30 fps** |
+| `0x2D` 读 130 颗（2.4G dongle） | 15 包 | **305 ms**（20 ms/包是 dongle 轮询） | 一发一收 2–3 Hz；当前实现约 **1 Hz** |
 | `0x2D` 只读 21 锚点 | 3 包 | 2.4G 约 63 ms | 只能画前灯条，画不了键区 |
 | 律动 compact 推流 | 3×`0x24` + `0x2B` + `0x2A` | 30 fps / 148 包/s | 不能再插 15 包读色（会吃掉整帧预算） |
 | 镜像自己推的帧（新增） | 130×3 B = 390 B/帧 | IPC 约 12 KB/s @30fps | 30 fps，零 HID 成本 |
@@ -56,7 +56,7 @@
 │        └─ emit "led-frame" (390 B) ────────┼─ IPC ─►│  └─ 低于阈值直接丢弃旧帧      │
 │                                            │        │                              │
 │ 固件效果：led_preview 线程                  │        │  <KeyGlow> 109 instanced     │
-│   read_all_led_colors() @8–10Hz / 2–3Hz ───┼────────►│   additive 径向渐变          │
+│   read_all_led_colors() @30fps / 1Hz ──────┼────────►│   additive 径向渐变          │
 │   emit "led-frame" (source=readback)       │        │  <PlateLight> 低分辨率灯板    │
 └────────────────────────────────────────────┘        └──────────────────────────────┘
 ```
@@ -229,6 +229,8 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 # Rust
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p nut108-app --features tauri --all-targets   # commands.rs 只在 tauri feature 下编译
+cargo test -p nut108-app --features tauri
 cargo test --workspace
 
 # 前端
@@ -249,8 +251,9 @@ target\release\nut108-app.exe
 # 截图：Page.captureScreenshot（不受窗口遮挡影响）
 ```
 
-注意：`cargo build --release --features tauri` 出来的包仍指向 devUrl(1420)，要看内嵌前端必须用
-`node ../../web/node_modules/@tauri-apps/cli/tauri.js build --no-bundle --ci`。
+注意：`cargo build --release --features tauri` 不会嵌入 `web/dist`，双击仍连 devUrl(1420) 白屏；
+出可运行产物必须带 `custom-protocol`：`cargo build --release -p nut108-app --features tauri,custom-protocol`，
+或在 `crates/nut108-app` 下执行 `node ../../web/node_modules/@tauri-apps/cli/tauri.js build --no-bundle --ci`（CLI 自动带上该 feature）。
 
 ## 10. 明确不做
 
@@ -291,4 +294,4 @@ target\release\nut108-app.exe
 2. **回读真机**：开「灯色 → 实时预览」，改灯效/亮度后 ~150 ms 跟随；2.4G 下约 1 Hz 且写键位无卡顿；写事务期间预览让路。
 3. **真机 GUI 手段**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，截图用 `Page.captureScreenshot`；必须用 `tauri build --no-bundle` 内嵌最新 `web/dist`。
 4. P3（字透 / 灯板 CanvasTexture / Bloom）在真机帧率确认后再决定，别先加依赖。
-5. 门禁命令见 §9；当前结果：`cargo fmt/clippy/test --workspace` 全绿、`cargo check -p nut108-app --features tauri` 通过、前端 typecheck/oxlint/vitest 22/build 通过、UI 冒烟 **59/59**（mock）。
+5. 门禁命令见 §9；当前结果：`cargo fmt/clippy/test --workspace` 全绿、`cargo check -p nut108-app --features tauri` 通过、前端 typecheck/oxlint/vitest 35/build 通过、UI 冒烟 **59/59**（mock）。

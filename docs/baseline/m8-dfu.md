@@ -113,7 +113,7 @@ Esc 入口：`keyboot` 把 `layer 0, row 0, col 0` 临时写成 `QK_BOOT(0x7C00)
 nut108 dfu keyboot
 :: 2) 按一下键盘上的 Esc，灯全灭即已进入 DFU
 nut108 dfu status          :: 应显示 DFU 在线、app 不在
-nut108 dfu info            :: 应显示 bootloader 1.4 / 芯片 0x....2980 / flash 大小
+nut108 dfu info            :: 应显示 bootloader 0.4 / 芯片 0x3A50E980 / flash 大小（2026-12-02 实测，见 §6）
 
 :: 3) 备份（破坏性操作前的强制步骤）
 nut108 dfu backup --out flash-before.bin

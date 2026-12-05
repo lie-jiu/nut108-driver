@@ -10,7 +10,7 @@
 |---|---|
 | 有现成驱动能直接用吗 | **没有**。唯一形态接近的 DMLit 只适配 VEGA108，且它自己的适配电图明确写着"QMK/VIA 键盘别用 DMLit" |
 | 要逆向私有协议吗 | **不用**。NUT108 是 QMK + VIA（协议 12），键位和灯效参数都有标准命令，比 DMLit 那套厂商私有协议省事得多 |
-| 需要改固件吗 | **大部分不用**。灯效模式/亮度/速度/颜色、改键、逐键上色、休眠时间全部走现成通道；只有"实时读色""电量""连接方式"需要加命令 |
+| 需要改固件吗 | **大部分不用**。灯效模式/亮度/速度/颜色、改键、逐键上色、休眠时间全部走现成通道；只有"实时读色""电量""连接方式"需要加命令（设计初稿口径；`0x2D`/`0x2E` 已在固件 69.1.0 落地并接入驱动，见 `baseline/m8-firmware-ext.md`） |
 | 外壳怎么做 | **Rust + Tauri 2（WebView2）+ React + React Three Fiber**，3D 键盘使用 Three.js；便携 exe 目标 ≤25 MB。详见 [plan.md](plan.md) |
 | 和 VIA 什么关系 | **基础配置自己做，但保持 VIA 协议兼容**；VIA 定义提供布局/键码，并保留为高级配置与排障工具 |
 | 工作量重心 | v0.1 在 **官方功能对标 + 写后读回 + Profile 状态管理**；音频与刷机后置 |
@@ -85,10 +85,10 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 
 ```
 crates/
-  nut108-core/     VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x29）+ 索引映射与灯表常量
+  nut108-core/     VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x2E，初稿只到 0x29）+ 索引映射与灯表常量
   nut108-runtime/  hidapi 适配、专用 actor 线程、设备租约、ProfileStore、快照/事件
   nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
-  nut108-cli/      probe / keymap / macro / light / rgb / sleep / profile（audio 在 v0.2）
+  nut108-cli/      probe / keymap / macro / light / rgb / sleep / status / colors / raw / watch / profile / rhythm / dfu
   nut108-app/      Tauri 2 commands/events、托盘、单实例
 web/               React 19 + TypeScript 7 + Vite 8 + Mantine 9 + R3F 9 3D 键盘
 prototypes/python/ 旧原型：历史骨架，不再发版
@@ -133,7 +133,7 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 
 1. **EEPROM 磨损**：`rgb_record` 是持久写，每次上色都在写 flash。v0.1 的 3D 预览只改本地草稿，没有“仅本次推流”的持久通道；“应用并保存”写记录 0 前必须二次确认并显示格数。
 2. **HID 被占用**：VIA 或另一个驱动/CLI 进程占用设备时写入会失败。v0.1 用 `std::fs` 独占文件锁（必要时命名互斥量）保证单进程访问，未取得租约直接返回 `DeviceBusy`，提示关闭占用者，不并发重试。
-3. **电量/无线通道未知**：`md_*` 无线模块的电源管理命令没有文档，需要抓 2.4G 通道的包才能确认。列为可选项，做不了就从 UI 撤掉。
+3. **电量/无线通道（初稿风险，已关闭）**：`md_*` 无线模块的电源管理命令当时没有文档；2026-12-02 已确认 `0x2E` 可返回电量/连接方式，蓝牙无 raw HID、USB 有线电量不可信，见 `baseline/m8-firmware-ext.md`。
 4. **方向参数**：QMK VIA 通道不暴露 effect flags，要做只能加命令，收益低，先不做。
 5. **工具链与打包**：Rust 最低 1.92（Tauri 2.13 要求），CI 同时验证 1.92 与 stable；前端固定 React 19/R3F 9 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 默认走 C 编译链，CI 用 `windows-latest` 自带 MSVC；`windows-native` 可去 C 链，但 #189 未修，暂不默认。回环首选 `wasapi`，`flexaudio` 只做 spike，用 trait 隔离。
 6. **键位与灯索引**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 伪键（侧灯条占位），渲染时不能当真键；同时 RGB record 是 147 个矩阵槽位、流式是 130 颗逻辑灯、键帽是 109 个。三套索引必须用类型隔离，映射表随 fixture 测试。

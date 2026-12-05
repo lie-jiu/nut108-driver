@@ -16,6 +16,9 @@ WEIKAV / LEKU **NUT108** 三模机械键盘的主机侧驱动：改键、宏、�
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+# commands.rs 整模块由 #[cfg(feature = "tauri")] 门控，上面的 workspace 命令不编译它：
+cargo test -p nut108-app --features tauri
+cargo clippy -p nut108-app --features tauri --all-targets
 
 # 前端
 cd web && pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build
@@ -42,7 +45,7 @@ python scripts/gen_traces.py
 | `crates/nut108-app` | Tauri 桌面应用：命令与事件映射、单实例、托盘、状态记忆（M4） |
 | `crates/nut108-audio` | v0.2 音频：WASAPI 回环、rubato 重采样、2048 FFT、21 段第六版算法与 fixture |
 | `web/` | React 19 + R3F 9 + Mantine 9；单页工作台，3D 常驻、2D 回退，底部灯效栏（含音乐律动与 21 段频谱）+ 宏抽屉 + 统一设置抽屉，浏览器预览带 mock 设备；配色单一来源 `src/lib/theme.ts`（两套暗色 + 五层 token），字体本地打包 |
-| `tools/` | CDP 截图（`cdp-shot.mjs` 按窗口、`ui-shot.mjs` 按指定视口并报横向溢出）与前端交互冒烟（`ui-smoke.mjs`，52 项断言：单页结构、灯效互斥、宏抽屉覆盖、设置五分区、律动启停、取消零写、连接徽章与读色预览等） |
+| `tools/` | CDP 截图（`cdp-shot.mjs` 按窗口、`ui-shot.mjs` 按指定视口并报横向溢出）与前端交互冒烟（`ui-smoke.mjs`，59 项断言：单页结构、灯效互斥、宏抽屉覆盖、设置五分区、律动启停、取消零写、连接徽章与读色预览等） |
 | `fixtures/` | 布局映射、原始帧（JSONL）、派生样本 |
 | `docs/baseline/` | 官方 Web Driver 事实、来源哈希、trace 格式、索引推导 |
 | `scripts/` | fixture 与图标生成脚本（只读上游定义，仅产出派生数据） |
@@ -85,6 +88,11 @@ NUT108 本身就是 QMK + VIA；**基础配置由本仓库承载，同时保持 
 | [docs/plan.md](docs/plan.md) | 实施计划：官方功能对标、crate 选型、仓库结构、M0–M8（M1 拆 a/b）里程碑与验收标准、风险 |
 | [docs/business-logic.md](docs/business-logic.md) | 写事务、actor、索引映射、Profile 应用与错误语义 |
 | [docs/ui-skeleton.md](docs/ui-skeleton.md) | 单页工作台结构、组件边界、灯效模式口径与验收 |
+| [docs/release-notes-0.3.0.md](docs/release-notes-0.3.0.md) | 0.3.0 产物、SHA256、MSI 属性、12-03/12-04/12-05 三次重打与当前包 |
+| [docs/verification-runbook.md](docs/verification-runbook.md) | 修复轮真机验证流程、DFU 验收矩阵与坑速查 |
+| [docs/design-refresh-brief.md](docs/design-refresh-brief.md) / [docs/design-refresh-plan.md](docs/design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差与未覆盖项） |
+| [docs/performance-optimization-plan.md](docs/performance-optimization-plan.md) | 前端/后端/固件性能候选清单与三批实施记录 |
+| [docs/baseline/battery-health-research.md](docs/baseline/battery-health-research.md) | 充电上限可行性调研：硬件事实、可落地提醒与不可行结论 |
 | [prototypes/python/](prototypes/python/) | Python 历史骨架；协议常量可参考，完整算法以计划中固定的外部 commit 为准 |
 
 ## 技术栈（定案）

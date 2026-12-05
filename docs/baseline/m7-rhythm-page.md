@@ -21,7 +21,7 @@
 | web | `web/src/components/LightingBar.tsx` + `Spectrum.tsx` | 单页工作台底栏 `rhythm` 模式：21 段电平柱、回环设备、五条参数滑条、启停/暂停/继续、保存/保存并重启/恢复默认、开机自启与启动模式；旧 `pages/RhythmPage.tsx` 已于 2026-12-03 删除 |
 | web | `web/src/store/app.ts` | bootstrap 幂等、按 revision 去重刷新、只读项并行、启动模式恢复、设置动作集中 |
 | web | `web/src/api/mock.ts` | 新命令与模拟 21 段电平，供浏览器预览与 UI 冒烟 |
-| tools | `tools/ui-smoke.mjs` | 48 项断言（单页工作台重构后），覆盖确认框、暂停归零、保存并重启、恢复默认、启动只刷新一次 |
+| tools | `tools/ui-smoke.mjs` | 59 项断言（当前脚本口径），覆盖确认框、暂停归零、保存并重启、恢复默认、启动只刷新一次 |
 
 ## 2. 设置与自启
 
@@ -73,9 +73,9 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 | `cargo fmt --all --check` | 通过 |
 | `cargo test --workspace` | 全绿：app 9 / audio 11 + 2 集成 / core 68 / runtime 54 + 集成 |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | 通过 |
-| 前端 typecheck / oxlint / vitest | 通过；oxlint 0 错误，vitest 22 项 |
+| 前端 typecheck / oxlint / vitest | 通过；oxlint 0 错误，vitest 35 项 |
 | `vite build` | 通过 |
-| `tools/ui-smoke.mjs` | **48/48（当前脚本口径）**：含 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次，以及单页工作台结构断言 |
+| `tools/ui-smoke.mjs` | **59/59（当前脚本口径）**：含 21 段、启停确认、暂停包/s 归零、停止交还、自启切换保存、保存并重启、恢复默认、启动只刷新一次，以及单页工作台结构断言 |
 | `target/release/nut108-app.exe` | 用 `--features tauri,custom-protocol` 重建 |
 
 本机 HKCU Run 项曾手动写入并读回验证格式，随后已用 `reset_app_settings` 对应的注册表操作清理，读回 `<not set>`。

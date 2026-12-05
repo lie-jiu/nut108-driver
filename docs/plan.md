@@ -2,7 +2,7 @@
 
 > 更新：2026-12-02。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 22 项；真机门禁口径仍以 [HANDOFF.md](HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
+> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
 >
@@ -12,9 +12,9 @@
 >
 > 2026-11-29 开工前修订：MSRV 按 Tauri 2.13 提升到 Rust 1.92；前端切到 React 19 + R3F 9 兼容组并固定锁文件；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 RGB 只写固件渲染用记录 0（原「通道 3」口径已被 D13 取代）；实机验证不得整体推迟到 M5。
 >
-> 2026-11-30 修订：v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，**不自研 DFU 栈**；官方 `wb32-dfu-updater_cli` 留作交叉验证与回退路径（D7 / §5.1 / M8 同步）。
+> ~~2026-11-30 修订：v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，**不自研 DFU 栈**；官方 `wb32-dfu-updater_cli` 留作交叉验证与回退路径（D7 / §5.1 / M8 同步）。~~ **（已作废，保留作决策追溯；以下一条为准）**
 >
-> **2026-12-02 更正（M8 实现时核实）**：上一条对 `dfu-core` 的判断**不成立**。NUT108 的 WB32FQ95 bootloader 不是 USB DFU 1.1/DfuSe 设备（接口 class `0xFF/0xFF`、只有 bulk `0x01`/`0x81`、命令是 Westberry 私有帧），`dfu-core` / `dfu-util` / `dfu-nusb` 都驱动不了它。M8 改为：USB 传输用纯 Rust 的 **`nusb` 0.2.9**，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 的 `dfufwdevice.c` 逐字节移植（约 200 行，留在项目侧）；官方 `wb32-dfu-updater_cli` 仍作交叉验证。细节见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md)。
+> **2026-12-02 更正（M8 实现时核实）**：上述 2026-11-30 的 `dfu-core` 判断**不成立**。NUT108 的 WB32FQ95 bootloader 不是 USB DFU 1.1/DfuSe 设备（接口 class `0xFF/0xFF`、只有 bulk `0x01`/`0x81`、命令是 Westberry 私有帧），`dfu-core` / `dfu-util` / `dfu-nusb` 都驱动不了它。M8 改为：USB 传输用纯 Rust 的 **`nusb` 0.2.9**，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 的 `dfufwdevice.c` 逐字节移植（约 200 行，留在项目侧）；官方 `wb32-dfu-updater_cli` 仍作交叉验证。细节见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md)。
 
 ### 状态看板
 
@@ -29,11 +29,11 @@
 | M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.23 MiB）、便携 exe 12.98 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
 | M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；单页工作台底栏 `rhythm` 模式（后台线程 + 1 s 状态事件，托盘退出/断开才停，关窗只隐藏）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
-| M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(22)/build、UI 冒烟通过（脚本现 59 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
-| 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 59 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 22 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
+| M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(35)/build、UI 冒烟通过（脚本现 59 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
+| 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 59 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 35 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
 | M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研完成 + 固件 69.1.0 已刷机验证（0x2D/0x2E 全通过），**驱动侧已接入（CLI `status`/`colors`、GUI 连接徽章与只读读色，当时冒烟 52/52）** |
 
-| UI 可读性与文案修整（2026-12-03 追加，M4 UI 范畴） | ☑ 代码完成 / 离线门禁通过 | 修正 6 处显示错误（方案时间按 UTC 截断、层号 0/1 基混用、宏条数硬编码、指向已移除热区的提示、设备效果裸数字、顶栏「未连接」重复）；`--faint` 对比度 3.3:1 → 4.6:1 并上调灯效栏字号；单色常亮 3 块不再空一列，律动栏 248 → 288px 且 desat 移入「频谱塑形」；色相/饱和度/亮度滑条改渐变（Mantine 9 的 `::before` 会盖掉 `styles.track`，只能覆盖 CSS）；输入框与下拉面板边框 0.14 → 0.22、focus 用 accent；确认框官方页面提示收成可折叠 `WriteWarning`；删除 `pages/*`、`Shell.tsx`、`PaneShell.tsx` 死代码（净 -2300 行）。`tsc` / oxlint(0) / vitest 22 / build 通过，冒烟 **59/59**。**未验**：真机视觉复核 |
+| UI 可读性与文案修整（2026-12-03 追加，M4 UI 范畴） | ☑ 代码完成 / 离线门禁通过 | 修正 6 处显示错误（方案时间按 UTC 截断、层号 0/1 基混用、宏条数硬编码、指向已移除热区的提示、设备效果裸数字、顶栏「未连接」重复）；`--faint` 对比度 3.3:1 → 4.6:1 并上调灯效栏字号；单色常亮 3 块不再空一列，律动栏 248 → 288px 且 desat 移入「频谱塑形」；色相/饱和度/亮度滑条改渐变（Mantine 9 的 `::before` 会盖掉 `styles.track`，只能覆盖 CSS）；输入框与下拉面板边框 0.14 → 0.22、focus 用 accent；确认框官方页面提示收成可折叠 `WriteWarning`；删除 `pages/*`、`Shell.tsx`、`PaneShell.tsx` 死代码（净 -2300 行）。`tsc` / oxlint(0) / vitest 35 / build 通过，冒烟 **59/59**。**未验**：真机视觉复核 |
 
 状态只在此表维护；正文里程碑描述不写进度，避免两处漂移。
 

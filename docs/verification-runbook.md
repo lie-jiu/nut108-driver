@@ -195,7 +195,7 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 | 1 | `nut108 dfu keyboot` | 打印 Esc 原值；`%LOCALAPPDATA%\nut108\dfu-esc.json` 出现 |
 | 2 | 按一下 Esc | 键盘灯灭、设备断开 |
 | 3 | `nut108 dfu status` | DFU 在线 1 台、app 不在 |
-| 4 | `nut108 dfu info` | bootloader `1.4`、芯片 ID 低 14 位 `0x2980`、flash 大小合理 |
+| 4 | `nut108 dfu info` | bootloader `0.4`、芯片 ID `0x3A50E980`（低 14 位 `0x2980`）、flash 大小合理 |
 | 5 | `nut108 dfu backup --out before.bin` | 生成 `before.bin` + `before.bin.json`，SHA-256 打印一致 |
 | 6 | `nut108 dfu flash <固件.bin> --sha256 <值> --yes` | 逐页进度到 100%，读回校验开，复位后 20 s 内回 app |
 | 7 | `nut108 probe` | 固件版本与刷入一致 |
@@ -207,7 +207,8 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 
 失败分支：
 
-- `打开 342D:DFA0 失败`：驱动不是 WinUSB / 被占用（官方 CLI 也会独占）。- `芯片处于读保护`：先用官方 `-t` 解锁（整片擦除），再重跑；本项目不自动写选项字节。
+- `打开 342D:DFA0 失败`：驱动不是 WinUSB / 被占用（官方 CLI 也会独占）。
+- `芯片处于读保护`：先用官方 `-t` 解锁（整片擦除），再重跑；本项目不自动写选项字节。
 - 刷完停在 DFU：`nut108 dfu reset`；仍不行拔插 USB 后重试，必要时 `dfu restore before.bin --yes` 回滚。
 - 刷后键位丢了：`QK_BOOT` 会清动态键位，`nut108 keymap apply keymap.json` 写回。
 

@@ -45,9 +45,10 @@ M8 DFU（2026-12-02 引入）：
 | `nusb` | 0.2.9 | Apache-2.0 OR MIT | 纯 Rust USB 传输（WinUSB / usbfs / IOKit），不引入 libusb 运行时 |
 | `sha2` | 0.11.2 | Apache-2.0 OR MIT | 固件与备份的 SHA-256 校验 |
 
-后续里程碑预计引入（届时逐一登记）：
+曾在计划中列出、**实际未引入**的依赖（登记以免误读为已使用）：
 `atomicwrites`（MIT）、`directories`（MIT OR Apache-2.0）、`tracing`（MIT）、
-`ts-rs`（MIT）、`insta` / `proptest`（Apache-2.0 / MIT）。
+`ts-rs`（MIT）、`insta` / `proptest`（Apache-2.0 / MIT）。前端类型目前手写在
+`web/src/api/types.ts`，与 Rust serde 输出靠 code review 对齐（见 `docs/plan.md` §12）。
 
 ## 3. 前端依赖（`web/`）
 
@@ -68,7 +69,7 @@ M8 DFU（2026-12-02 引入）：
 | 3D 键帽与外壳渲染 | [the-via/app](https://github.com/the-via/app) @ `75a7275` | GPL-3.0 | `web/src/components/keyboard3d/via-keyboard.tsx`：移植 `three-fiber/{case,key-group,unit-key/keycap,update-uv-maps}.tsx` 的几何、材质、UV 与 CanvasTexture 键帽算法；去掉 Redux/路由/WebHID 接线，外壳按真机三视图改为银色铝 + 前脸灯条 |
 | 键帽 GLB 模型 | 同上 | GPL-3.0 | `web/public/models/keyboard_components.glb`（原 `assets/models/keyboard_components.glb`） |
 | Draco 解码器（`web/public/draco/`） | `three@0.187.0` 自带的 `examples/jsm/libs/draco/gltf/`，上游为 [google/draco](https://github.com/google/draco) | Apache-2.0 | 键帽 GLB 是 Draco 压缩的，解码器必须随包分发；drei 默认去 `gstatic.com` 下载，打包版 CSP 不允许，故改为本地静态资源（`via-keyboard.tsx` 的 `DRACO_PATH`） |
-| 配置器视觉基线 | 同上 | GPL-3.0 | `web/src/styles.css` 与 `Shell.tsx` 的配色/字体/面板结构参考 `app.global.css`、`panes/grid.tsx`、`configure-panes/keycode.tsx`、`layer-control.tsx` |
+| 配置器视觉基线 | 同上 | GPL-3.0 | `web/src/styles.css` 的配色/字体/面板结构参考 `app.global.css`、`panes/grid.tsx`、`configure-panes/keycode.tsx`、`layer-control.tsx`（`Shell.tsx` 是当时的移植落点，2026-12-03 单页重构时已删除；此处记录的是来源） |
 
 上述文件保留来源与许可注释；发布时会在 Release 页面提供与本项目 tag 对应的完整源码归档，
 满足 GPL-3.0 的源码获取要求。

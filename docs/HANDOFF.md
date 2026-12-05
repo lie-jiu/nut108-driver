@@ -38,7 +38,7 @@
 
 ## 0.2 M7 律动能力（2026-12-02 代码完成，已并入单页工作台）
 
-**代码完成、离线门禁与 UI 冒烟 52/52 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §9 为准。
+**代码完成、离线门禁与 UI 冒烟 59/59 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §9 为准。
 
 | 层 | 落点 |
 |---|---|
@@ -50,7 +50,7 @@
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
-**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(22) / build 通过；`tools/ui-smoke.mjs` **59/59**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、装饰灯预览色板、律动启停/暂停包/s 归零、实时预览徽章与回读开关、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
+**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(35) / build 通过；改 `commands.rs` 须另跑 `cargo test -p nut108-app --features tauri`（默认 workspace 门禁不编译该模块）；`tools/ui-smoke.mjs` **59/59**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、装饰灯预览色板、律动启停/暂停包/s 归零、实时预览徽章与回读开关、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
 
 **仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
@@ -133,7 +133,7 @@
 | 文案 | 去开发口吻（「不会残留旧控件」「索引与推流一致」等）；「去白 desat」→「去饱和 desat」；「恢复默认应用设置」→「重置律动与自启」；「键」→「键位」、「矩阵」→「矩阵槽位」 |
 | 清理 | 删除 `pages/*`（5 个文件）、`components/Shell.tsx`、`components/PaneShell.tsx`——完整死代码闭环，删后 `tsc` 直接通过，净 -2300 行；新增 `components/WriteWarning.tsx` 把每个确认框重复的整段官方页面提示收成一行可展开 |
 
-**门禁**：`tsc --noEmit`、oxlint(0)、vitest 22、`vite build` 通过；`tools/ui-smoke.mjs` **59/59**。
+**门禁（当时口径；当前 vitest 35）**：`tsc --noEmit`、oxlint(0)、vitest 22、`vite build` 通过；`tools/ui-smoke.mjs` **59/59**。
 **未验**：本轮视觉改动没有真机复核（用户明确这一轮不做验收）。
 **别踩**：冒烟断言弹窗文本用 `textContent`，`<details>` 收起时内容仍在 DOM；改成 `innerText` 会挂。
 
@@ -234,6 +234,7 @@ cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets --all-feat
 cargo +stable-x86_64-pc-windows-msvc test --workspace --locked
 cargo +1.92.0-x86_64-pc-windows-gnu test --workspace --locked   # MSRV
 cargo +1.92.0-x86_64-pc-windows-gnu check -p nut108-app --features tauri --locked
+cargo +stable-x86_64-pc-windows-msvc test -p nut108-app --features tauri --locked   # commands.rs 只在 tauri feature 下编译
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
@@ -272,14 +273,14 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/de
 CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
 ```
 
-**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **52 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **59 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
 
 ```bash
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
   --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
 CHROME_PID=$!
-node tools/ui-smoke.mjs 9224 .workbuddy     # 52 项断言，含「取消路径零写命令」
+node tools/ui-smoke.mjs 9224 .workbuddy     # 59 项断言，含「取消路径零写命令」
 kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
 ```
 
@@ -295,7 +296,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | runtime | `apply.rs` | `ApplyPlan` / `WriteStage` / `ApplyReport` / `ApplyProgress`；单事务分阶段执行；`capture_profile` 读全设备 |
 | runtime | `actor.rs` | `Request::ApplyProfile`、`RuntimeClient::apply_profile`、`take_events()` |
 | CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
-| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令（M4 历史口径；当前 `commands.rs` 有 39 个 `#[tauri::command]`）、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
+| app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令（M4 历史口径；当前 `commands.rs` 有 44 个 `#[tauri::command]`）、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
 | app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
 | web | `api/` `store/` `components/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局（**M4 历史口径**：四页面；当前为单页工作台，见 §1 与 `ui-skeleton.md` §9） |
 | web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
@@ -329,7 +330,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 前灯独立模式（拾音灯等）由固件自定义键码切换，协议无主机写模式通道；VIA 的 21 个 customKeycodes 已按 `QK_KB_0..20`（0x7E00+）补进 catalog 与 mock，改键页「自定义」分类可选。拾音灯主机侧实时预览属 v0.2（`nut108-audio` 目前只有常量）。
 
-许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 22 测试 / `ui-smoke` 52 项断言。
+许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 35 测试 / `ui-smoke` 59 项断言。
 
 **下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台，M8 代码已落地）：
 0. ~~M8 真机刷写验收~~ **已完成（2026-12-02 18:45）**：备份→刷 69.0.3→重枚举→整片恢复→`keymap diff` 0 差异，官方工具交叉验证哈希一致；记录见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md) §6。
@@ -378,7 +379,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。**69 前缀固件回 `[0x21,69,0,2]`**（旧 0.1.0 回全 0），用它判 `0x2A`/`0x2B` 支持；SignalRGB 兼容性判定另走 `0x22=1.0.6`，两者互不影响。
 - **`RuntimeClient` 克隆退出不能关 actor（2026-12-02 M7 实测踩到）**：旧 `Drop` 只要任一 client 句柄析构就发 `Shutdown`，律动线程结束时它那份克隆会把 GUI 还在用的 actor 关掉，后续命令报「actor 已退出」。现在 `tx` 用 `Arc<Sender<Request>>` 包一层，`Drop` 只在 `Arc::strong_count == 1` 时发 `Shutdown`；回归用例 `dropping_a_cloned_client_does_not_shut_down_actor`。
 - **律动三坑（2026-12-01 固件定案，M6 必读）**：① 断灯真凶不是带宽——1000 包/s 实测零丢包，旧「200 包/s 墙」是肉眼数灯误判；真凶是 16 ms flush 快照落在半成品帧缓冲 + 凹陷填补在平滑之前。② `0x24` 颜色、`0x2B` 电平、`0x2A` 提交必须按序发；`0x24`/`0x2A`/`0x2B` 都无成功响应，错误帧异步回。③ 柱子高度取 `smoothed` 与 `--peak` 无关，`--peak` 只压发光亮度；`--floor` 默认 0 是产品语义。
-- **M8 的 `0x2A`/`0x2B` 已作废**：这两个命令号已被固件律动占用（帧提交 / 频段电平），读色/连接方式/电量调研必须重新分配命令号。
+- **M8 的 `0x2A`/`0x2B` 冲突已解决**：这两个命令号已被固件律动占用（帧提交 / 频段电平）；读色/连接方式/电量后来重分配为 `0x2D`/`0x2E`，已在固件 69.1.0 落地并接入驱动（见 `baseline/m8-firmware-ext.md`）。
 - **`0x2C` 方向键装饰灯三坑**：① 只能「下一档 / 加亮度」，固件和外部芯片都没有读回通道，UI 不要做「当前第几档」；② 固件是**同步**发脉冲（50/100 ms 阻塞），响应在脉冲结束后才回，别把它塞进 30 fps 推流；③ 能力位是 `supports_arrow_light`（69.0.3 起），老固件必须置灰并提示刷机，不要靠「发一帧试试」探测——老固件对未知命令回 `0xFE`/不回包，会被当成协议错误弹窗。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
 - **启动连接慢 = 设备数据被读两遍（2026-12-02）**：StrictMode 在 dev 下双调用 `bootstrap()`，且 `device-state-changed` 与 `connect()` 都会触发 `refreshDeviceData()`。现在 `bootstrap` 幂等、`refreshDeviceData` 按 `snapshot.revision` 去重并把键位读取与其他只读项并行；WASAPI 设备枚举也推迟到切到律动模式时（`LightingBar.tsx` 中 `modeKind === "rhythm"` 的 effect）。UI 冒烟断言 `read_keymap` 启动只调用 1 次。
@@ -435,3 +436,8 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
 | [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |
+| [plan-live-led-preview.md](plan-live-led-preview.md) | 实时灯效预览：律动帧镜像 / `0x2D` 回读（USB 30 fps）/ 底部漫反射，P1/P2 已实现 |
+| [release-notes-0.3.0.md](release-notes-0.3.0.md) | 0.3.0 产物、SHA256、12-03/12-04/12-05 三次重打与当前包 |
+| [design-refresh-brief.md](design-refresh-brief.md) / [design-refresh-plan.md](design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
+| [performance-optimization-plan.md](performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
+| [baseline/battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性：硬件事实与不可行结论 |

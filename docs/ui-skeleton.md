@@ -305,12 +305,15 @@ App
 单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与动态折叠、画布无快捷灯效按钮、宏抽屉覆盖关系、
 设置五分区、开机自启保存、律动 21 段频谱与启停/暂停（包/s 归零）、断开后主视图不空白、未连接 3D 全景、
 读色 130 颗、实时预览徽章（律动镜像 / 固件回读两源）、装饰灯预览色板、确认框官方页面提示。
-命令（dev server 与冒烟分两个终端；冒烟在仓库根目录执行，`tools/ui-smoke.mjs` 不在 `web/` 下）：
+命令（dev server + headless Chrome + 冒烟；冒烟在仓库根目录执行，`tools/ui-smoke.mjs` 不在 `web/` 下）：
 
 ```bash
-cd web && pnpm dev          # vite 监听 1420
-# 另开终端，回到仓库根目录
-node tools/ui-smoke.mjs 9224 .workbuddy
+cd web && pnpm dev &       # vite 监听 1420
+"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu \
+  --remote-debugging-port=9224 --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
+CHROME_PID=$!
+node tools/ui-smoke.mjs 9224 .workbuddy    # 59/59
+kill $CHROME_PID                           # 按 PID 收尾，别用 taskkill /IM chrome.exe
 ```
 
 ### 9.4 2026-12-03 UI 修整

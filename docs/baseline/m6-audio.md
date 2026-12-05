@@ -40,7 +40,7 @@
 
 | 项 | 结果 |
 |---|---|
-| `cargo test -p nut108-audio` | 9 单测 + 2 fixture/重采样集成测试全过 |
+| `cargo test -p nut108-audio` | 11 单测 + 2 fixture/重采样集成测试全过（2026-12-05 用 `-- --list` 复核：11 + 2，共 13） |
 | `0x24×3 → 0x2B → 0x2A` | 单测逐字节断言；full = 15 包 + commit |
 | 异步错误帧 `[0x24,253]` | 被识别为 protocol 错误并带错误码 |
 | 老固件 | 68.x 规划为 full，`commit=false levels=false`；69.0.1 只有 commit；69.0.2 两者都有 |
