@@ -35,6 +35,10 @@ pnpm-debug.log*
 .workbuddy/
 .workbuddy-ai/
 
+# 编辑器私有目录与分享产物（计划文档已迁到 docs/ui-rebuild-plan.md）
+.trae/
+.trae-html-share-packages/
+
 # 编辑器/系统
 .DS_Store
 Thumbs.db

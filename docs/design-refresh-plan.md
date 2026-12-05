@@ -1,5 +1,10 @@
 # NUT108 工作台视觉改造 · 实施计划
 
+> **已被取代（2026-12-05）**：本文记录的是「单页工作台 + 底部灯效栏 + Mantine」时代的视觉改造。
+> 工作台 2.0（顶栏 + 模式导航 + 3D 舞台 + 底部配置坞，Tailwind v4 + Radix）已按
+> `docs/ui-rebuild-plan.md` 全面重构，本文只作为历史记录与 token 沿革参考，
+> 其中的组件路径、类名与 Mantine 相关结论不再适用。现状见 `docs/ui-skeleton.md` §10。
+>
 > 本文把 `docs/design-refresh-brief.md` 的「要求」翻译成「实现路径 + 任务拆分 + 验收」，
 > 并按 **ui-ux-pro-max skill** 的设计智能做第二轮校准。
 >

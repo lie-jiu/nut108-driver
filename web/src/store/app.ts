@@ -9,6 +9,11 @@ import type {
   Bootstrap,
   DeviceCapabilities,
   DeviceStatus,
+  DfuBackupReport,
+  DfuFlashReport,
+  DfuInfo,
+  DfuProgress,
+  DfuStatus,
   HsColor,
   ImportOutcome,
   KeyDiff,
@@ -142,6 +147,12 @@ interface AppStore {
   lastError: string | null;
   toast: Toast | null;
   progress: ApplyProgress | null;
+  /** DFU：应用/DFU 模式在线情况（纯枚举，不打开设备）。 */
+  dfuStatus: DfuStatus | null;
+  /** DFU：bootloader 芯片信息。 */
+  dfuInfo: DfuInfo | null;
+  /** DFU：最近一次进度事件。 */
+  dfuProgress: DfuProgress | null;
 
   bootstrap: () => Promise<void>;
   connect: () => Promise<void>;
@@ -184,6 +195,19 @@ interface AppStore {
   notify: (kind: ToastKind, text: string) => void;
   clearToast: () => void;
   setBusy: (label: string | null) => void;
+
+  /* ---- DFU（WB32 私有协议）：刷写/恢复只在前端显式确认后才带 confirmed=true ---- */
+  refreshDfuStatus: () => Promise<void>;
+  readDfuInfo: () => Promise<void>;
+  dfuBackup: (path: string, size?: number) => Promise<DfuBackupReport | null>;
+  dfuFlash: (
+    path: string,
+    sha256: string | null,
+    verify: boolean,
+    reset: boolean,
+  ) => Promise<DfuFlashReport | null>;
+  dfuRestore: (path: string) => Promise<DfuFlashReport | null>;
+  dfuReset: () => Promise<boolean>;
 }
 
 const initialSnapshot: Snapshot = { device: null, state: "disconnected", revision: 0 };
@@ -326,6 +350,9 @@ export const useApp = create<AppStore>((set, get) => {
     lastError: null,
     toast: null,
     progress: null,
+    dfuStatus: null,
+    dfuInfo: null,
+    dfuProgress: null,
 
     notify,
     clearToast: () => {
@@ -333,6 +360,88 @@ export const useApp = create<AppStore>((set, get) => {
     },
     setBusy: (label) => {
       set({ busy: label });
+    },
+
+    refreshDfuStatus: async () => {
+      try {
+        const status = await call<DfuStatus>("dfu_status");
+        set({ dfuStatus: status });
+      } catch (error) {
+        // 纯枚举命令：失败只清空，不弹错（设备可能正被官方工具占用）
+        set({ dfuStatus: null });
+        set({ lastError: asApiError(error).message });
+      }
+    },
+    readDfuInfo: async () => {
+      try {
+        const info = await guard(set, "正在读取芯片信息…", () => call<DfuInfo>("dfu_info"));
+        set({ dfuInfo: info });
+      } catch (error) {
+        failure(error);
+      }
+    },
+    dfuBackup: async (path, size) => {
+      try {
+        const report = await guard(set, "正在备份整片 flash…", () =>
+          call<DfuBackupReport>("dfu_backup", {
+            path,
+            ...(size === undefined ? {} : { size }),
+          }),
+        );
+        set({ dfuProgress: null });
+        notify("success", `备份完成：${report.bytes} 字节，SHA-256 ${report.sha256.slice(0, 12)}…`);
+        return report;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+    dfuFlash: async (path, sha256, verify, reset) => {
+      try {
+        const report = await guard(set, "正在刷写固件…", () =>
+          call<DfuFlashReport>("dfu_flash", {
+            path,
+            sha256,
+            verify,
+            reset,
+            confirmed: true,
+          }),
+        );
+        set({ dfuProgress: null });
+        notify(
+          "success",
+          report.app_back
+            ? `刷写完成（${report.pages} 页），键盘已回到应用模式`
+            : `刷写完成（${report.pages} 页），但没等到应用模式上线；可点「复位」或拔插 USB`,
+        );
+        return report;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+    dfuRestore: async (path) => {
+      try {
+        const report = await guard(set, "正在从备份恢复…", () =>
+          call<DfuFlashReport>("dfu_restore", { path, confirmed: true }),
+        );
+        set({ dfuProgress: null });
+        notify("success", `恢复完成（${report.pages} 页）`);
+        return report;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+    dfuReset: async () => {
+      try {
+        const back = await guard(set, "正在复位到应用模式…", () => call<boolean>("dfu_reset"));
+        notify(back ? "success" : "error", back ? "已回到应用模式" : "没等到应用模式，试试拔插 USB");
+        return back;
+      } catch (error) {
+        failure(error);
+        return false;
+      }
     },
 
     bootstrap: async () => {
@@ -425,6 +534,11 @@ export const useApp = create<AppStore>((set, get) => {
               }),
               await subscribe<LedFrame>("led-frame", (frame) => {
                 setLiveFrame(frame);
+              }),
+            );
+            unsubs.push(
+              await subscribe<DfuProgress>("dfu://progress", (progress) => {
+                set({ dfuProgress: progress });
               }),
             );
             // 全部监听成功后才置位：任一失败都保留 subscribed=false 供下次重试

@@ -1313,7 +1313,7 @@ function Board({
 }
 
 /** 右侧按键检查器占位：面板 358px + 右边距 16px。 */
-const INSPECTOR_RESERVED_PX = 374;
+const INSPECTOR_RESERVED_PX = 336;
 
 /**
  * 相机：空闲时按画布尺寸取全景；选中键后平滑拉近并放到画布左侧。
@@ -1359,7 +1359,7 @@ function CameraRig({
     const projectedHeight = height * 0.56;
     const distanceForHeight = projectedHeight / 2 / Math.tan(vertical / 2);
     const distanceForWidth = width / 2 / (Math.tan(vertical / 2) * aspect);
-    const distance = Math.max(distanceForHeight, distanceForWidth) * 1.22;
+    const distance = Math.max(distanceForHeight, distanceForWidth) * 1.08;
     return {
       position: new THREE.Vector3(0, distance * 1.08, distance * 0.78),
       target: new THREE.Vector3(0, -10, 0),

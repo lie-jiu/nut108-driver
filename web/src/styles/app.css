@@ -1,0 +1,164 @@
+/*
+ * NUT108 工作台 2.0 · 样式入口。
+ *
+ * token 在 `tokens.css`（颜色单一来源是 `lib/theme.ts`），这里只做三件事：
+ * 1. 引入 Tailwind v4；
+ * 2. 用 `@theme inline` 把语义 token 暴露成工具类（bg-surface-1 / border-stroke / shadow-2 …）；
+ * 3. 写少量全局基线与语义组件类，组件内不写裸 hex。
+ */
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  /* 表面层级：0 舞台 → 1 面板 → 2 控件 → 3 悬停/弹层 */
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--panel);
+  --color-surface-2: var(--panel-2);
+  --color-surface-3: var(--panel-3);
+  --color-page: var(--bg);
+  --color-page-2: var(--bg-2);
+
+  --color-stroke: var(--line);
+  --color-stroke-strong: var(--line-strong);
+
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-selection: var(--selection);
+  --color-selection-soft: var(--selection-soft);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--error);
+  --color-live: var(--live);
+
+  --font-sans: var(--font-body);
+  --font-brand: var(--font-brand);
+  --font-mono: var(--font-code);
+
+  /* 字号：正文最小 12px；11px 只给全大写 eyebrow */
+  --text-eyebrow: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
+  --text-4xl: 32px;
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+
+  --shadow-1: var(--elev-1);
+  --shadow-2: var(--elev-2);
+  --shadow-3: var(--elev-3);
+
+  --ease-out: var(--ease-out-curve);
+  --ease-standard: var(--ease-standard-curve);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.6;
+    letter-spacing: 0.01em;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* 焦点环统一：accent 2px + 2px offset，任何控件都不许去掉 */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* 数值读数统一等宽对齐，避免滑条拖动时数字抖动 */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .eyebrow {
+    font-size: var(--text-eyebrow);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  /* 舞台：中心聚光 + 细网格底纹，让键盘成为唯一视觉焦点 */
+  .stage-backdrop {
+    background-color: var(--surface-0);
+    background-image:
+      radial-gradient(ellipse 70% 60% at 50% 45%, var(--stage-glow), transparent 70%),
+      linear-gradient(to right, var(--stage-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--stage-grid) 1px, transparent 1px);
+    background-size: 100% 100%, 32px 32px, 32px 32px;
+  }
+
+  .dock-surface {
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    box-shadow: var(--elev-2);
+  }
+
+  .rail-surface {
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .topbar-surface {
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .card {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--elev-1);
+  }
+
+  .overlay {
+    background: var(--panel-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    box-shadow: var(--elev-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

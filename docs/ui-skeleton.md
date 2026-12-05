@@ -151,7 +151,7 @@ App
 **Tauri events（Rust → JS）**：`device-state-changed`（快照 + `revision`）/ `keymap-updated` / `lighting-updated` / `rgb-updated` / `write-progress`（`stage` + `status` + `detail`）/ `write-failed`（`stage`、`message`、`may_have_partially_written`、`device_updated`）。
 
 规则：
-- 所有写设备动作在 JS 侧先走全局确认框（`useConfirm`），用户确认后才 `invoke` 写命令；**取消时零写命令**由 `tools/ui-smoke.mjs` 自动验证（对着 mock 设备，断言写命令调用次数为 0）。
+- 所有写设备动作在 JS 侧先走全局确认框（`useConfirm`），用户确认后才 `invoke` 写命令；**取消时零写命令**由 `tools/ui-smoke.mjs` 自动验证（对着 mock 设备，断言写命令调用次数为 0）。唯一例外是上色层（`apply_paint_layer`，固件 69.2.0+ `0x2F`）：它是所见即所得的编辑图层，点键即涂色、250 ms 防抖后直接下发，不弹确认；真正写 EEPROM 的「写入 147 格」仍走确认框。
 - 确认框正文必须带官方页面占用说明（`WEBHID_WARNING`）：WebHID 句柄不参与文件租约，两边同写会互相覆盖。
 - `write-progress` 必带 `stage`，UI 据此决定能否关闭窗口、是否提示「可能部分写入」。
 - `write-failed` / `ApplyOutcome.report` 带 `failed_stage`、`may_have_partially_written`，分别对应「保留现场」「重读」「仅重试落盘」三种动作。
@@ -427,3 +427,69 @@ node tools/ui-shot.mjs 375x820  out/375.png            # 真·窄视口，CDP �
 
 > Windows 上 Chrome 窗口最小宽度约 500，`--window-size=375` 会按 500 布局再裁图，
 > 看着像「按钮被裁 / 横向溢出」。窄视口一律用 `tools/ui-shot.mjs`（CDP 设备模拟）。
+
+---
+
+## 10. 2026-12-05 工作台 2.0（全面重构）
+
+按 `.trae/documents/ui-rebuild-plan.md` 重写：UI 库从 Mantine 换成 **Tailwind v4 + Radix UI**，
+布局从「底栏承载一切」换成「顶栏 + 模式导航 + 3D 舞台 + 底部配置坞」。§9 描述的单页工作台
+（底栏模式 tab、装饰灯/灯色 Popover、宏抽屉、设置里的方案区）已全部下线。
+
+### 10.1 结构
+
+```
+AppShell
+├── TopBar        品牌 · 设备胶囊 · 3D/2D · 连接/断开 · 设置入口（48px）
+├── ModeRail      改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备（44px，7 个一级上下文）
+├── main
+│   ├── Stage     3D 常驻（懒加载 + WebGL 失败回退 2D）+ 启动提示 / 实时预览徽章 / 操作提示
+│   │             └── KeyInspector  仅「改键」上下文且选中键时从右侧滑出（320px）
+│   └── Dock      当前上下文配置（min 168px / max 34vh）+ 右侧动作区（唯一主 CTA）
+├── SettingsDrawer  通用 / 开机自启 / 关于 / 许可（方案管理已移出）
+├── ConfirmDialog   写设备确认 + WriteWarning
+└── ToastHost       停在配置坞之上（`--toast-offset` 由 Dock 高度驱动）
+```
+
+目录：`src/ui/`（Radix 基础组件）、`src/layout/`（外壳）、`src/features/<上下文>/`（各上下文配置）、
+`src/styles/tokens.css` + `app.css`（token 与 Tailwind 入口）、`src/components/`（仅键盘画布、错误边界与写前提示）。
+
+### 10.2 交互约定
+
+- **上下文互斥**：配置坞只渲染当前上下文的一份配置，切上下文整块卸载，不置灰、不残留。
+- **动态 15 项**不再铺成 tab，改用效果下拉；「装饰灯 / 灯色」从 Popover 改为「设备」上下文常驻面板，
+  不再遮挡键盘。
+- **上色层常驻**：`usePaintLayerSync()` 挂在 AppShell 上，动态灯效/律动下也保持锁定键颜色；
+  预览只叠「固件确认过」的内容（`applied`），失败不替真机说谎。
+- **切上下文守卫**：`useModeSwitch()` 在离开律动时先确认停止；老固件（< 69.2.0）进上色前关实时预览。
+- **改键草稿**独立 store（`features/remap/remapDraft.ts`），不落盘；层选择与「应用本层」在配置坞，
+  检查器只负责选功能。
+- **DFU**：「设备」上下文内的 `DfuPanel`，危险操作需先勾选解锁 + 二次确认；命令在
+  `crates/nut108-app/src/dfu.rs`（`dfu_status/info/backup/flash/restore/reset`，进度事件 `dfu://progress`）。
+- **持久化**：`localStorage["nut108.workspace.v2"]`（`mode` + `effect` + 上色层），自动从 v1 的
+  `lightingMode` 迁移；URL 覆盖 `?theme=` `?view=` `?ctx=` `?mode=<n>` `?effects=`（不写回偏好）。
+
+### 10.3 视觉与无障碍
+
+- token 仍由 `lib/theme.ts` 单一来源，落盘到 `styles/tokens.css`（`theme.test.ts` 逐条核对 + WCAG）。
+- 新增表面层级 `--surface-0`（舞台）到 `panel-3`（弹层）、三级阴影 `--elev-1..3`、舞台聚光与网格底纹；
+  强调色只给主 CTA / 选中 / 焦点 / live。
+- 焦点环统一 `focus-visible` 2px accent + 2px offset；图标按钮必须有 `aria-label`；
+  装饰图标 `aria-hidden`；`prefers-reduced-motion` 与应用内「减少动效」双开关。
+
+### 10.4 验收
+
+```bash
+cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+cargo clippy -p nut108-app --features tauri --all-targets
+
+# 冒烟（56 项；安全断言：写前确认 + 取消零写）
+cd web && pnpm dev &
+chrome --headless=new --disable-gpu --remote-debugging-port=9224 about:blank &
+node tools/ui-smoke.mjs 9224 .workbuddy
+
+# 四视口截图 + 横向溢出
+node tools/ui-shot.mjs 1440x900 out/1440.png "http://localhost:1420/?view=2d"
+node tools/ui-shot.mjs 1024x768 out/1024.png "http://localhost:1420/?view=2d"
+node tools/ui-shot.mjs 375x820  out/375.png  "http://localhost:1420/?view=2d"
+```

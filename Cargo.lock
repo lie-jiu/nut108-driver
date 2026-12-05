@@ -2392,6 +2392,7 @@ version = "0.3.1"
 dependencies = [
  "nut108-audio",
  "nut108-core",
+ "nut108-dfu",
  "nut108-runtime",
  "serde",
  "serde_json",

@@ -1,0 +1,213 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { RHYTHM_RANGES, type AppSettings } from "../../api/types";
+import { DockRow } from "../../layout/Dock";
+import { useApp, useConfirm } from "../../store/app";
+import { Button } from "../../ui/Button";
+import { Field } from "../../ui/Field";
+import { Select } from "../../ui/Select";
+import { Slider } from "../../ui/Slider";
+import { RhythmLivePanel } from "./RhythmLivePanel";
+
+/** 律动上下文：实时状态 + 频谱（固定 240px）+ 音频响应 + 频谱塑形 + 保存参数。 */
+export function DockRhythm() {
+  const settings = useApp((state) => state.settings);
+  const devices = useApp((state) => state.rhythmDevices);
+  const snapshot = useApp((state) => state.snapshot);
+  const busy = useApp((state) => state.busy);
+  const rhythmRunning = useApp((state) => state.rhythm.running);
+  const loadRhythmDevices = useApp((state) => state.loadRhythmDevices);
+  const updateSettings = useApp((state) => state.updateSettings);
+  const saveAndRestartRhythm = useApp((state) => state.saveAndRestartRhythm);
+  const resetSettings = useApp((state) => state.resetSettings);
+  const confirm = useConfirm((state) => state.confirm);
+
+  const [draft, setDraft] = useState<AppSettings>(settings);
+
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    // 回环设备枚举走 WASAPI COM，等到真正切到律动上下文再做，别拖慢首屏 3D。
+    void loadRhythmDevices();
+  }, [loadRhythmDevices]);
+
+  const deviceReady = snapshot.state === "ready";
+  const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
+
+  const deviceOptions = useMemo(
+    () => [
+      { value: "__default__", label: "跟随系统默认输出" },
+      ...devices.map((device) => ({
+        value: device.name,
+        label: `${device.name}${device.is_default ? "（默认）" : ""}`,
+      })),
+    ],
+    [devices],
+  );
+
+  function changeRhythm(patch: Partial<AppSettings["rhythm"]>): void {
+    setDraft((current) => ({
+      ...current,
+      rhythm: { ...current.rhythm, ...patch },
+    }));
+  }
+
+  async function save(restart: boolean): Promise<void> {
+    if (!dirty) {
+      return;
+    }
+    if (restart && useApp.getState().rhythm.running) {
+      if (await saveAndRestartRhythm(draft)) {
+        setDraft(useApp.getState().settings);
+      }
+      return;
+    }
+    if (await updateSettings(draft)) {
+      setDraft(useApp.getState().settings);
+    }
+  }
+
+  async function restoreDefaults(): Promise<void> {
+    const ok = await confirm({
+      title: "恢复默认律动设置？",
+      body: "将律动参数恢复为固件默认（30 fps / gain 0.6 / desat 0.25 / tilt 16 dB / floor 0 / peak 1），回环设备改为跟随默认输出，并关闭开机自启。不会改动方案、键位或 EEPROM；若律动正在运行，会按默认参数重启一次。",
+      confirmLabel: "恢复默认",
+    });
+    if (!ok) {
+      return;
+    }
+    await resetSettings();
+    setDraft(useApp.getState().settings);
+  }
+
+  return (
+    <DockRow
+      actions={
+        <>
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-xs text-ink-2">{dirty ? "有未保存的改动" : "参数已同步"}</span>
+            <span className="text-xs text-faint">
+              参数只在启动律动时读取；运行中改完点「保存并重启」立即生效。
+            </span>
+          </div>
+          <Button
+            variant="subtle"
+            size="md"
+            disabled={!dirty}
+            data-testid="rhythm-discard"
+            onClick={() => {
+              setDraft(settings);
+            }}
+          >
+            放弃改动
+          </Button>
+          <Button
+            variant="subtle"
+            size="md"
+            disabled={busy !== null}
+            data-testid="rhythm-restore-defaults"
+            aria-label="恢复默认设置"
+            onClick={() => {
+              void restoreDefaults();
+            }}
+          >
+            恢复默认
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={busy !== null || !dirty}
+            data-testid="rhythm-save"
+            onClick={() => {
+              void save(rhythmRunning);
+            }}
+          >
+            {rhythmRunning ? "保存并重启" : "保存参数"}
+          </Button>
+        </>
+      }
+    >
+      <RhythmLivePanel busy={busy !== null} deviceReady={deviceReady} />
+
+      <Field label="音频响应" className="w-56" testId="rhythm-response">
+        <Select
+          value={draft.rhythm.device ?? "__default__"}
+          options={deviceOptions}
+          ariaLabel="回环设备"
+          testId="rhythm-device-select"
+          disabled={busy !== null}
+          onChange={(value) => {
+            changeRhythm({ device: value === "__default__" ? null : value });
+          }}
+        />
+        <Slider
+          value={draft.rhythm.fps}
+          {...RHYTHM_RANGES.fps}
+          ariaLabel="目标帧率"
+          testId="rhythm-fps"
+          onChange={(value) => {
+            changeRhythm({ fps: value });
+          }}
+        />
+        <span className="num text-xs text-faint">目标帧率 {draft.rhythm.fps}</span>
+        <Slider
+          value={draft.rhythm.gain}
+          {...RHYTHM_RANGES.gain}
+          ariaLabel="灵敏度 gain"
+          testId="rhythm-gain"
+          onChange={(value) => {
+            changeRhythm({ gain: value });
+          }}
+        />
+        <span className="num text-xs text-faint">灵敏度 gain {draft.rhythm.gain.toFixed(2)}</span>
+      </Field>
+
+      <Field label="频谱塑形" className="w-64" testId="rhythm-shaping">
+        <Slider
+          value={draft.rhythm.tilt_db}
+          {...RHYTHM_RANGES.tilt_db}
+          ariaLabel="低频补偿 tilt"
+          testId="rhythm-tilt"
+          onChange={(value) => {
+            changeRhythm({ tilt_db: value });
+          }}
+        />
+        <span className="num text-xs text-faint">
+          低频补偿 tilt {draft.rhythm.tilt_db.toFixed(0)} dB
+        </span>
+        <Slider
+          value={draft.rhythm.floor}
+          {...RHYTHM_RANGES.floor}
+          ariaLabel="噪声下限 floor"
+          testId="rhythm-floor"
+          onChange={(value) => {
+            changeRhythm({ floor: value });
+          }}
+        />
+        <span className="num text-xs text-faint">噪声下限 floor {draft.rhythm.floor.toFixed(2)}</span>
+        <Slider
+          value={draft.rhythm.peak}
+          {...RHYTHM_RANGES.peak}
+          ariaLabel="发光缩放 peak"
+          testId="rhythm-peak"
+          onChange={(value) => {
+            changeRhythm({ peak: value });
+          }}
+        />
+        <span className="num text-xs text-faint">发光缩放 peak {draft.rhythm.peak.toFixed(2)}</span>
+        <Slider
+          value={draft.rhythm.desat}
+          {...RHYTHM_RANGES.desat}
+          ariaLabel="去饱和 desat"
+          testId="rhythm-desat"
+          onChange={(value) => {
+            changeRhythm({ desat: value });
+          }}
+        />
+        <span className="num text-xs text-faint">去饱和 desat {draft.rhythm.desat.toFixed(2)}</span>
+      </Field>
+    </DockRow>
+  );
+}

@@ -11,6 +11,7 @@ authors.workspace = true
 [dependencies]
 nut108-audio = { path = "../nut108-audio", optional = true }
 nut108-core = { workspace = true }
+nut108-dfu = { path = "../nut108-dfu", optional = true }
 nut108-runtime = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -36,6 +37,7 @@ tauri-build = { version = "2", optional = true , features = [] }
 default = []
 tauri = [
     "dep:nut108-audio",
+    "dep:nut108-dfu",
     "dep:tauri",
     "dep:tauri-plugin-single-instance",
     "dep:tauri-plugin-dialog",

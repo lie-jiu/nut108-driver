@@ -784,6 +784,55 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return KEYCODES as T;
     case "get_layout":
       return toKeyLayout() as T;
+    /* ---- DFU：浏览器预览只走通流程，不碰任何真实设备 ---- */
+    case "dfu_status":
+      return {
+        app_present: state.connected,
+        devices: [{ bus: "mock", address: 1, serial: "MOCK-DFU" }],
+      } as T;
+    case "dfu_info":
+      return {
+        bootloader: "1.4",
+        chip_id: 0x0000_0000,
+        flash_size: 256 * 1024,
+        sram_size: 96 * 1024,
+        app_limit: 0x0804_0000,
+      } as T;
+    case "dfu_backup": {
+      const total = 256 * 1024;
+      for (let done = 0; done <= total; done += total / 4) {
+        emit("dfu://progress", { phase: "backup", done, total });
+        await delay(60);
+      }
+      return {
+        bin_path: String(args?.["path"] ?? "（浏览器预览，未写文件）"),
+        meta_path: `${String(args?.["path"] ?? "mock")}.json`,
+        bytes: total,
+        sha256: "0".repeat(64),
+      } as T;
+    }
+    case "dfu_flash":
+    case "dfu_restore": {
+      if (args?.["confirmed"] !== true) {
+        fail("dfu", "刷写会覆盖整个应用区且不可撤销；请在界面上确认后重试");
+      }
+      const phase = command === "dfu_flash" ? "flash" : "restore";
+      const total = 64 * 1024;
+      for (let done = 0; done <= total; done += total / 4) {
+        emit("dfu://progress", { phase, done, total });
+        await delay(60);
+      }
+      return {
+        bytes: total,
+        pages: total / 256,
+        verified: true,
+        reset: true,
+        sha256: "0".repeat(64),
+        app_back: true,
+      } as T;
+    }
+    case "dfu_reset":
+      return true as T;
     default:
       fail("unknown-command", `浏览器预览未实现命令 ${command}`);
   }

@@ -18,11 +18,11 @@ import {
   type CssColorKey,
 } from "./theme";
 
-/** 读 styles.css 里某个选择器的整块声明，用来核对 TS 与 CSS 没有漂移。 */
+/** 读 tokens.css 里某个选择器的整块声明，用来核对 TS 与 CSS 没有漂移。 */
 function cssBlock(selector: string): string {
   const start = styles.indexOf(`${selector} {`);
   if (start < 0) {
-    throw new Error(`styles.css 里找不到 ${selector}`);
+    throw new Error(`tokens.css 里找不到 ${selector}`);
   }
   const open = styles.indexOf("{", start);
   let depth = 0;
@@ -41,7 +41,7 @@ function cssBlock(selector: string): string {
 }
 
 // 直接读源文件：vitest 里 `?raw` 对 CSS 返回空串，只能走 fs。
-const styles = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+const styles = readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8");
 
 const PALETTE_KEYS = Object.keys(CSS_TOKEN_MAP) as CssColorKey[];
 
@@ -88,7 +88,7 @@ describe("主题 token", () => {
     }
   });
 
-  it("styles.css 与 theme.ts 逐条一致（不让两套色漂移）", () => {
+  it("tokens.css 与 theme.ts 逐条一致（不让两套色漂移）", () => {
     const graphite = cssBlock(":root");
     for (const key of PALETTE_KEYS) {
       expect(graphite).toContain(`${CSS_TOKEN_MAP[key]}: ${THEMES.graphite.palette[key]};`);

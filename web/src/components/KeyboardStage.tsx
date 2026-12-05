@@ -1,30 +1,16 @@
-import { Button, SegmentedControl, Text } from "@mantine/core";
-import {
-  Component,
-  Suspense,
-  lazy,
-  useState,
-  type ReactNode,
-} from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 
 import type { KeycapTone } from "../lib/keycapTheme";
+import { hasWebgl } from "../lib/webgl";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import type { ViewMode } from "../store/workspace";
+import { Button } from "../ui/Button";
 import { Keyboard2D } from "./Keyboard2D";
 
 const Keyboard3D = lazy(async () => {
   const module = await import("./Keyboard3D");
   return { default: module.Keyboard3D };
 });
-
-function hasWebgl(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 
 class StageBoundary extends Component<
   { onFail: () => void; children: ReactNode },
@@ -55,22 +41,24 @@ interface Props {
   labelOf?: (key: KeyboardKey) => string;
   /** 3D 需要 HSL 三元组。 */
   colorOfHsl: (key: KeyboardKey) => [number, number, number];
-  /** 物理键帽配色（真机三视图）；灯效页不传，按 RGB 预览。 */
+  /** 物理键帽配色（改键上下文）；灯效上下文不传，按 RGB 预览。 */
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
   anchorColors?: string[];
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
-  /** 3D/2D 偏好由设置与画布共同控制。 */
+  /** 3D/2D 偏好由顶栏控制。 */
   view: ViewMode;
-  onViewChange: (mode: ViewMode) => void;
   /** 选中键后镜头聚焦；2D 下不生效。 */
   autoFocus?: boolean;
   reducedMotion?: boolean;
 }
 
-/** 3D/2D 主画布：3D 懒加载，失败或低性能自动退回 2D，功能不丢。 */
+/**
+ * 3D/2D 主画布：3D 懒加载，失败或不支持自动退回 2D，功能不丢。
+ * 3D/2D 切换在顶栏，这里只负责渲染、回退与方向键导航。
+ */
 export function KeyboardStage({
   layout,
   selected,
@@ -84,34 +72,30 @@ export function KeyboardStage({
   anchorColors = [],
   arrowLightColor,
   view,
-  onViewChange,
   autoFocus = true,
   reducedMotion = false,
 }: Props) {
-  // WebGL 能力只探测一次：initializer 同时给出结果与回退原因，不再额外跑一遍 effect
-  // 建第二个 canvas/getContext（StrictMode 下还会翻倍）。
-  const [probe] = useState(() => {
-    const available = hasWebgl();
-    return { available, reason: available ? null : "当前环境不支持 WebGL" };
-  });
-  const webgl = probe.available;
+  const webgl = hasWebgl();
   // 渲染失败（运行时）与能力探测分开：失败后仍允许重试 3D。
   const [renderFailed, setRenderFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [fallbackReason, setFallbackReason] = useState<string | null>(probe.reason);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(
+    webgl ? null : "当前环境不支持 WebGL",
+  );
 
   function fallBack(reason: string): void {
     setRenderFailed(true);
     setFallbackReason(reason);
   }
 
-  // 切回 3D：复位失败态并递增 attempt，让 StageBoundary 重新挂载后真正重试渲染。
-  function retry3d(): void {
-    setFallbackReason(null);
-    setRenderFailed(false);
-    setAttempt((value) => value + 1);
-    onViewChange("3d");
-  }
+  // 顶栏切回 3D：复位失败态并递增 attempt，让 StageBoundary 重新挂载后真正重试渲染。
+  useEffect(() => {
+    if (view === "3d") {
+      setFallbackReason(webgl ? null : "当前环境不支持 WebGL");
+      setRenderFailed(false);
+      setAttempt((value) => value + 1);
+    }
+  }, [view, webgl]);
 
   const effective: ViewMode = webgl && !renderFailed && view === "3d" ? "3d" : "2d";
 
@@ -167,7 +151,7 @@ export function KeyboardStage({
 
   return (
     <div
-      className="stage"
+      className="stage relative h-full w-full overflow-hidden focus-visible:outline-offset-[-3px]"
       role="group"
       aria-label="键盘画布：方向键切换选中键，Esc 取消选中"
       tabIndex={0}
@@ -184,10 +168,16 @@ export function KeyboardStage({
         moveSelection(dir[0], dir[1]);
       }}
     >
-      <div className="stage-canvas">
+      <div className="stage-canvas absolute inset-0">
         {effective === "3d" ? (
           <StageBoundary key={attempt} onFail={() => fallBack("3D 渲染出错")}>
-            <Suspense fallback={<div className="stage-loading">正在加载 3D 场景…</div>}>
+            <Suspense
+              fallback={
+                <div className="stage-loading absolute inset-0 grid place-items-center text-xs tracking-[0.08em] text-muted">
+                  正在加载 3D 场景…
+                </div>
+              }
+            >
               <Keyboard3D
                 layout={layout}
                 selected={selected}
@@ -205,7 +195,7 @@ export function KeyboardStage({
             </Suspense>
           </StageBoundary>
         ) : (
-          <div className="kb2d-wrap">
+          <div className="kb2d-wrap flex h-full overflow-auto px-8 pt-16 pb-8">
             <Keyboard2D
               layout={layout}
               selected={selected}
@@ -219,33 +209,24 @@ export function KeyboardStage({
         )}
       </div>
 
-      <div className="stage-toolbar">
-        {fallbackReason ? (
-          <Text size="xs" c="orange">
-            {fallbackReason}
-          </Text>
-        ) : null}
-        {effective === "2d" && webgl && view === "3d" ? (
-          <Button size="compact-xs" variant="subtle" color="gray" onClick={retry3d}>
-            重试 3D
-          </Button>
-        ) : null}
-        <SegmentedControl
-          size="xs"
-          value={effective}
-          onChange={(value) => {
-            if (value === "3d") {
-              retry3d();
-            } else {
-              onViewChange("2d");
-            }
-          }}
-          data={[
-            { label: "3D", value: "3d", disabled: !webgl },
-            { label: "2D", value: "2d" },
-          ]}
-        />
-      </div>
+      {fallbackReason ? (
+        <div className="absolute top-4 left-4 z-[var(--z-stage-overlay)] flex items-center gap-2">
+          <span className="text-xs text-warning">{fallbackReason}</span>
+          {webgl && view === "3d" ? (
+            <Button
+              size="sm"
+              variant="subtle"
+              onClick={() => {
+                setFallbackReason(null);
+                setRenderFailed(false);
+                setAttempt((value) => value + 1);
+              }}
+            >
+              重试 3D
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

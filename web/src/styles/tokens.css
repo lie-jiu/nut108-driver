@@ -1,0 +1,137 @@
+/*
+ * NUT108 工作台 2.0 · token 落盘表。
+ *
+ * 颜色只有一个数据源：`lib/theme.ts`。本文件是它的 CSS 落盘，
+ * `lib/theme.test.ts` 会逐条核对两边一致并计算 WCAG 对比度 —— 改色必须两边一起改。
+ *
+ * 分层顺序固定：颜色 → 字体 → 字号 → 间距 → 层级/描边/阴影 → z 轴 → 动效 → 布局常量。
+ * 「不随主题变化」的语义色（设备状态 / 实时预览）只在 :root 出现：
+ * 硬件状态不能因为换主题而变色，否则「已连接 = 绿」的直觉会失效。
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- 颜色：石墨冷光（默认主题） ---------- */
+  --surface-0: #0b0d10;
+  --bg: #101216;
+  --bg-2: #14171c;
+  --panel: #1a1e24;
+  --panel-2: #20252c;
+  --panel-3: #262c34;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.20);
+
+  --text: #eef1f5;
+  --text-2: #c6cdd6;
+  --muted: #9aa4b0;
+  --faint: #8b95a1;
+
+  --accent: #5eead4;
+  --accent-ink: #04211c;
+  --accent-soft: rgba(94, 234, 212, 0.14);
+  --selection: #99f6e4;
+  --selection-soft: rgba(153, 246, 228, 0.22);
+
+  --case-base: #8b929c;
+  --case-specular: #e9f1ff;
+  --case-inner: #1b2026;
+  --light-warm: #ffd9bf;
+  --light-cool: #cfe3ff;
+  --bar-idle-1: #26343c;
+  --bar-idle-2: #364c56;
+  --bar-idle-3: #47636d;
+
+  /* ---------- 不随主题变化的语义色（设备状态 / 实时预览） ---------- */
+  --success: #5fd6a7;
+  --warning: #e7b573;
+  --error: #e88078;
+  --live: #ff8a6b;
+  --live-line: rgba(255, 122, 89, 0.45);
+  --live-bg: rgba(46, 26, 22, 0.92);
+
+  /* ---------- 字体（本地打包，见 main.tsx） ---------- */
+  --font-body:
+    "Fira Sans", "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei",
+    system-ui, sans-serif;
+  --font-brand: "Fira Code", "Fira Sans", "Noto Sans SC", ui-monospace, monospace;
+  --font-code: "Fira Code", "Cascadia Code", Consolas, monospace;
+
+  /* ---------- 层级：三级阴影 + 舞台聚光 ---------- */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --elev-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --elev-3: 0 24px 60px rgba(0, 0, 0, 0.6);
+  --stage-glow: rgba(255, 255, 255, 0.06);
+  --stage-grid: rgba(255, 255, 255, 0.035);
+
+  /* ---------- 间距：4/8 节奏（Tailwind 默认 spacing 与此对齐） ---------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 48px;
+
+  /* ---------- z 轴：按层收敛，保证焦点控件不被上层遮挡 ---------- */
+  --z-base: 0;
+  --z-stage: 1;
+  --z-stage-overlay: 10;
+  --z-dock: 20;
+  --z-inspector: 30;
+  --z-topbar: 40;
+  --z-drawer: 100;
+  --z-dialog: 140;
+  --z-toast: 160;
+
+  /* ---------- 动效：exit 约为 enter 的 60–70% ---------- */
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-enter: 320ms;
+  --dur-exit: 200ms;
+  --ease-out-curve: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --ease-standard-curve: cubic-bezier(0.2, 0, 0.2, 1);
+
+  /* ---------- 布局常量 ---------- */
+  --topbar-h: 48px;
+  --moderail-h: 44px;
+  --dock-min: 168px;
+  --dock-max: 34vh;
+  --inspector-w: 320px;
+}
+
+/* 琥珀终端：只覆盖颜色与 3D 场景色，字体/间距/层级/z 轴/动效与默认主题共用。 */
+[data-theme="amber"] {
+  color-scheme: dark;
+
+  --surface-0: #0a0705;
+  --bg: #100c08;
+  --bg-2: #14100b;
+  --panel: #1c150e;
+  --panel-2: #241b12;
+  --panel-3: #2d2216;
+  --line: rgba(255, 226, 178, 0.11);
+  --line-strong: rgba(255, 226, 178, 0.22);
+
+  --text: #f5e6c8;
+  --text-2: #d9c8a7;
+  --muted: #baa887;
+  --faint: #a9967a;
+
+  --accent: #ffb347;
+  --accent-ink: #201208;
+  --accent-soft: rgba(255, 179, 71, 0.15);
+  --selection: #ffd08a;
+  --selection-soft: rgba(255, 208, 138, 0.22);
+
+  --case-base: #8f8678;
+  --case-specular: #f7ebd6;
+  --case-inner: #1d1710;
+  --light-warm: #ffcf9e;
+  --light-cool: #bdd2f0;
+  --bar-idle-1: #2a2118;
+  --bar-idle-2: #3f3122;
+  --bar-idle-3: #57432c;
+
+  --stage-glow: rgba(255, 226, 178, 0.07);
+  --stage-grid: rgba(255, 226, 178, 0.04);
+}

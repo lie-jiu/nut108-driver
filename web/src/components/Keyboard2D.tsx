@@ -10,7 +10,7 @@ interface Props {
   colorOf: (key: KeyboardKey) => string;
   /** 键帽文字；不传则不画。 */
   labelOf?: (key: KeyboardKey) => string;
-  /** 真机键帽配色（底色 + 字色）；改键页传，灯效页按 RGB 预览不传。 */
+  /** 真机键帽配色（底色 + 字色）；改键上下文传，灯效上下文按 RGB 预览不传。 */
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
   /** 实时预览期间键帽底色改吃实时帧色，不用物理配色。 */
   live?: boolean;
@@ -28,8 +28,8 @@ export function Keyboard2D(props: Props) {
 }
 
 /**
- * 2D 实时预览。自己按 10 fps 取帧色，不把 10 Hz 状态抬到 App：
- * 全黑帧当作「这一格没有灯」，回退到记录色/草稿，与旧版 liveColorOf 同义。
+ * 2D 实时预览。自己按 10 fps 取帧色，不把 10 Hz 状态抬到上层：
+ * 全黑帧当作「这一格没有灯」，回退到记录色/草稿。
  */
 function LiveKeyboard2D(props: Props) {
   const liveColors = useLiveKeyColors();
@@ -48,29 +48,34 @@ function LiveKeyboard2D(props: Props) {
 function KeyGrid({ layout, selected, onSelect, colorOf, labelOf, toneOf, live = false }: Props) {
   return (
     <div
-      className="kb2d"
+      className="kb2d relative m-auto shrink-0"
       style={{ width: layout.width * UNIT, height: layout.height * UNIT }}
     >
       {layout.keys.map((key) => {
         const label = labelOf?.(key);
         const tone = live ? undefined : toneOf?.(key, label ?? "");
         const liveColor = colorOf(key);
-        const rgb = live && /^rgb\(/.test(liveColor)
-          ? liveColor.match(/\d+/g)?.slice(0, 3).map(Number) ?? []
-          : [];
+        const rgb =
+          live && /^rgb\(/.test(liveColor)
+            ? (liveColor.match(/\d+/g)?.slice(0, 3).map(Number) ?? [])
+            : [];
         const [red = 0, green = 0, blue = 0] = rgb;
-        const brightness =
-          rgb.length === 3 ? (red * 299 + green * 587 + blue * 114) / 1000 : 0;
+        const brightness = rgb.length === 3 ? (red * 299 + green * 587 + blue * 114) / 1000 : 0;
+        const isSelected = key.keyIndex === selected;
         return (
           <button
             type="button"
             key={key.keyIndex}
-            aria-pressed={key.keyIndex === selected}
+            aria-pressed={isSelected}
             aria-label={`键位 ${key.keyIndex}，矩阵槽位 ${key.matrixCell}${label ? `，${label}` : ""}`}
             className={[
-              "kb2d-key",
-              key.keyIndex === selected ? "is-selected" : "",
-              tone?.metal ? "is-metal" : "",
+              "kb2d-key absolute grid place-items-center rounded-xs border border-white/7 px-[3px] text-[11px] leading-tight tracking-[-0.01em]",
+              "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_3px_7px_rgba(0,0,0,0.35)]",
+              "transition-[transform,border-color,box-shadow] duration-[var(--dur-fast)]",
+              "hover:z-[var(--z-key)] hover:-translate-y-px hover:border-white/25",
+              isSelected
+                ? "is-selected z-[var(--z-key-selected)] -translate-y-0.5 scale-[1.04] border-selection shadow-[0_0_0_2px_var(--selection),0_0_0_4px_var(--selection-soft),0_12px_20px_rgba(0,0,0,0.45)]"
+                : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -84,10 +89,13 @@ function KeyGrid({ layout, selected, onSelect, colorOf, labelOf, toneOf, live = 
               width: key.w * UNIT - 3,
               height: key.h * UNIT - 3,
               background: tone?.base ?? liveColor,
-              ...(tone ? { color: tone.legend } : {}),
-              ...(live && rgb.length === 3
-                ? { color: brightness > 140 ? "#141414" : "#f4f4f2" }
-                : {}),
+              // 键帽字色是中性的，和主题无关：真机键帽不是主题的一部分
+              color:
+                live && rgb.length === 3
+                  ? brightness > 140
+                    ? "#141414"
+                    : "#f4f4f2"
+                  : (tone?.legend ?? "#d7d9de"),
             }}
           >
             {label ? <span className="kb2d-label">{label}</span> : null}

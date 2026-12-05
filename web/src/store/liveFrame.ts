@@ -6,7 +6,9 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import type { HsColor } from "../api/types";
 import { KEY_LED_COUNT, LOGICAL_LED_COUNT, type LedFrame } from "../api/types";
+import { hsToRgb, isLogicalLedLocked } from "../lib/paintLayer";
 
 /** 超过这个时间没有新帧就当预览已停，回到记录色/草稿。 */
 export const LIVE_FRAME_TTL_MS = 500;
@@ -15,11 +17,61 @@ const LIVE_COLOR_COUNT = LOGICAL_LED_COUNT * 3;
 type Listener = () => void;
 
 let current: LedFrame | null = null;
+/** 未叠加上色层的原始帧；上色层变化时用它重新合成。 */
+let currentRaw: LedFrame | null = null;
 let receivedAt = 0;
 let lastSeq = -1;
 let frameTimes: number[] = [];
 let measuredFps = 0;
 const listeners = new Set<Listener>();
+
+export interface LivePaintOverlay {
+  mask: number[];
+  colors: HsColor[];
+  /** 全局亮度（固件 `hsv.v`，0–255）。 */
+  value: number;
+}
+
+let paintOverlay: LivePaintOverlay | null = null;
+/** 上色层版本：seq 不变但叠加内容变了时，2D 低频快照也要刷新。 */
+let overlayVersion = 0;
+
+/**
+ * 律动镜像帧只包含基础层颜色；真机固件会在 `0x24`/`0x2A` 之后叠上色层。
+ * 预览要看到同一结果，就在这里把锁定键覆写回去。固件回读帧（`0x2D`）已经
+ * 包含上色层，不再重复叠加。
+ */
+function composePaint(frame: LedFrame): LedFrame {
+  if (!paintOverlay || frame.source !== "stream") {
+    return frame;
+  }
+  const colors = [...frame.colors];
+  for (let led = 0; led < LOGICAL_LED_COUNT; led += 1) {
+    if (!isLogicalLedLocked(paintOverlay.mask, led)) {
+      continue;
+    }
+    const [r, g, b] = hsToRgb(paintOverlay.colors[led] ?? { h: 0, s: 0 }, paintOverlay.value);
+    colors[led * 3] = r;
+    colors[led * 3 + 1] = g;
+    colors[led * 3 + 2] = b;
+  }
+  return { ...frame, colors };
+}
+
+/** 更新上色层；预览帧的下一次渲染就会按新内容合成。 */
+export function setLivePaintOverlay(next: LivePaintOverlay | null): void {
+  paintOverlay = next;
+  overlayVersion += 1;
+  if (currentRaw) {
+    current = composePaint(currentRaw);
+  }
+  notify();
+}
+
+/** 2D 低频快照用它判断「帧没变但上色层变了」。 */
+export function liveOverlayVersion(): number {
+  return overlayVersion;
+}
 
 function notify(): void {
   for (const listener of listeners) {
@@ -38,7 +90,8 @@ export function setLiveFrame(frame: LedFrame): void {
     return;
   }
   lastSeq = frame.seq;
-  current = frame;
+  currentRaw = frame;
+  current = composePaint(frame);
   receivedAt = Date.now();
   frameTimes.push(receivedAt);
   frameTimes = frameTimes.filter((time) => receivedAt - time <= 1000);
@@ -53,6 +106,7 @@ export function setLiveFrame(frame: LedFrame): void {
 /** 停止/断连时清空；保留序号，避免迟到的旧帧再写进来。 */
 export function clearLiveFrame(): void {
   current = null;
+  currentRaw = null;
   frameTimes = [];
   measuredFps = 0;
   notify();
@@ -163,17 +217,21 @@ export function useLiveKeyColors(): LiveKeyColors | null {
   const [colors, setColors] = useState<LiveKeyColors | null>(null);
   useEffect(() => {
     let seenSeq = -1;
+    let seenOverlay = -1;
     const refresh = () => {
       const frame = currentLiveFrame();
       if (frame === null) {
         seenSeq = -1;
+        seenOverlay = -1;
         setColors((previous) => (previous === null ? previous : null));
         return;
       }
-      if (frame.seq === seenSeq) {
+      const overlay = liveOverlayVersion();
+      if (frame.seq === seenSeq && overlay === seenOverlay) {
         return;
       }
       seenSeq = frame.seq;
+      seenOverlay = overlay;
       const next: LiveKeyColors = Array.from({ length: KEY_LED_COUNT }, (_, key) => [
         frame.colors[key * 3] ?? 0,
         frame.colors[key * 3 + 1] ?? 0,

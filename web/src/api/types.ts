@@ -336,6 +336,56 @@ export interface ApiError {
   message: string;
 }
 
+/* ------------------------------ DFU（WB32 私有协议） ------------------------------ */
+
+/** 一台 DFU 模式设备。 */
+export interface DfuDevice {
+  bus: string;
+  address: number;
+  serial: string | null;
+}
+
+/** 应用模式 / DFU 模式在线情况。 */
+export interface DfuStatus {
+  app_present: boolean;
+  devices: DfuDevice[];
+}
+
+/** bootloader 芯片信息。 */
+export interface DfuInfo {
+  bootloader: string;
+  chip_id: number;
+  flash_size: number;
+  sram_size: number;
+  app_limit: number;
+}
+
+/** 整片备份结果。 */
+export interface DfuBackupReport {
+  bin_path: string;
+  meta_path: string;
+  bytes: number;
+  sha256: string;
+}
+
+/** 刷写 / 恢复结果。 */
+export interface DfuFlashReport {
+  bytes: number;
+  pages: number;
+  verified: boolean;
+  reset: boolean;
+  sha256: string;
+  /** 复位后是否等到应用模式重新上线。 */
+  app_back: boolean;
+}
+
+/** `dfu://progress` 事件载荷。 */
+export interface DfuProgress {
+  phase: "backup" | "flash" | "restore";
+  done: number;
+  total: number;
+}
+
 /** 官方页面占用提示：所有写操作弹窗都必须带这段说明。 */
 export const WEBHID_WARNING =
   "官方网页驱动（WebHID）不参与本驱动的文件租约，两边同时写入会互相覆盖，可能导致键位、宏或灯效错乱。写入前请关闭官方驱动页面；本应用无法自动检测它是否打开。";

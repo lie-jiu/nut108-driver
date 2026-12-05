@@ -2,10 +2,33 @@ import { create } from "zustand";
 
 import type { HsColor } from "../api/types";
 import { MATRIX_CELLS } from "../lib/layout";
-import type { LightingModeKey } from "../lib/lightingModes";
 import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "../lib/theme";
 
 export type ViewMode = "3d" | "2d";
+
+/** 一级上下文：顶部模式导航的 7 项。 */
+export type WorkspaceMode =
+  | "remap"
+  | "lighting"
+  | "paint"
+  | "rhythm"
+  | "macros"
+  | "profiles"
+  | "device";
+
+export const WORKSPACE_MODES: WorkspaceMode[] = [
+  "remap",
+  "lighting",
+  "paint",
+  "rhythm",
+  "macros",
+  "profiles",
+  "device",
+];
+
+export function isWorkspaceMode(value: unknown): value is WorkspaceMode {
+  return typeof value === "string" && (WORKSPACE_MODES as string[]).includes(value);
+}
 
 export interface UiPreferences {
   viewMode: ViewMode;
@@ -16,8 +39,6 @@ export interface UiPreferences {
   autoFocus: boolean;
   /** 画布上的操作提示。 */
   showHints: boolean;
-  /** 底栏「动态」灯效列表是否展开；默认折叠，减少常驻按钮数量。 */
-  effectsExpanded: boolean;
   /** 3D 装饰灯的示意颜色；硬件无读回，只能手动选，不影响设备。 */
   arrowLightColor: string;
   /** 实时预览的显示增益（仅提亮 3D，不写设备）；暗效果下真机值常只有 10/255。 */
@@ -25,18 +46,21 @@ export interface UiPreferences {
 }
 
 interface PersistedPreferences extends UiPreferences {
-  lightingMode?: LightingModeKey;
+  mode?: WorkspaceMode;
+  /** 灯效上下文里选中的固件效果号。 */
+  effect?: number;
   /** 上色层：147 格锁定标记与颜色；主机侧持久化，连接后重推固件。 */
   paintLocked?: boolean[];
   paintEnabled?: boolean;
   rgbDraft?: HsColor[] | null;
 }
 
-const STORAGE_KEY = "nut108.workspace";
+const STORAGE_KEY = "nut108.workspace.v2";
+const LEGACY_STORAGE_KEY = "nut108.workspace";
 
 /**
  * 首屏主题：`main.tsx` 在 React 挂载前就要把 `data-theme` 写上去，
- * 否则会先闪一帧默认主题。这里直接读同一个 key，不经过 store。
+ * 否则会先闪一帧默认主题。这里直接读存储，不经过 store。
  */
 export function readStoredTheme(): ThemeId {
   const forced = readParams()?.get("theme");
@@ -54,9 +78,9 @@ function readParams(): URLSearchParams | null {
   return new URLSearchParams(window.location.search);
 }
 
-function readSaved(): Partial<PersistedPreferences> {
+function parseStored(key: string): Partial<PersistedPreferences> {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) {
       return {};
     }
@@ -67,10 +91,34 @@ function readSaved(): Partial<PersistedPreferences> {
   }
 }
 
+/** v1（单页工作台）只有 `lightingMode`，这里折算成「上下文 + 效果号」。 */
+function migrateLegacy(legacy: Partial<PersistedPreferences> & { lightingMode?: string }): Partial<PersistedPreferences> {
+  const { lightingMode, ...rest } = legacy;
+  if (lightingMode === "paint") {
+    return { ...rest, mode: "paint" };
+  }
+  if (lightingMode === "rhythm") {
+    return { ...rest, mode: "rhythm" };
+  }
+  if (typeof lightingMode === "string" && /^effect:\d+$/.test(lightingMode)) {
+    return { ...rest, mode: "lighting", effect: Number(lightingMode.slice("effect:".length)) };
+  }
+  return rest;
+}
+
+function readSaved(): Partial<PersistedPreferences> {
+  const current = parseStored(STORAGE_KEY);
+  if (Object.keys(current).length > 0) {
+    return current;
+  }
+  return migrateLegacy(
+    parseStored(LEGACY_STORAGE_KEY) as Partial<PersistedPreferences> & { lightingMode?: string },
+  );
+}
+
 function defaultPreferences(): UiPreferences {
   const params = readParams();
   const forcedView = params?.get("view");
-  const forcedEffects = params?.get("effects");
   // `?theme=amber` 只为截图/排障强制主题，不写回偏好。
   const forcedTheme = params?.get("theme");
   const reduced =
@@ -93,12 +141,6 @@ function defaultPreferences(): UiPreferences {
     reduceMotion: saved.reduceMotion ?? reduced,
     autoFocus: saved.autoFocus ?? true,
     showHints: saved.showHints ?? true,
-    effectsExpanded:
-      forcedEffects === "0"
-        ? false
-        : forcedEffects === "1"
-          ? true
-          : (saved.effectsExpanded ?? false),
     arrowLightColor:
       typeof saved.arrowLightColor === "string" && /^#[0-9a-fA-F]{6}$/.test(saved.arrowLightColor)
         ? saved.arrowLightColor
@@ -113,23 +155,34 @@ function defaultPreferences(): UiPreferences {
   };
 }
 
-function initialMode(): LightingModeKey {
+/**
+ * 初始上下文。`?ctx=` 是新参数；`?mode=` 是旧参数（截图与冒烟脚本还在用），
+ * 两者都不写回偏好。
+ */
+function initialMode(): WorkspaceMode {
   const params = readParams();
-  const forced = params?.get("mode");
-  if (forced === "rhythm" || forced === "paint") {
+  const forced = params?.get("ctx") ?? params?.get("mode");
+  if (isWorkspaceMode(forced)) {
     return forced;
   }
+  if (forced === "paint" || forced === "rhythm") {
+    return forced;
+  }
+  const saved = readSaved().mode;
+  return isWorkspaceMode(saved) ? saved : "lighting";
+}
+
+function initialEffect(): { effect: number; forced: boolean } {
+  const params = readParams();
+  const forced = params?.get("mode");
   if (forced && /^\d+$/.test(forced)) {
-    return `effect:${Number(forced)}`;
+    return { effect: Number(forced), forced: true };
   }
-  const saved = readSaved().lightingMode;
-  if (saved === "rhythm" || saved === "paint") {
-    return saved;
-  }
-  if (typeof saved === "string" && /^effect:\d+$/.test(saved)) {
-    return saved;
-  }
-  return "effect:2";
+  const saved = readSaved().effect;
+  return {
+    effect: typeof saved === "number" && Number.isInteger(saved) && saved >= 0 ? saved : 2,
+    forced: false,
+  };
 }
 
 function isHsColor(value: unknown): value is HsColor {
@@ -170,7 +223,11 @@ function savedRgbDraft(): HsColor[] | null {
 }
 
 interface WorkspaceStore extends UiPreferences {
-  lightingMode: LightingModeKey;
+  mode: WorkspaceMode;
+  /** 灯效上下文里选中的固件效果号；只有点「应用并保存」才写设备。 */
+  effect: number;
+  /** `?mode=<n>` 强制的效果号：此时不被设备读回覆盖（截图与冒烟用）。 */
+  effectForced: boolean;
   selectedKey: number | null;
   /** 逐键上色草稿；null 表示还没读过记录 0。 */
   rgbDraft: HsColor[] | null;
@@ -187,10 +244,10 @@ interface WorkspaceStore extends UiPreferences {
   setReduceMotion: (value: boolean) => void;
   setAutoFocus: (value: boolean) => void;
   setShowHints: (value: boolean) => void;
-  setEffectsExpanded: (value: boolean) => void;
   setArrowLightColor: (value: string) => void;
   setPreviewGain: (value: number) => void;
-  setLightingMode: (mode: LightingModeKey) => void;
+  setMode: (mode: WorkspaceMode) => void;
+  setEffect: (effect: number) => void;
   setSelectedKey: (keyIndex: number | null) => void;
   setRgbDraft: (next: HsColor[] | null | ((current: HsColor[] | null) => HsColor[] | null)) => void;
   setPaintColor: (color: HsColor) => void;
@@ -209,10 +266,13 @@ function emptyRgb(): HsColor[] {
 }
 
 const initialPrefs = defaultPreferences();
+const initialEffectState = initialEffect();
 
 export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...initialPrefs,
-  lightingMode: initialMode(),
+  mode: initialMode(),
+  effect: initialEffectState.effect,
+  effectForced: initialEffectState.forced,
   selectedKey: null,
   rgbDraft: savedRgbDraft(),
   paintLocked: savedPaintLocked(),
@@ -235,27 +295,24 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   setShowHints: (value) => {
     set({ showHints: value });
   },
-  setEffectsExpanded: (value) => {
-    set({ effectsExpanded: value });
-  },
   setArrowLightColor: (value) => {
     set({ arrowLightColor: value });
   },
   setPreviewGain: (value) => {
     set({ previewGain: Math.min(4, Math.max(1, value)) });
   },
-  setLightingMode: (mode) => {
-    set({ lightingMode: mode });
+  setMode: (mode) => {
+    set({ mode });
+  },
+  setEffect: (effect) => {
+    set({ effect: Math.max(0, Math.round(effect)) });
   },
   setSelectedKey: (keyIndex) => {
     set({ selectedKey: keyIndex });
   },
   setRgbDraft: (next) => {
     set((state) => ({
-      rgbDraft:
-        typeof next === "function"
-          ? next(state.rgbDraft)
-          : next,
+      rgbDraft: typeof next === "function" ? next(state.rgbDraft) : next,
     }));
   },
   setPaintColor: (color) => {
@@ -312,7 +369,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
 }));
 
-// 偏好即时落盘；灯效模式与上色层也一起记住，下次启动保持同一套配置。
+// 偏好即时落盘；上下文、效果号与上色层也一起记住，下次启动保持同一套配置。
 // 上色层是主机侧真相：连接后重推固件，所以必须持久化。
 /** 逐项比对：全等就不用 stringify，更不用写盘。 */
 function samePreferences(a: PersistedPreferences, b: PersistedPreferences): boolean {
@@ -322,10 +379,10 @@ function samePreferences(a: PersistedPreferences, b: PersistedPreferences): bool
     a.reduceMotion === b.reduceMotion &&
     a.autoFocus === b.autoFocus &&
     a.showHints === b.showHints &&
-    a.effectsExpanded === b.effectsExpanded &&
     a.arrowLightColor === b.arrowLightColor &&
     a.previewGain === b.previewGain &&
-    a.lightingMode === b.lightingMode &&
+    a.mode === b.mode &&
+    a.effect === b.effect &&
     a.paintEnabled === b.paintEnabled &&
     JSON.stringify(a.paintLocked) === JSON.stringify(b.paintLocked) &&
     JSON.stringify(a.rgbDraft) === JSON.stringify(b.rgbDraft)
@@ -340,10 +397,10 @@ useWorkspace.subscribe((state) => {
     reduceMotion: state.reduceMotion,
     autoFocus: state.autoFocus,
     showHints: state.showHints,
-    effectsExpanded: state.effectsExpanded,
     arrowLightColor: state.arrowLightColor,
     previewGain: state.previewGain,
-    lightingMode: state.lightingMode,
+    mode: state.mode,
+    effect: state.effect,
     paintLocked: state.paintLocked,
     paintEnabled: state.paintEnabled,
     rgbDraft: state.rgbDraft,

@@ -1,9 +1,10 @@
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // Tauri 会把 dist 目录打进安装包；这里只需要一个静态产物。
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
     // 双栈监听：Windows 下 Node 默认只绑 ::1，127.0.0.1 会连不上导致 WebView2/浏览器白屏

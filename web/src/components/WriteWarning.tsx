@@ -8,9 +8,9 @@ import { WEBHID_WARNING } from "../api/types";
  */
 export function WriteWarning() {
   return (
-    <details className="write-warning">
-      <summary>写入前请关闭官方网页驱动</summary>
-      <p>{WEBHID_WARNING}</p>
+    <details className="write-warning mt-3 rounded-sm border border-stroke bg-surface-2 px-3 py-2">
+      <summary className="cursor-pointer text-xs text-ink-2">写入前请关闭官方网页驱动</summary>
+      <p className="mt-2 text-xs leading-relaxed text-faint">{WEBHID_WARNING}</p>
     </details>
   );
 }

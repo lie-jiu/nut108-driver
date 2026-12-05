@@ -1,12 +1,11 @@
 /**
  * 主题 token 的单一数据源。
  *
- * 三处消费方必须从这里取值，不要各写一份 hex：
- * 1. `styles.css` 的 `:root` / `[data-theme="amber"]`（纯 CSS 首屏即刻生效）；
- * 2. `App.tsx` 的 Mantine 主题（primaryColor 10 阶由 accent 派生）；
- * 3. `components/keyboard3d/*` 的外壳与灯光（3D 拿不到 CSS 变量，用这里的值）。
+ * 两处消费方必须从这里取值，不要各写一份 hex：
+ * 1. `styles/tokens.css` 的 `:root` / `[data-theme="amber"]`（纯 CSS 首屏即刻生效）；
+ * 2. `components/keyboard3d/*` 的外壳与灯光（3D 拿不到 CSS 变量，用这里的值）。
  *
- * `theme.test.ts` 会读 `styles.css` 校验两边没有漂移，并逐主题算 WCAG 对比度。
+ * `theme.test.ts` 会读 `styles/tokens.css` 校验两边没有漂移，并逐主题算 WCAG 对比度。
  */
 
 export type ThemeId = "graphite" | "amber";
@@ -16,6 +15,8 @@ export const THEME_IDS = ["graphite", "amber"] as const;
 export const DEFAULT_THEME_ID: ThemeId = "graphite";
 
 export interface ThemePalette {
+  /** 舞台底（最暗一层，键盘展台的背景）。 */
+  surface0: string;
   /** 页面底。 */
   bg: string;
   bg2: string;
@@ -65,13 +66,14 @@ function withAlpha(hex: string, alpha: number): string {
 }
 
 const GRAPHITE: ThemePalette = {
+  surface0: "#0b0d10",
   bg: "#101216",
   bg2: "#14171c",
   panel: "#1a1e24",
   panel2: "#20252c",
   panel3: "#262c34",
-  line: "rgba(255, 255, 255, 0.08)",
-  lineStrong: "rgba(255, 255, 255, 0.15)",
+  line: "rgba(255, 255, 255, 0.10)",
+  lineStrong: "rgba(255, 255, 255, 0.20)",
   text: "#eef1f5",
   text2: "#c6cdd6",
   muted: "#9aa4b0",
@@ -90,13 +92,14 @@ const GRAPHITE: ThemePalette = {
 };
 
 const AMBER: ThemePalette = {
+  surface0: "#0a0705",
   bg: "#100c08",
   bg2: "#14100b",
   panel: "#1c150e",
   panel2: "#241b12",
   panel3: "#2d2216",
-  line: "rgba(255, 226, 178, 0.09)",
-  lineStrong: "rgba(255, 226, 178, 0.16)",
+  line: "rgba(255, 226, 178, 0.11)",
+  lineStrong: "rgba(255, 226, 178, 0.22)",
   text: "#f5e6c8",
   text2: "#d9c8a7",
   muted: "#baa887",
@@ -231,13 +234,14 @@ export function accentShades(accent: string): ShadeSet {
 /* ------------------------------ CSS 落盘表 ------------------------------ */
 
 /**
- * palette 字段 → CSS 变量名。`styles.css` 必须逐条对齐，单测会核对。
+ * palette 字段 → CSS 变量名。`styles/tokens.css` 必须逐条对齐，单测会核对。
  * 不在这里的（如字号、间距）属于尺度 token，两套主题共用；
  * `barIdle` 是三段数组，单列在 CSS_BAR_IDLE_TOKENS。
  */
 export type CssColorKey = Exclude<keyof ThemePalette, "barIdle">;
 
 export const CSS_TOKEN_MAP: Readonly<Record<CssColorKey, string>> = {
+  surface0: "--surface-0",
   bg: "--bg",
   bg2: "--bg-2",
   panel: "--panel",

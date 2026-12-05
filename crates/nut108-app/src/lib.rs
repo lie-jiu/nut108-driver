@@ -10,6 +10,8 @@ pub mod state;
 
 #[cfg(feature = "tauri")]
 pub mod commands;
+#[cfg(feature = "tauri")]
+pub mod dfu;
 
 pub use state::AppState;
 
@@ -80,6 +82,12 @@ pub fn run() {
             commands::profile_restore,
             commands::app_data_dir,
             commands::device_state,
+            dfu::dfu_status,
+            dfu::dfu_info,
+            dfu::dfu_backup,
+            dfu::dfu_flash,
+            dfu::dfu_restore,
+            dfu::dfu_reset,
         ])
         .setup(|app| {
             build_tray(app.handle())?;
