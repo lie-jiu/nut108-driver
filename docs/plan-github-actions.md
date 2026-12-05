@@ -156,4 +156,15 @@ P0 + P1 已落地，差异只有一处有意偏离伪 YAML：MSI 产物名用 `B
 | 发布 | 先 `gh release view` 拒绝重复 tag，再用 `softprops/action-gh-release@v3` 上传；`prerelease` 由 tag 是否带 `-` 决定；`body_path` 用 `${{ github.workspace }}/out/RELEASE_NOTES.md`（action 从进程 cwd 解析该路径，不受 `working_directory` 影响） |
 | 文档 | 新增 `docs/release-notes-0.3.1.md`；`README.md` 与 `docs/HANDOFF.md` 文档索引补两行 |
 
-验证结果（CI run、artifact 大小、哈希）待 tag push 后回填本节。
+### 验收结果（2026-12-05）
+
+| 验收项 | 结果 |
+|---|---|
+| CI run | [`47515361374`](https://github.com/lie-jiu/nut108-driver/actions/runs/47515361374)（`v0.3.1-rc1`，commit `856ee22`）**success**；`rust (stable)` / `rust (1.92.0)` / `web` / `fixtures` / `release` 全绿 |
+| workflow artifact | `driver-v0.3.1-rc1`，35,899,648 B，未过期 |
+| prerelease | [v0.3.1-rc1](https://github.com/lie-jiu/nut108-driver/releases/tag/v0.3.1-rc1) 已创建，`prerelease: true`；Release Notes 正确指向 commit 固定的 `docs/release-notes-0.3.1.md` |
+| Release assets | MSI 18,141,184 B、便携 exe 26,791,424 B、`SHA256SUMS.txt` 195 B；`fail_on_unmatched_files: true` 未触发。exe 约 25.54 MiB，不是 13 MB 白屏版 |
+| 哈希自校验 | CI 步骤 `收集产物、生成说明并校验 SHA256` 的 `sha256sum -c` 两项 OK；发布页 `SHA256SUMS.txt`：MSI `09633d04ba1617e774b1bb8383c7a9bdcb53790d8dd4389a1afa59738cb22f49`、exe `30fcf6588e8dd3ef50cf5791287eaaf25c71d89c3e573f2af92b4b032b245df8` |
+| 资源名规范化 | GitHub 把 MSI 资产名改成 `NUT108.Driver_0.3.1_x64_en-US.msi`，action 用 `label` 恢复了 `NUT108 Driver_0.3.1_x64_en-US.msi`；与计划 §5 的预期一致 |
+
+本地代理阻断 `objects.githubusercontent.com`，未在本机二次下载二进制复算哈希；以上以 CI 内 `sha256sum -c`、Release API 资产元数据与发布页校验和文本为准。GUI 双击、MSI 安装/卸载与真机验证仍按计划不进 CI。
