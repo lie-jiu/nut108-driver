@@ -33,8 +33,13 @@ function anchorColorsOf(
   }
   return Array.from({ length: ANCHOR_COUNT }, (_, index) => {
     const cell = ANCHOR_START + index;
-    const color =
-      paintEnabled && paintLocked?.[cell] ? paintColors?.[cell] : cells?.[cell];
+    // 上色层开启时只有锁定锚点按画笔色点亮；未锁定格与未锁定键一样熄灭，
+    // 否则删除色解除锁定后灯条还会留着草稿色，和真机/键帽表现不一致。
+    const color = paintEnabled
+      ? paintLocked?.[cell]
+        ? paintColors?.[cell]
+        : undefined
+      : cells?.[cell];
     if (!color || color.s === 0) {
       return "#1a1a1a";
     }
@@ -210,6 +215,20 @@ export function Stage() {
     [layout],
   );
 
+  // 前灯条按 21 个锚点寻址（矩阵格 126–146），和点键帽走同一套画笔/删除色语义。
+  const handlePaintAnchor = useCallback((anchorIndex: number) => {
+    const workspace = useWorkspace.getState();
+    if (workspace.mode !== "paint" || !workspace.rgbDraft) {
+      return;
+    }
+    const cell = ANCHOR_START + anchorIndex;
+    if (workspace.paintErase) {
+      workspace.unlockKey(cell);
+    } else {
+      workspace.paintKey(cell);
+    }
+  }, []);
+
   const selectedName = useMemo(() => {
     if (!keymap || selectedKey === null) {
       return null;
@@ -225,7 +244,7 @@ export function Stage() {
   const hint = !deviceConnected
     ? "未连接 · 当前是预览模式；顶部「连接键盘」后即可写入。"
     : painting
-      ? "点键帽即涂色并锁定；上色层实时下发，动态灯效/律动不会改掉这些键。"
+      ? "点键帽或前脸灯条即涂色并锁定；上色层实时下发，动态灯效/律动不会改掉这些位置。"
       : mode === "rhythm"
         ? "音乐律动由系统输出回环驱动；底部配置坞可启停、暂停和调参。"
         : selectedKey === null
@@ -245,6 +264,7 @@ export function Stage() {
         {...(painting ? {} : { toneOf: keycapTone })}
         {...(painting ? { markOf } : {})}
         anchorColors={anchorColors}
+        {...(painting ? { onPaintAnchor: handlePaintAnchor } : {})}
         arrowLightColor={arrowLightColor}
         view={viewMode}
         autoFocus={autoFocus && !painting}

@@ -188,7 +188,7 @@ export function DockPaint() {
           }}
         />
         <span className="text-xs text-faint">
-          在模型上点键帽即涂色；选用删除色后，点一颗清除一颗。
+          在模型上点键帽或前灯条即涂色；选用删除色后，点一处清除一处。
         </span>
       </Field>
 
@@ -213,7 +213,7 @@ export function DockPaint() {
         />
         <span className="text-xs text-faint">
           {supportsPaintLayer
-            ? "固件在每帧效果之后覆写锁定键；切换灯效或律动都不会改掉它们。"
+            ? "固件在每帧效果之后覆写锁定键与前灯条；切换灯效或律动都不会改掉它们。"
             : "当前固件没有上色层，切到动态效果或律动会覆盖已上色键。"}
         </span>
       </Field>

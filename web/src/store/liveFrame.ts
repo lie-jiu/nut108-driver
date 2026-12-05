@@ -8,7 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { HsColor } from "../api/types";
 import { KEY_LED_COUNT, LOGICAL_LED_COUNT, type LedFrame } from "../api/types";
-import { hsToRgb, isLogicalLedLocked } from "../lib/paintLayer";
+import { ANCHOR_COUNT, ANCHOR_START_LOGICAL, hsToRgb, isLogicalLedLocked } from "../lib/paintLayer";
 
 /** 超过这个时间没有新帧就当预览已停，回到记录色/草稿。 */
 export const LIVE_FRAME_TTL_MS = 500;
@@ -245,6 +245,44 @@ export function useLiveKeyColors(): LiveKeyColors | null {
       window.clearInterval(timer);
     };
   }, []);
+  return colors;
+}
+
+/**
+ * 2D 回退的前灯条取色：与 `KeyGrid` 同频 10 fps，21 个锚点。
+ * `gain` 与 3D 灯条共用预览增益，避免暗效果下灯条在 2D 里几乎全黑。
+ */
+export function useLiveAnchorColors(gain = 1): string[] | null {
+  const [colors, setColors] = useState<string[] | null>(null);
+  useEffect(() => {
+    let seenSeq = -1;
+    let seenOverlay = -1;
+    const refresh = () => {
+      const frame = currentLiveFrame();
+      if (frame === null) {
+        seenSeq = -1;
+        seenOverlay = -1;
+        setColors((previous) => (previous === null ? previous : null));
+        return;
+      }
+      const overlay = liveOverlayVersion();
+      if (frame.seq === seenSeq && overlay === seenOverlay) {
+        return;
+      }
+      seenSeq = frame.seq;
+      seenOverlay = overlay;
+      setColors(
+        Array.from({ length: ANCHOR_COUNT }, (_, anchor) =>
+          liveRgbCss(frame, ANCHOR_START_LOGICAL + anchor, true, gain),
+        ),
+      );
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 100);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [gain]);
   return colors;
 }
 

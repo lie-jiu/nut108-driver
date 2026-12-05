@@ -1,6 +1,7 @@
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
-import { liveLedIndex, useLiveKeyColors } from "../store/liveFrame";
+import { liveLedIndex, useLiveAnchorColors, useLiveKeyColors } from "../store/liveFrame";
+import { useWorkspace } from "../store/workspace";
 
 interface Props {
   layout: KeyboardLayout;
@@ -14,9 +15,24 @@ interface Props {
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
   /** 实时预览期间键帽底色改吃实时帧色，不用物理配色。 */
   live?: boolean;
+  /** 前灯条 21 个锚点的颜色；为空且不传点击回调时不渲染灯条。 */
+  anchorColors?: string[];
+  /** 上色上下文：点灯条某一格时回传锚点序号（0–20）。 */
+  onPaintAnchor?: (anchorIndex: number) => void;
 }
 
 const UNIT = 34;
+const BAR_HEIGHT = 12;
+const BAR_GAP_Y = 10;
+const BAR_IDLE_COLOR = "#1a1a1a";
+/** 21 个锚点（cell 126–146）均分给 4 段，断点与 3D 灯条一致（约 23%/46%/70%）。 */
+const BAR_SEGMENT_BOUNDS: ReadonlyArray<readonly [number, number]> = [
+  [0, 5],
+  [5, 10],
+  [10, 15],
+  [15, 21],
+] as const;
+const BAR_SEGMENT_WIDTHS = [0.23, 0.23, 0.24, 0.3] as const;
 
 /**
  * 2D 精确编辑视图。WebGL 不可用、上下文丢失或用户主动切换时用它，
@@ -33,7 +49,15 @@ export function Keyboard2D(props: Props) {
  */
 function LiveKeyboard2D(props: Props) {
   const liveColors = useLiveKeyColors();
+  const gain = useWorkspace((state) => state.previewGain);
+  const painting = useWorkspace((state) => state.mode === "paint");
+  const liveAnchors = useLiveAnchorColors(gain);
   const colorOf = (key: KeyboardKey): string => {
+    // 上色上下文不跟实时帧：未锁定键必须保持熄灭，否则记录 0 里预置的绿色
+    // WASD 会借着读回/律动帧重新出现，和「只有锁定键亮」的图层语义冲突。
+    if (painting) {
+      return props.colorOf(key);
+    }
     // Esc 的孤儿灯不在 130 颗逻辑灯里，固件把它镜像到逻辑灯 0（`~` 键），
     // 读 0 号灯就是真机上 Esc 的颜色 —— 与 3D 光晕同一口径。
     const rgb = liveColors?.[liveLedIndex(key.keyIndex, key.logicalLed)];
@@ -42,14 +66,40 @@ function LiveKeyboard2D(props: Props) {
     }
     return `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`;
   };
-  return <KeyGrid {...props} colorOf={colorOf} live />;
+  const anchors = liveAnchors ?? props.anchorColors;
+  return (
+    <KeyGrid
+      {...props}
+      {...(anchors ? { anchorColors: anchors } : {})}
+      colorOf={colorOf}
+      live
+    />
+  );
 }
 
-function KeyGrid({ layout, selected, onSelect, colorOf, labelOf, toneOf, live = false }: Props) {
+function KeyGrid({
+  layout,
+  selected,
+  onSelect,
+  colorOf,
+  labelOf,
+  toneOf,
+  live = false,
+  anchorColors = [],
+  onPaintAnchor,
+}: Props) {
+  const width = layout.width * UNIT;
+  const totalBar = width * 0.94;
+  const segmentGap = totalBar * 0.012;
+  const usableBar = totalBar - segmentGap * 3;
+  const showBar = onPaintAnchor !== undefined || anchorColors.length > 0;
   return (
     <div
       className="kb2d relative m-auto shrink-0"
-      style={{ width: layout.width * UNIT, height: layout.height * UNIT }}
+      style={{
+        width,
+        height: layout.height * UNIT + (showBar ? BAR_GAP_Y + BAR_HEIGHT : 0),
+      }}
     >
       {layout.keys.map((key) => {
         const label = labelOf?.(key);
@@ -102,6 +152,45 @@ function KeyGrid({ layout, selected, onSelect, colorOf, labelOf, toneOf, live = 
           </button>
         );
       })}
+
+      {showBar ? (
+        <div
+          className="absolute flex items-stretch"
+          aria-label="前灯条"
+          style={{
+            left: (width - totalBar) / 2,
+            top: layout.height * UNIT + BAR_GAP_Y,
+            width: totalBar,
+            height: BAR_HEIGHT,
+            gap: segmentGap,
+          }}
+        >
+          {BAR_SEGMENT_BOUNDS.map(([start, end], segmentIndex) => (
+            <div
+              key={segmentIndex}
+              className="flex min-w-0 overflow-hidden rounded-[2px]"
+              style={{ width: usableBar * (BAR_SEGMENT_WIDTHS[segmentIndex] ?? 0) }}
+            >
+              {Array.from({ length: end - start }, (_, offset) => {
+                const anchor = start + offset;
+                return (
+                  <button
+                    type="button"
+                    key={anchor}
+                    aria-label={`前灯条锚点 ${anchor}`}
+                    className="h-full min-w-0 flex-1 appearance-none border-0 p-0 transition-[filter] hover:brightness-125 disabled:cursor-default"
+                    style={{ background: anchorColors[anchor] ?? BAR_IDLE_COLOR }}
+                    disabled={onPaintAnchor === undefined}
+                    onClick={() => {
+                      onPaintAnchor?.(anchor);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

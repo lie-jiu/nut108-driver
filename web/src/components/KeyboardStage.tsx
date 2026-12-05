@@ -46,6 +46,8 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 前灯条锚点点击（上色上下文传入）；不传则灯条不可点。 */
+  onPaintAnchor?: (anchorIndex: number) => void;
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
   /** 3D/2D 偏好由顶栏控制。 */
@@ -72,6 +74,7 @@ export function KeyboardStage({
   toneOf,
   markOf,
   anchorColors = [],
+  onPaintAnchor,
   arrowLightColor,
   view,
   autoFocus = true,
@@ -192,6 +195,7 @@ export function KeyboardStage({
                 {...(toneOf ? { toneOf } : {})}
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
+                {...(onPaintAnchor ? { onPaintAnchor } : {})}
                 {...(arrowLightColor ? { arrowLightColor } : {})}
                 reducedMotion={reducedMotion}
                 autoFocus={autoFocus}
@@ -207,6 +211,8 @@ export function KeyboardStage({
               onSelect={onSelect}
               colorOf={colorOf}
               live={live}
+              anchorColors={anchorColors}
+              {...(onPaintAnchor ? { onPaintAnchor } : {})}
               {...(labelOf ? { labelOf } : {})}
               {...(toneOf ? { toneOf } : {})}
             />

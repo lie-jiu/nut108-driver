@@ -1028,6 +1028,8 @@ interface CaseProps {
   height: number;
   /** RGB 记录第 6 行的 21 个锚点；未连接时为空数组，用主题的克制色阶。 */
   anchorColors: string[];
+  /** 上色上下文：点灯条某一格时回传锚点序号（0–20）。 */
+  onPaintAnchor?: (anchorIndex: number) => void;
   /** 外壳、内胆与未连接灯条的配色，随主题变化。 */
   palette: ThemePalette;
 }
@@ -1035,7 +1037,7 @@ interface CaseProps {
  * 外壳：沿用 VIA case.tsx 的「侧面截面 + 沿宽度挤出」做法。
  * 截面是一块楔形（后高前低），真机是银色阳极铝 + 前脸导光条。
  */
-function Case({ width, height, anchorColors, palette }: CaseProps) {
+function Case({ width, height, anchorColors, onPaintAnchor, palette }: CaseProps) {
   const TOP = -5;
   const FRONT_THICK = 19;
   const BACK_THICK = 27;
@@ -1177,6 +1179,42 @@ function Case({ width, height, anchorColors, palette }: CaseProps) {
         </group>
       ))}
 
+      {/*
+        上色命中区：灯条只有 1.4 高，直接点可见网格太细。按 21 个锚点各铺一块
+        透明外壳（几何比可见灯条高/厚），点击回传锚点序号；锚点 0 在 z 最大端
+        （世界坐标最左），与灯条色块的排布方向一致。
+      */}
+      {onPaintAnchor
+        ? BAR_SEGMENT_BOUNDS.flatMap(([start, end], index) => {
+            const bar = barLayout[index];
+            if (!bar) {
+              return [];
+            }
+            const count = end - start;
+            const slice = bar.width / count;
+            return Array.from({ length: count }, (_, offset) => {
+              const anchor = start + offset;
+              return (
+                <mesh
+                  key={`anchor-hit-${anchor}`}
+                  position={[
+                    TOP - 11,
+                    -spanY / 2 - 3.4,
+                    lengthX / 2 + bar.z + bar.width / 2 - (offset + 0.5) * slice,
+                  ]}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onPaintAnchor(anchor);
+                  }}
+                >
+                  <boxGeometry args={[10, 4.6, Math.max(slice - 0.2, 0.4)]} />
+                  <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                </mesh>
+              );
+            });
+          })
+        : null}
+
       {/* 下方收边的暗槽 */}
       <mesh position={[TOP - 18, -spanY / 2 - 2.6, lengthX / 2]}>
         <boxGeometry args={[2.2, 0.8, lengthX - 26]} />
@@ -1201,6 +1239,7 @@ interface BoardProps {
   toneOf?: (key: KeyboardKey, label: string) => Tone;
   markOf?: (key: KeyboardKey) => boolean;
   anchorColors: string[];
+  onPaintAnchor?: (anchorIndex: number) => void;
   arrowLightColor: string;
   reducedMotion: boolean;
   palette: ThemePalette;
@@ -1215,6 +1254,7 @@ function Board({
   toneOf,
   markOf,
   anchorColors,
+  onPaintAnchor,
   arrowLightColor,
   reducedMotion,
   palette,
@@ -1272,8 +1312,16 @@ function Board({
 
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>
-      <Case width={width} height={height} anchorColors={anchorColors} palette={palette} />
-      <KeyGlow keys={layout.keys} width={width} height={height} />
+      <Case
+        width={width}
+        height={height}
+        anchorColors={anchorColors}
+        {...(onPaintAnchor ? { onPaintAnchor } : {})}
+        palette={palette}
+      />
+      {/* 上色上下文不画实时光晕：未锁定键要保持熄灭，否则读回帧里记录 0 的
+          绿色 WASD 会从键帽底部重新透出来。前灯条仍跟随实时帧。 */}
+      {onPaintAnchor ? null : <KeyGlow keys={layout.keys} width={width} height={height} />}
       <ArrowAreaLight
         keys={layout.keys}
         width={width}
@@ -1436,6 +1484,8 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** RGB 锚点颜色（前灯条），空数组用默认彩虹。 */
   anchorColors?: string[];
+  /** 前灯条锚点点击（上色上下文传入）；不传则灯条不可点。 */
+  onPaintAnchor?: (anchorIndex: number) => void;
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
   reducedMotion?: boolean;
@@ -1457,6 +1507,7 @@ export function ViaKeyboard({
   toneOf,
   markOf,
   anchorColors = [],
+  onPaintAnchor,
   arrowLightColor = ARROW_LIGHT_FALLBACK,
   reducedMotion = false,
   autoFocus = true,
@@ -1542,6 +1593,7 @@ export function ViaKeyboard({
           {...(toneOf ? { toneOf } : {})}
           {...(markOf ? { markOf } : {})}
           anchorColors={anchorColors}
+          {...(onPaintAnchor ? { onPaintAnchor } : {})}
           arrowLightColor={arrowLightColor}
           reducedMotion={reducedMotion}
           palette={palette}
