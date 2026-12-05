@@ -98,7 +98,9 @@ export function Stage() {
   const layout = connectedLayout ?? FALLBACK_LAYOUT;
   const painting = mode === "paint";
   const displayRgb = painting ? (rgbDraft ?? rgb) : null;
-  const deviceReady = snapshot.state === "ready";
+  // 实时预览 / 律动推流期间后端停在 servicing，但设备仍然连着，不能按未连接提示。
+  const deviceConnected =
+    snapshot.state === "ready" || snapshot.state === "servicing";
 
   const nameByRaw = useMemo(
     () => new Map(keycodes.map((entry) => [entry.raw, entry.name])),
@@ -122,24 +124,34 @@ export function Stage() {
 
   const colorOf = useCallback(
     (key: KeyboardKey): string => {
-      if (paintEnabled && paintLocked[key.matrixCell]) {
-        return hsToCss(rgbDraft?.[key.matrixCell] ?? paintColor);
+      const cell = key.matrixCell;
+      if (painting && paintEnabled) {
+        // 上色层开启时只有锁定键被图层覆写；未锁定的键交回真机基础灯效，
+        // 模型不再用记录 0（如出厂预置的绿色 WASD）或草稿残留色假装它们亮着。
+        return paintLocked[cell] ? hsToCss(rgbDraft?.[cell] ?? paintColor) : IDLE_KEY_COLOR;
       }
-      const cell = displayRgb?.[key.matrixCell];
-      return cell ? hsToCss(cell) : IDLE_KEY_COLOR;
+      if (paintEnabled && paintLocked[cell]) {
+        return hsToCss(rgbDraft?.[cell] ?? paintColor);
+      }
+      const rgbCell = displayRgb?.[cell];
+      return rgbCell ? hsToCss(rgbCell) : IDLE_KEY_COLOR;
     },
-    [displayRgb, paintEnabled, paintLocked, rgbDraft, paintColor],
+    [displayRgb, painting, paintEnabled, paintLocked, rgbDraft, paintColor],
   );
 
   const colorOfHsl = useCallback(
     (key: KeyboardKey): [number, number, number] => {
-      if (paintEnabled && paintLocked[key.matrixCell]) {
-        return hsToHsl(rgbDraft?.[key.matrixCell] ?? paintColor);
+      const cell = key.matrixCell;
+      if (painting && paintEnabled) {
+        return paintLocked[cell] ? hsToHsl(rgbDraft?.[cell] ?? paintColor) : IDLE_KEY_HSL;
       }
-      const cell = displayRgb?.[key.matrixCell];
-      return cell ? hsToHsl(cell) : IDLE_KEY_HSL;
+      if (paintEnabled && paintLocked[cell]) {
+        return hsToHsl(rgbDraft?.[cell] ?? paintColor);
+      }
+      const rgbCell = displayRgb?.[cell];
+      return rgbCell ? hsToHsl(rgbCell) : IDLE_KEY_HSL;
     },
-    [displayRgb, paintEnabled, paintLocked, rgbDraft, paintColor],
+    [displayRgb, painting, paintEnabled, paintLocked, rgbDraft, paintColor],
   );
 
   // 灯条纹理按内容复用：涂一颗键也会让 displayRgb 换新数组，但 21 个锚点色没变。
@@ -158,20 +170,25 @@ export function Stage() {
   // 实时预览：3D 光晕在 useFrame 里直接读 store；2D 回退由 Keyboard2D 自己按 10 fps 取帧色。
   const liveActive = useLivePreviewActive();
 
-  // 涂色模式下草稿与设备记录不同的键加一圈标记；其他模式不打扰视线。
+  // 涂色模式下「已锁定且草稿与设备记录不同」的键加标记；未锁定的键不上色，
+  // 不能再因为记录 0 里残留的颜色被打上标记（会让预置键的灰色看起来不一致）。
   const markOf = useCallback(
     (key: KeyboardKey): boolean => {
       if (!painting || !rgbDraft || !rgb) {
         return false;
       }
-      const draft = rgbDraft[key.matrixCell];
-      const saved = rgb[key.matrixCell];
+      const cell = key.matrixCell;
+      if (!paintLocked[cell]) {
+        return false;
+      }
+      const draft = rgbDraft[cell];
+      const saved = rgb[cell];
       if (!draft || !saved) {
         return false;
       }
       return draft.h !== saved.h || draft.s !== saved.s;
     },
-    [painting, rgbDraft, rgb],
+    [painting, rgbDraft, rgb, paintLocked],
   );
 
   const handleSelect = useCallback(
@@ -181,7 +198,12 @@ export function Stage() {
       if (workspace.mode === "paint" && workspace.rgbDraft) {
         const key = findKeyByIndex(layout, keyIndex);
         if (key) {
-          workspace.paintKey(key.matrixCell);
+          // 删除色：点一个解除一个；否则按当前画笔上色。
+          if (workspace.paintErase) {
+            workspace.unlockKey(key.matrixCell);
+          } else {
+            workspace.paintKey(key.matrixCell);
+          }
         }
       }
     },
@@ -200,7 +222,7 @@ export function Stage() {
     return nameByRaw.get(raw) ?? null;
   }, [keymap, selectedKey, layout, nameByRaw]);
 
-  const hint = !deviceReady
+  const hint = !deviceConnected
     ? "未连接 · 当前是预览模式；顶部「连接键盘」后即可写入。"
     : painting
       ? "点键帽即涂色并锁定；上色层实时下发，动态灯效/律动不会改掉这些键。"
@@ -226,6 +248,7 @@ export function Stage() {
         arrowLightColor={arrowLightColor}
         view={viewMode}
         autoFocus={autoFocus && !painting}
+        showSelection={!painting}
         reducedMotion={reduceMotion}
       />
 

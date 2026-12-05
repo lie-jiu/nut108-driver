@@ -236,6 +236,8 @@ interface WorkspaceStore extends UiPreferences {
   /** 上色层总开关。 */
   paintEnabled: boolean;
   paintColor: HsColor;
+  /** 画笔处于「删除色」状态：点键帽逐个解除上色。 */
+  paintErase: boolean;
   /** 当前预览的记录号；只有 0 可写。 */
   rgbRecord: number;
 
@@ -251,9 +253,10 @@ interface WorkspaceStore extends UiPreferences {
   setSelectedKey: (keyIndex: number | null) => void;
   setRgbDraft: (next: HsColor[] | null | ((current: HsColor[] | null) => HsColor[] | null)) => void;
   setPaintColor: (color: HsColor) => void;
+  setPaintErase: (erase: boolean) => void;
   setRgbRecord: (record: number) => void;
   paintKey: (matrixCell: number, color?: HsColor) => void;
-  /** 解除单格锁定（颜色保留）。 */
+  /** 解除单格锁定（颜色保留；模型按未锁定处理，不再点亮该键）。 */
   unlockKey: (matrixCell: number) => void;
   setPaintEnabled: (enabled: boolean) => void;
   fillRgb: (color: HsColor) => void;
@@ -278,6 +281,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   paintLocked: savedPaintLocked(),
   paintEnabled: savedPaintEnabled(),
   paintColor: { h: 8, s: 220 },
+  paintErase: false,
   rgbRecord: 0,
 
   setViewMode: (mode) => {
@@ -316,7 +320,11 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     }));
   },
   setPaintColor: (color) => {
-    set({ paintColor: color });
+    // 选任何颜色都退出删除色，回到正常画笔。
+    set({ paintColor: color, paintErase: false });
+  },
+  setPaintErase: (erase) => {
+    set({ paintErase: erase });
   },
   setRgbRecord: (record) => {
     set({ rgbRecord: record });
@@ -360,6 +368,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
       rgbDraft: null,
       paintLocked: new Array<boolean>(MATRIX_CELLS).fill(false),
       paintEnabled: true,
+      paintErase: false,
     });
     try {
       window.localStorage.removeItem(STORAGE_KEY);

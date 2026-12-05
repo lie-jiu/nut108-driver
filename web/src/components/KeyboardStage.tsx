@@ -52,6 +52,8 @@ interface Props {
   view: ViewMode;
   /** 选中键后镜头聚焦；2D 下不生效。 */
   autoFocus?: boolean;
+  /** 是否在画布上渲染选中态；上色模式传 false（键帽颜色本身就是反馈）。 */
+  showSelection?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -73,6 +75,7 @@ export function KeyboardStage({
   arrowLightColor,
   view,
   autoFocus = true,
+  showSelection = true,
   reducedMotion = false,
 }: Props) {
   const webgl = hasWebgl();
@@ -98,6 +101,8 @@ export function KeyboardStage({
   }, [view, webgl]);
 
   const effective: ViewMode = webgl && !renderFailed && view === "3d" ? "3d" : "2d";
+  // 方向键导航仍用真实 selected；上色模式只是不把选中态交给画布渲染。
+  const canvasSelected = showSelection ? selected : null;
 
   /**
    * 方向键在键位之间移动选中。3D 里的键帽是 WebGL 网格，DOM 里没有对应控件，
@@ -180,7 +185,7 @@ export function KeyboardStage({
             >
               <Keyboard3D
                 layout={layout}
-                selected={selected}
+                selected={canvasSelected}
                 onSelect={onSelect}
                 colorOf={colorOfHsl}
                 {...(labelOf ? { labelOf } : {})}
@@ -198,7 +203,7 @@ export function KeyboardStage({
           <div className="kb2d-wrap flex h-full overflow-auto px-8 pt-16 pb-8">
             <Keyboard2D
               layout={layout}
-              selected={selected}
+              selected={canvasSelected}
               onSelect={onSelect}
               colorOf={colorOf}
               live={live}

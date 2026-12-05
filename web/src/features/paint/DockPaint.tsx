@@ -39,13 +39,13 @@ export function DockPaint() {
   const setRgbDraft = useWorkspace((state) => state.setRgbDraft);
   const paintColor = useWorkspace((state) => state.paintColor);
   const setPaintColor = useWorkspace((state) => state.setPaintColor);
+  const paintErase = useWorkspace((state) => state.paintErase);
+  const setPaintErase = useWorkspace((state) => state.setPaintErase);
   const paintLocked = useWorkspace((state) => state.paintLocked);
   const paintEnabled = useWorkspace((state) => state.paintEnabled);
   const setPaintEnabled = useWorkspace((state) => state.setPaintEnabled);
-  const unlockKey = useWorkspace((state) => state.unlockKey);
   const rgbRecord = useWorkspace((state) => state.rgbRecord);
   const setRgbRecord = useWorkspace((state) => state.setRgbRecord);
-  const paintKey = useWorkspace((state) => state.paintKey);
   const fillRgb = useWorkspace((state) => state.fillRgb);
   const clearRgb = useWorkspace((state) => state.clearRgb);
 
@@ -60,19 +60,9 @@ export function DockPaint() {
     [layout, paintLocked, rgbDraft],
   );
 
-  function applyPaintToSelection(): void {
-    if (!selected || !recordIsWritable) {
-      return;
-    }
-    paintKey(selected.matrixCell);
-    notify("info", `已把当前颜色涂到键位 ${selectedKey}`);
-  }
-
   function selectPaintPreset(color: HsColor): void {
+    // 只改画笔颜色；选中的键不被自动上色，避免「切颜色」把当前选中键也涂掉。
     setPaintColor(color);
-    if (selected && recordIsWritable) {
-      paintKey(selected.matrixCell, color);
-    }
   }
 
   async function readRecord(): Promise<void> {
@@ -159,11 +149,15 @@ export function DockPaint() {
         <div className="flex items-center gap-2">
           <span
             className="h-5 w-5 shrink-0 rounded-xs border border-stroke-strong"
-            style={{ background: hsToCss(paintColor) }}
+            style={{
+              background: paintErase
+                ? "linear-gradient(135deg, transparent 44%, var(--error) 44%, var(--error) 56%, transparent 56%), var(--surface-0)"
+                : hsToCss(paintColor),
+            }}
             aria-hidden="true"
           />
           <span className="num text-xs text-ink-2">
-            H {paintColor.h} · S {paintColor.s}
+            {paintErase ? "删除色" : `H ${paintColor.h} · S ${paintColor.s}`}
           </span>
         </div>
         <HueSlider
@@ -193,7 +187,9 @@ export function DockPaint() {
             setPaintColor({ ...paintColor, s: value });
           }}
         />
-        <span className="text-xs text-faint">在模型上点键帽即涂色；也可先选中再点「涂到选中键」</span>
+        <span className="text-xs text-faint">
+          在模型上点键帽即涂色；选用删除色后，点一颗清除一颗。
+        </span>
       </Field>
 
       <Field
@@ -225,32 +221,14 @@ export function DockPaint() {
       <Field label="快捷颜色" className="w-72" testId="paint-presets">
         <PaintSwatches
           active={paintColor}
+          eraseActive={paintErase}
           disabled={!recordIsWritable}
           onPick={selectPaintPreset}
+          onErase={() => {
+            setPaintErase(true);
+          }}
         />
         <div className="flex flex-wrap gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!selected || !recordIsWritable}
-            data-testid="paint-to-selected"
-            onClick={applyPaintToSelection}
-          >
-            涂到选中键
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!selected || !recordIsWritable}
-            data-testid="paint-unlock-selected"
-            onClick={() => {
-              if (selected) {
-                unlockKey(selected.matrixCell);
-              }
-            }}
-          >
-            解锁选中键
-          </Button>
           <Button
             size="sm"
             variant="ghost"
