@@ -51,6 +51,21 @@ jobs:
       - name: 格式
         run: cargo fmt --all --check
 
+      # 内置固件（firmware/*.bin）在编译期嵌进 exe；清单与 bin 对不上时
+      # 一键更新会刷进错误镜像，所以这一条必须在 cargo check 之前。
+      - name: 内置固件自检（清单 vs bin）
+        run: node tools/sync-firmware.mjs --check
+
+      # 界面 exe 要和 nut108d.exe 一起发（`externalBin`）：Tauri 在 **build script
+      # 阶段**就要求 sidecar 已存在。必须放在 Clippy 之前 —— `--all-features` 会打开
+      # `tauri` feature，`nut108-app/build.rs` 随即 stage sidecar，缺
+      # `target/debug/nut108d.exe` 就直接 panic（2026-12-06 run 47646881416 即此）。
+      # `cargo check` 不链接、产不出 exe，所以这里只能真构建。
+      - name: 构建守护进程（sidecar 前置）
+        run: |
+          cargo build -p nut108-daemon --locked
+          cargo build --release -p nut108-daemon --locked
+
       - name: 编译（锁文件）
         run: cargo check --workspace --all-targets --locked
 
@@ -60,14 +75,6 @@ jobs:
 
       - name: 测试
         run: cargo test --workspace --locked
-
-      # 界面 exe 现在要和 nut108d.exe 一起发（`externalBin`）。Tauri 在 **build
-      # script 阶段**就要求 sidecar 已存在，所以这两个 check 之前必须先把守护进程
-      # 构建出来（`cargo check` 不链接，产不出 exe）。
-      - name: 构建守护进程（sidecar 前置）
-        run: |
-          cargo build -p nut108-daemon --locked
-          cargo build --release -p nut108-daemon --locked
 
       - name: Tauri 编译（双工具链，挡 MSRV 漂移）
         run: cargo check -p nut108-app --features tauri --locked
