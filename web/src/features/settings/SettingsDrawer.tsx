@@ -357,7 +357,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               <div className="mb-4 flex items-center gap-3">
                 <span
                   aria-hidden="true"
-                  className="flex h-10 w-10 items-center justify-center rounded-sm bg-accent font-brand text-lg font-semibold text-accent-ink"
+                  className="flex h-10 w-10 items-center justify-center rounded-sm bg-accent font-brand text-lg font-medium text-accent-ink"
                 >
                   N
                 </span>

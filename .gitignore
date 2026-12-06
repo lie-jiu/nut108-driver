@@ -45,3 +45,12 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# 字体子集的可变字体源文件（17 MB，按需下载，不入库）
+/web/.cache/
+
+# Tauri sidecar 摆放目录（由 crates/nut108-app/build.rs 从 target/ 复制）
+crates/nut108-app/binaries/
+
+# tools/font-coverage.mjs 的临时截图
+/.screenshots/

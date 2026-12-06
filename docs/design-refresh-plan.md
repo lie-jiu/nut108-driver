@@ -110,6 +110,8 @@
   - 展示字 / 数值：`@fontsource/fira-code` — 品牌标识、数值读数、区块标题。
   - 正文字（拉丁）：`@fontsource/fira-sans` — 界面主体；现有 `styles.css:11` 已声明但未加载，本次补齐。
   - 正文字（中文）：`@fontsource/noto-sans-sc` — `unicode-range` 分片，只引常用字重。
+    > 2026-12-06 更新：已改为按静态文案生成子集（10.5 MB → 172 KB，400/500 两档，缺字回退
+    > `Microsoft YaHei UI`），`@fontsource/noto-sans-sc` 依赖已移除，见 [fonts.md](fonts.md)。
   - 等宽数字：`@fontsource/fira-code` 复用，不新增第四套。
 - **做法**：`pnpm add` 后 import CSS；用 `@font-face` 显式声明 `font-display: swap`；只 preload Fira Sans 常用字重。
 - **验收**：断网 `pnpm build` + `pnpm preview` 字体正常；无外部字体请求；回退栈写在 `font-family` 末尾（`system-ui, sans-serif`）。

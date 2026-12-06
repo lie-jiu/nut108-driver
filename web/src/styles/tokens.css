@@ -50,12 +50,18 @@
   --live-line: rgba(255, 122, 89, 0.45);
   --live-bg: rgba(46, 26, 22, 0.92);
 
-  /* ---------- 字体（本地打包，见 main.tsx） ---------- */
+  /* ---------- 字体（本地打包，见 main.tsx / fonts.css） ----------
+   * 中文是子集字体：只含静态 UI 文案用到的字形，其余字（运行时数据、用户输入）
+   * 逐级回退到系统字体，最终兜底 Microsoft YaHei UI。
+   * 子集缺字时不会出豆腐块，只是那一两个字的字面来自雅黑。
+   */
   --font-body:
-    "Fira Sans", "Noto Sans SC", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei",
-    system-ui, sans-serif;
-  --font-brand: "Fira Code", "Fira Sans", "Noto Sans SC", ui-monospace, monospace;
-  --font-code: "Fira Code", "Cascadia Code", Consolas, monospace;
+    "Fira Sans", "Noto Sans SC Subset", "Noto Sans SC", "Microsoft YaHei UI",
+    "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-brand:
+    "Fira Code", "Fira Sans", "Noto Sans SC Subset", "Microsoft YaHei UI", ui-monospace, monospace;
+  --font-code:
+    "Fira Code", "Cascadia Code", Consolas, "Noto Sans SC Subset", "Microsoft YaHei UI", monospace;
 
   /* ---------- 层级：三级阴影 + 舞台聚光 ---------- */
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.35);

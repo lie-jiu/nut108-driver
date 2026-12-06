@@ -1,14 +1,15 @@
 /*
- * 字体全部本地打包（@fontsource），构建后没有任何外部字体请求。
- * 只引常用字重；fontsource 自带 font-display: swap，不会 FOIT。
+ * 字体全部本地打包，构建后没有任何外部字体请求。
+ * 全站只有 400 / 500 两档字重：拉丁走 @fontsource 的 latin 切片，
+ * 中文走 `styles/fonts.css` 里的子集字体 —— 完整版 Noto Sans SC 有 10.5 MB，
+ * 子集只覆盖静态文案用到的 693 个字符（约 172 KB）。
+ * fontsource 自带 font-display: swap，不会 FOIT。
  */
-import "@fontsource/fira-sans/400.css";
-import "@fontsource/fira-sans/500.css";
-import "@fontsource/fira-sans/600.css";
-import "@fontsource/fira-code/500.css";
-import "@fontsource/fira-code/600.css";
-import "@fontsource/noto-sans-sc/400.css";
-import "@fontsource/noto-sans-sc/500.css";
+import "@fontsource/fira-sans/latin-400.css";
+import "@fontsource/fira-sans/latin-500.css";
+import "@fontsource/fira-code/latin-500.css";
+
+import "./styles/fonts.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

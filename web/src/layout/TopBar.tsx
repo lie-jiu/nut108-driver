@@ -90,7 +90,7 @@ export function TopBar({ onOpenSettings, webglAvailable }: Props) {
       <div className="flex shrink-0 items-center gap-2">
         <span
           aria-hidden="true"
-          className="flex h-7 w-7 items-center justify-center rounded-sm bg-accent font-brand text-sm font-semibold text-accent-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-sm bg-accent font-brand text-sm font-medium text-accent-ink"
         >
           N
         </span>

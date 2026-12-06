@@ -61,6 +61,8 @@ M8 DFU（2026-12-02 引入）：
 | `zustand` | MIT |
 | `vite` / `@vitejs/plugin-react` | MIT |
 | `typescript` | Apache-2.0 |
+| `@fontsource/fira-sans` / `@fontsource/fira-code` | OFL-1.1（拉丁切片，随包分发 `dist/assets/fira-*`） |
+| Noto Sans SC 子集（`web/src/fonts/noto-sans-sc-subset-*.woff2`） | OFL-1.1。由 [google/fonts](https://github.com/google/fonts) 的 `ofl/notosanssc/NotoSansSC[wght].ttf` 用 `web/scripts/subset_font.py` 裁剪（只含本项目静态 UI 文案用到的 693 个字符），见 `docs/fonts.md`；原字体版权归 Google，保留 OFL 署名要求 |
 
 ## 4. 移植的 GPL 代码与资产（已复制）
 

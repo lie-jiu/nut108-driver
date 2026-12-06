@@ -1,0 +1,29 @@
+/*
+ * 中文字体：本地子集，**不是**完整版 Noto Sans SC。
+ *
+ * 两个 woff2 是 `scripts/subset_font.py` 的产物，字形范围 = `src/fonts/static-glyphs.txt`，
+ * 也就是静态 UI 文案里真正出现过的汉字 / 标点 / 数字 / 符号（693 个字符，约 172 KB）。
+ * 完整版同款字体是 10.5 MB（@fontsource 的 196 个 unicode-range 分片 × 2 档字重）。
+ *
+ * 改文案后要重建：
+ *   pnpm font:build        （= 抽取字符 + 裁剪字体，需要 Python fontTools + brotli）
+ *
+ * 子集之外的字（运行时数据里的生僻字、用户在输入框里打出来的字）不在这里补，
+ * 由 tokens.css 的 --font-body 回退链接管：Microsoft YaHei UI → system-ui。
+ * font-display: swap 保证回退字体先出字，不会 FOIT。
+ */
+@font-face {
+  font-family: "Noto Sans SC Subset";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/noto-sans-sc-subset-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Noto Sans SC Subset";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/noto-sans-sc-subset-500.woff2") format("woff2");
+}

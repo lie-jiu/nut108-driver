@@ -1,7 +1,7 @@
 {
   "name": "nut108-web",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -13,12 +13,13 @@
     "typecheck": "tsc -b --noEmit",
     "lint": "oxlint src",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "font:chars": "node scripts/extract-font-chars.mjs",
+    "font:build": "node scripts/build-font-subset.mjs"
   },
   "dependencies": {
     "@fontsource/fira-code": "^5.3.0",
     "@fontsource/fira-sans": "^5.3.0",
-    "@fontsource/noto-sans-sc": "^5.3.1",
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@tauri-apps/api": "2.13.0",
