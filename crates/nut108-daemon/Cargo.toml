@@ -1,0 +1,37 @@
+[package]
+name = "nut108-daemon"
+description = "NUT108 守护进程：设备会话、音乐律动、逐键上色、托盘与配置持久化"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "nut108d"
+path = "src/main.rs"
+
+[dependencies]
+nut108-core = { workspace = true }
+nut108-ipc = { workspace = true }
+nut108-runtime = { workspace = true }
+# 律动采集与 21 段分析。WASAPI 部分自带 `cfg(windows)`，
+# 非 Windows 只用到纯算法的 `AudioConfig` / `Processor`。
+nut108-audio = { path = "../nut108-audio" }
+# DFU 刷机（WB32 私有协议，nusb）。只在用户主动刷机时打开设备。
+nut108-dfu = { path = "../nut108-dfu" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+
+# 托盘只在 Windows 上编。tao 只用来跑一个消息循环，永不创建窗口；
+# 关掉 tray-icon 的默认特性，避免把 Linux 的 libappindicator 拉进来。
+[target.'cfg(windows)'.dependencies]
+tao = "0.38"
+tray-icon = { version = "0.27", default-features = false }
+# 只读 Run 项：让界面显示的「开机自启」开关与注册表一致。
+winreg = "0.56"
+
+[lints]
+workspace = true

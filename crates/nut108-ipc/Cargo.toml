@@ -1,0 +1,24 @@
+[package]
+name = "nut108-ipc"
+description = "NUT108 双进程 IPC：命名管道上的带版本 RPC 与事件通道"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# 只依赖 core 的错误分类与类型；core 不做 I/O，也不碰 HID。
+nut108-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# 只开管道 + 异步 IO 需要的最小集合；不要 full，别把 tokio 的进程/信号也拉进来。
+tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "rt-multi-thread", "time", "macros"] }
+
+[lints]
+workspace = true

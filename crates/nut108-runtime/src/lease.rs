@@ -43,13 +43,22 @@ impl FileLease {
             .map_err(|error| Error::Io(format!("创建租约目录失败: {error}")))?;
 
         let path = dir.join(format!("{}-{:016x}.lock", kind.prefix(), hash(identity)));
-        let file = OpenOptions::new()
+        let file = match OpenOptions::new()
             .create(true)
             .read(true)
             .write(true)
             .truncate(false)
             .open(&path)
-            .map_err(|error| Error::Io(format!("打开租约文件失败: {error}")))?;
+        {
+            Ok(file) => file,
+            // 另一个进程以独占共享模式打开锁文件时，连 open 都会失败，走不到 try_lock。
+            // 语义上这就是「设备被别人占着」，不要把它暴露成 os error 5——
+            // 界面与 CLI 都按 `device-busy` 分支提示用户。
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Err(Error::DeviceBusy(format!("租约文件 {}", path.display())));
+            }
+            Err(error) => return Err(Error::Io(format!("打开租约文件失败: {error}"))),
+        };
 
         // Rust 1.89 起 std 自带跨平台文件锁，不必引第三方 crate
         match file.try_lock() {

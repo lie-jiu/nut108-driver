@@ -52,7 +52,9 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 到 [Releases](https://github.com/lie-jiu/nut108-driver/releases) 下载：
 
 - **MSI 安装包**（推荐）：`NUT108 Driver_<版本>_x64_en-US.msi`，覆盖安装会升级
-- **便携版**：`nut108-app_<版本>_x64.exe`，双击即用，配置写在程序目录
+- **便携版**：`NUT108-Driver_<版本>_x64-portable.zip`，解压到任意目录即用，配置写在程序目录。
+  包里是**两个** exe（`nut108-app.exe` 界面 + `nut108d.exe` 常驻服务），**必须放在同一目录**——
+  界面找不到 `nut108d.exe` 会直接报「找不到后台服务程序」
 
 下载后用同批次的 `SHA256SUMS.txt` 校验（`sha256sum -c SHA256SUMS.txt`）。GUI 依赖 WebView2 Runtime，Windows 11 已内置，Windows 10 可能需要单独安装。
 
@@ -66,9 +68,10 @@ CLI 不随 MSI 提供，从源码构建：`cargo build --release -p nut108-cli`�
 4. 启动程序；顶栏连接徽章显示 `USB 有线` 或 `2.4G · <电量>%` 即连通
 
 > [!WARNING]
-> **关窗不等于退出**：关闭窗口只隐藏到托盘，设备会话和音乐律动继续，此时 CLI 会报 `device-busy`。要释放设备必须从托盘点「退出」。
+> **关窗只退出界面进程**（2026-12-06 双进程改造后）：设备会话、音乐律动与配置都在
+> `nut108d.exe` 里继续，托盘也归它。要彻底释放设备（做 DFU、跑 CLI）必须从托盘点「退出」。
 >
-> GUI 和 CLI 不能同时操作设备，做 DFU 前先退出 GUI。
+> GUI 和 CLI 不能同时操作设备，做 DFU 前先退出守护进程。
 
 ### 3. 使用
 
@@ -143,7 +146,9 @@ nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --ye
 | `crates/nut108-cli` | `nut108` 命令行：诊断、读写、方案、律动、DFU |
 | `crates/nut108-dfu` | WB32 私有 DFU（ `nusb` ）、SHA-256 镜像校验、整片备份、页擦写与读回 |
 | `crates/nut108-audio` | WASAPI 回环、rubato 重采样、2048 FFT、21 段频谱算法与离线 fixture |
-| `crates/nut108-app` | Tauri 2 桌面应用：命令与事件映射、单实例、托盘、设置持久化、开机自启 |
+| `crates/nut108-app` | 界面进程：Tauri 2 窗口 + 到后台服务的 IPC 桥（命令代理、事件转发）。**不含设备逻辑**，关窗即退出 |
+| `crates/nut108-ipc` | 双进程 IPC：命名管道上的带版本 RPC、事件通道与二进制灯色帧（P0 已落地） |
+| `crates/nut108-daemon` | `nut108d` 守护进程：常驻、无 WebView2，持有设备会话/镜像缓存/托盘与配置（P1a 读路径已落地） |
 | `web/` | React 19 + R3F 9 + Tailwind v4 + Radix UI 单页工作台；配色单一来源 `src/lib/theme.ts` |
 | `tools/` | CDP 截图与前端交互冒烟（`ui-smoke.mjs`，59 项断言） |
 | `fixtures/` | 布局映射、原始帧（JSONL）、音频向量与派生样本 |
@@ -158,6 +163,7 @@ nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --ye
 | [设计说明](docs/design.md) · [实施计划](docs/plan.md) | 能力矩阵、协议边界、crate 选型与里程碑 |
 | [业务逻辑](docs/business-logic.md) | 写事务、actor、索引映射、方案应用与错误语义 |
 | [界面骨架](docs/ui-skeleton.md) | 单页工作台结构与交互约定（§9 为当前形态） |
+| [双进程架构](docs/plan-dual-process.md) | `nut108d` + 界面壳：职责边界、IPC 协议、状态恢复、托盘归属与迁移路线 |
 | [官方驱动基线](docs/baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码与错误文案 |
 | [真机实测](docs/baseline/m1b-results.md) | 逐项验证结论与未决项 |
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
@@ -173,7 +179,7 @@ nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --ye
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test -p nut108-app --features tauri          # commands.rs 只在 tauri feature 下编译
+cargo test -p nut108-app --features tauri          # bridge / daemon / forward 只在 tauri feature 下编译
 cargo clippy -p nut108-app --features tauri --all-targets
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
@@ -182,18 +188,36 @@ cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 ```bash
 cd web && pnpm build && pnpm dev &
+cargo build -p nut108-daemon                    # 界面会自己拉起同目录的 nut108d.exe
 cargo run -p nut108-app --features tauri
 ```
+
+界面进程不连设备：它只连 `\\.\pipe\nut108-<session>-<user>`。守护进程没在跑时，
+界面会在同目录找 `nut108d.exe` 并拉起（`NUT108D` 环境变量可指向别处）。
 
 打可双击的 release 包**必须带 `custom-protocol`**，否则仍会去连 dev server：
 
 ```bash
 cd web && pnpm build
+cargo build --release -p nut108-daemon          # 必须先有它，见下
 cargo build --release -p nut108-app --features tauri,custom-protocol
 # 验证：CDP 里 location.href === "http://tauri.localhost/"
 ```
 
-tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 exe + `SHA256SUMS.txt` 预发行版，版本校验与产物约定见 [docs/plan-github-actions.md](docs/plan-github-actions.md)。
+`tauri.conf.json` 的 `beforeBuildCommand` 现在是 `cargo build --release -p nut108-daemon`：
+它**只**构建守护进程，不碰前端。前端仍要自己先 `pnpm --dir web build`，否则嵌进 exe 的
+仍是上一次的 `web/dist`——体积和界面都按旧产物算。
+
+**为什么必须先构建守护进程**：`bundle.externalBin` 在 **build script 阶段**就把
+`nut108d.exe` 复制进 `target/<profile>/`（`tauri-build` 的 `copy_binaries`），所以文件
+必须在 `cargo build` 开始前就存在。`crates/nut108-app/build.rs` 负责从
+`target/<profile>/nut108d.exe` 摆到 `binaries/nut108d-<triple>.exe`；两者都没有时会直接
+报错并提示先跑 `cargo build -p nut108-daemon`。`binaries/` 是生成物，已 gitignore——
+**不要**提交它，一份陈旧的守护进程会让打出来的包静默带旧版本。
+
+tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 zip + `SHA256SUMS.txt` 预发行版，版本校验与产物约定见 [docs/plan-github-actions.md](docs/plan-github-actions.md)。
+
+从旧版升级时，指向 `nut108-app.exe` 的开机自启项会在首次启动发布版守护进程时自动改写为 `nut108d.exe`（`autostart::migrate`，幂等）。
 
 ## 相关仓库
 

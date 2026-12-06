@@ -1,27 +1,33 @@
-//! GUI 侧 DFU 命令（WB32 私有协议）。
+//! DFU 刷机（WB32 私有协议）。
 //!
 //! 与 `nut108 dfu` CLI 同一套语义与三条铁律：
+//!
 //! 1. 刷写 / 恢复必须由前端显式传 `confirmed`，命令本身不再二次确认；
 //! 2. 备份默认整片读并写同名 `.json`（含 SHA-256），恢复前强制校验；
 //! 3. 读保护不自动解锁（写选项字节等于整片擦除），只报错并指向官方 `-t`。
 //!
-//! 进度通过 `dfu://progress` 事件推给前端；长耗时操作都放到阻塞线程池。
+//! 进度经 `dfu://progress` 广播。DFU 是**另一条 USB 设备**（bootloader），
+//! 与设备会话无关；刷写期间应用模式的设备会消失，actor 的重连循环会一直失败，
+//! 这是正常的，不需要额外处理。
+//!
+//! 这些操作动辄几分钟，客户端必须用 `LONG_TIMEOUT`（600 s）。
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use serde::Serialize;
-use tauri::{AppHandle, Emitter};
 
 use nut108_dfu::backup;
 use nut108_dfu::device::Wb32Dfu;
 use nut108_dfu::protocol::APP_BASE;
 use nut108_dfu::transport::{NusbTransport, app_present, list_dfu_devices};
 use nut108_dfu::{FirmwareImage, FlashOptions};
+use nut108_ipc::ApiError;
+use serde::Serialize;
 
-use crate::commands::{ApiError, ApiResult};
+use super::blocking;
+use crate::app::Daemon;
 
-/// 进度事件名。
+/// 进度事件名。前端 `subscribe("dfu://progress")` 用的就是它。
 const PROGRESS_EVENT: &str = "dfu://progress";
 
 /// 进度载荷。
@@ -104,18 +110,13 @@ fn dfu_error(error: nut108_dfu::Error) -> ApiError {
     ApiError::new("dfu", error.to_string())
 }
 
-fn open() -> ApiResult<Wb32Dfu<NusbTransport>> {
+fn open() -> Result<Wb32Dfu<NusbTransport>, ApiError> {
     Wb32Dfu::open().map_err(dfu_error)
 }
 
-async fn run_blocking<T, F>(action: F) -> ApiResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> ApiResult<T> + Send + 'static,
-{
-    tauri::async_runtime::spawn_blocking(action)
-        .await
-        .map_err(|error| ApiError::new("internal", format!("后台任务失败: {error}")))?
+fn emit_progress(daemon: &Daemon, phase: &'static str, done: usize, total: u32) {
+    let done = u32::try_from(done).unwrap_or(u32::MAX);
+    daemon.publish(PROGRESS_EVENT, &DfuProgress { phase, done, total });
 }
 
 fn wait_for_app(timeout: Duration) -> bool {
@@ -131,32 +132,28 @@ fn wait_for_app(timeout: Duration) -> bool {
     false
 }
 
-fn emit_progress(app: &AppHandle, phase: &'static str, done: usize, total: u32) {
-    let done = u32::try_from(done).unwrap_or(u32::MAX);
-    let _ = app.emit(PROGRESS_EVENT, DfuProgress { phase, done, total });
-}
-
 /// 应用模式 / DFU 模式在线情况（不打开设备，纯枚举）。
-#[tauri::command]
-pub fn dfu_status() -> ApiResult<DfuStatus> {
-    let devices = list_dfu_devices().map_err(dfu_error)?;
-    Ok(DfuStatus {
-        app_present: app_present(),
-        devices: devices
-            .into_iter()
-            .map(|device| DfuDevice {
-                bus: device.bus,
-                address: device.address,
-                serial: device.serial,
-            })
-            .collect(),
+pub async fn status() -> Result<DfuStatus, ApiError> {
+    blocking(|| {
+        let devices = list_dfu_devices().map_err(dfu_error)?;
+        Ok(DfuStatus {
+            app_present: app_present(),
+            devices: devices
+                .into_iter()
+                .map(|device| DfuDevice {
+                    bus: device.bus,
+                    address: device.address,
+                    serial: device.serial,
+                })
+                .collect(),
+        })
     })
+    .await
 }
 
 /// 读 bootloader 的芯片信息（需要设备已在 DFU 模式）。
-#[tauri::command]
-pub async fn dfu_info() -> ApiResult<DfuInfo> {
-    run_blocking(|| {
+pub async fn info() -> Result<DfuInfo, ApiError> {
+    blocking(|| {
         let mut dfu = open()?;
         let info = dfu.info().map_err(dfu_error)?;
         Ok(DfuInfo {
@@ -171,19 +168,18 @@ pub async fn dfu_info() -> ApiResult<DfuInfo> {
 }
 
 /// 备份应用区 flash 到 `path`（同名 `.json` 写元数据与 SHA-256）。
-#[tauri::command]
-pub async fn dfu_backup(
-    app: AppHandle,
+pub async fn backup_flash(
+    daemon: &Arc<Daemon>,
     path: String,
     size: Option<u32>,
-) -> ApiResult<DfuBackupReport> {
-    run_blocking(move || {
+) -> Result<DfuBackupReport, ApiError> {
+    let shared = daemon.clone();
+    blocking(move || {
         let mut dfu = open()?;
         let info = dfu.info().map_err(dfu_error)?;
         let total = size.unwrap_or(info.flash_size);
-        let handle = app.clone();
         let captured = backup::capture(&mut dfu, Some(total), |done| {
-            emit_progress(&handle, "backup", done, total);
+            emit_progress(&shared, "backup", done, total);
         })
         .map_err(dfu_error)?;
         let bin = PathBuf::from(&path);
@@ -199,16 +195,16 @@ pub async fn dfu_backup(
 }
 
 /// 把固件刷进应用区；`confirmed` 为 false 时直接拒绝（覆盖应用区不可撤销）。
-#[tauri::command]
-pub async fn dfu_flash(
-    app: AppHandle,
+pub async fn flash(
+    daemon: &Arc<Daemon>,
     path: String,
     sha256: Option<String>,
     verify: bool,
     reset: bool,
     confirmed: bool,
-) -> ApiResult<DfuFlashReport> {
-    run_blocking(move || {
+) -> Result<DfuFlashReport, ApiError> {
+    let shared = daemon.clone();
+    blocking(move || {
         if !confirmed {
             return Err(ApiError::new(
                 "dfu",
@@ -219,19 +215,19 @@ pub async fn dfu_flash(
         if let Some(expected) = sha256.as_deref() {
             image.verify_sha256(expected).map_err(dfu_error)?;
         }
-        flash_image(&app, image, verify, reset, "flash")
+        flash_image(&shared, image, verify, reset, "flash")
     })
     .await
 }
 
 /// 从备份文件恢复（同名 `.json` 存在时强制校验 SHA-256）。
-#[tauri::command]
-pub async fn dfu_restore(
-    app: AppHandle,
+pub async fn restore(
+    daemon: &Arc<Daemon>,
     path: String,
     confirmed: bool,
-) -> ApiResult<DfuFlashReport> {
-    run_blocking(move || {
+) -> Result<DfuFlashReport, ApiError> {
+    let shared = daemon.clone();
+    blocking(move || {
         if !confirmed {
             return Err(ApiError::new(
                 "dfu",
@@ -240,15 +236,14 @@ pub async fn dfu_restore(
         }
         let loaded = backup::load(&PathBuf::from(&path)).map_err(dfu_error)?;
         let image = FirmwareImage::from_bytes(loaded.bytes).map_err(dfu_error)?;
-        flash_image(&app, image, true, true, "restore")
+        flash_image(&shared, image, true, true, "restore")
     })
     .await
 }
 
 /// 只让 bootloader 复位回应用模式（不写 flash）。
-#[tauri::command]
-pub async fn dfu_reset() -> ApiResult<bool> {
-    run_blocking(|| {
+pub async fn reset() -> Result<bool, ApiError> {
+    blocking(|| {
         let mut dfu = open()?;
         dfu.info().map_err(dfu_error)?;
         dfu.reset().map_err(dfu_error)?;
@@ -258,12 +253,12 @@ pub async fn dfu_reset() -> ApiResult<bool> {
 }
 
 fn flash_image(
-    app: &AppHandle,
+    daemon: &Daemon,
     image: FirmwareImage,
     verify: bool,
     reset: bool,
     phase: &'static str,
-) -> ApiResult<DfuFlashReport> {
+) -> Result<DfuFlashReport, ApiError> {
     let mut dfu = open()?;
     let info = dfu.info().map_err(dfu_error)?;
     if image.len() > info.flash_size as usize {
@@ -276,14 +271,13 @@ fn flash_image(
             ),
         ));
     }
-    let handle = app.clone();
     let report = nut108_dfu::flash::flash_image(
         &mut dfu,
         &image,
         APP_BASE,
         FlashOptions { verify, reset },
         |progress| {
-            emit_progress(&handle, phase, progress.done as usize, progress.total);
+            emit_progress(daemon, phase, progress.done as usize, progress.total);
         },
     )
     .map_err(dfu_error)?;
@@ -300,4 +294,37 @@ fn flash_image(
         sha256: report.sha256,
         app_back,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn status_never_needs_a_device() {
+        // 纯枚举：没有 DFU 设备也要返回结构，而不是报错。
+        let status = status().await.expect("枚举不该失败");
+        assert!(status.devices.len() <= 8);
+    }
+
+    #[tokio::test]
+    async fn flash_without_confirmation_is_rejected_before_touching_usb() {
+        let daemon =
+            Arc::new(Daemon::new("test", false, "pipe", Box::new(|| {})).expect("守护进程可构造"));
+        let error = flash(&daemon, "C:/nope.bin".into(), None, true, true, false)
+            .await
+            .expect_err("未确认必须拒绝");
+        assert_eq!(error.code, "dfu");
+        assert!(error.message.contains("不可撤销"), "{}", error.message);
+    }
+
+    #[tokio::test]
+    async fn restore_without_confirmation_is_rejected() {
+        let daemon =
+            Arc::new(Daemon::new("test", false, "pipe", Box::new(|| {})).expect("守护进程可构造"));
+        let error = restore(&daemon, "C:/nope.bin".into(), false)
+            .await
+            .expect_err("未确认必须拒绝");
+        assert_eq!(error.code, "dfu");
+    }
 }

@@ -248,6 +248,51 @@ export interface KeycodeEntry {
   category: KeycodeCategory;
 }
 
+/** 后台服务的会话快照：重开窗口时恢复状态的唯一入口。 */
+export interface SessionSnapshot {
+  /** 后台服务启动标识；变了说明服务重启过，缓存全部作废。 */
+  boot_id: string;
+  protocol: number;
+  version: string;
+  pid: number;
+  portable: boolean;
+  data_dir: string;
+  /** `disconnected` / `connecting` / `ready` / `servicing`。 */
+  device_state: string;
+  device: { name: string; firmware: string | null; transport: string | null } | null;
+  /** 设备 actor 的 revision，单调递增。 */
+  revision: number;
+  /** 镜像缓存版本；判断是否需要重拉键位/灯效。 */
+  mirror_rev: number;
+  rhythm_running: boolean;
+  led_preview: boolean;
+  /** 灯色帧水位；界面丢弃 `seq <= led_seq` 的旧帧。 */
+  led_seq: number;
+  /** 是否有界面进程连着。 */
+  ui_attached: boolean;
+  /** 同一 `boot_id` 内界面曾经断开过。 */
+  recovering: boolean;
+  last_error: string | null;
+}
+
+/**
+ * 后台服务持有的设备镜像缓存。
+ *
+ * 重开窗口时这些值已经是读好的：键位那 5 层回读（USB 约 2 s、2.4G 2–4 s）
+ * 可以整段跳过。`null` 表示后台也没读到，需要按老路径去读设备。
+ */
+export interface DeviceCache {
+  keymap: Keymap | null;
+  lighting: LightingState | null;
+  /** 4 个 RGB 记录；只有记录 0 可写。 */
+  rgb: (HsColor[] | null)[];
+  sleep: number | null;
+  /** 可能已过期（后台只缓存 2 s），界面按需重取。 */
+  status: DeviceStatus | null;
+  capabilities: DeviceCapabilities | null;
+  mirror_rev: number;
+}
+
 export interface Bootstrap {
   snapshot: Snapshot;
   version: string;
@@ -259,6 +304,9 @@ export interface Bootstrap {
   keycodes: KeycodeEntry[];
   data_dir: string;
   settings: AppSettings;
+  /** 双进程架构新增；单进程的旧后端没有这两块。 */
+  session?: SessionSnapshot;
+  cache?: DeviceCache;
 }
 
 export interface ProfileListing {

@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NUT108 Driver",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "cn.liejiu.nut108",
   "build": {
     "frontendDist": "../../web/dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "pnpm --dir ../web dev",
-    "beforeBuildCommand": "pnpm --dir ../web build"
+    "beforeBuildCommand": "cargo build --release -p nut108-daemon"
   },
   "app": {
     "windows": [
@@ -28,7 +28,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis"],
+    "targets": [
+      "msi",
+      "nsis"
+    ],
     "publisher": "lie-jiu",
     "copyright": "(c) 2026 lie-jiu · GPL-3.0-or-later",
     "category": "Utility",
@@ -39,6 +42,9 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/nut108d"
     ]
   }
 }

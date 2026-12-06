@@ -1,193 +1,157 @@
-//! Tauri 适配层（M4）。
+//! 界面进程：一个窗口 + 一座桥。
 //!
-//! 这里只放「命令 → runtime 请求」的映射与事件转发，不放设备逻辑。
-//! Tauri 依赖以可选 feature 引入：不启用时 workspace 只需 Rust 工具链即可
-//! `fmt / clippy / test`；启用 `--features tauri` 时才有窗口、托盘与单实例。
-
-pub mod autostart;
-pub mod settings;
-pub mod state;
+//! 双进程拆分后这里只剩三件事：
+//!
+//! 1. 开窗口（WebView2 + React + Three.js）；
+//! 2. 把命令转发给守护进程（[`bridge`]）；
+//! 3. 把守护进程的事件转发给前端（[`forward`]）。
+//!
+//! **不再持有**设备会话、律动线程、托盘与单实例锁：
+//!
+//! - 托盘归守护进程——关窗后仍要能「显示窗口 / 退出」，只有常驻进程才做得到；
+//! - 单实例由守护进程仲裁（`ui.focus` 让已有窗口浮起来）；
+//! - 关窗就是退出进程，WebView2 与 Three.js 的内存全部还给系统。
+//!
+//! 依赖图上也没有设备栈了：`nut108-runtime`（hidapi / actor / 文件租约）、
+//! `nut108-audio`（WASAPI）、`nut108-dfu`（nusb）都已从本 crate 移除，
+//! 连 `nut108-core`（类型与错误）都不再需要——界面只认识 `serde_json::Value`。
+//! 「界面进程不含设备逻辑」因此是**编译期**保证，不是纪律要求。
+//!
+//! Tauri 依赖仍以可选 feature 引入：不启用时 workspace 只需 Rust 工具链即可
+//! `fmt / clippy / test`。
 
 #[cfg(feature = "tauri")]
-pub mod commands;
+pub mod bridge;
 #[cfg(feature = "tauri")]
-pub mod dfu;
+pub mod daemon;
+#[cfg(feature = "tauri")]
+pub mod forward;
 
-pub use state::AppState;
-
-/// 桌面应用入口：单实例 → 托盘 → 命令注册 → 事件循环。
+/// 桌面应用入口：建桥 → 开窗 → 转发事件。
 ///
-/// 关闭主窗口默认隐藏到托盘并保持设备/律动；托盘提供「显示 / 退出」。
-/// 只有托盘「退出」才结束进程，并先停律动、发 `0x26` 交还灯效。
+/// 关闭主窗口即退出本进程；设备连接、律动与配置留在 `nut108d.exe` 里继续跑。
 #[cfg(feature = "tauri")]
 pub fn run() {
-    use tauri::Manager;
+    use bridge::Bridge;
 
-    let state = AppState::new().expect("加载布局 fixture 失败");
+    let bridge = Bridge::new(daemon::portable());
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
-        .manage(state)
+        .manage(bridge.clone())
         .invoke_handler(tauri::generate_handler![
-            commands::get_bootstrap,
-            commands::get_snapshot,
-            commands::get_layout,
-            commands::keycode_catalog,
-            commands::connect_device,
-            commands::disconnect_device,
-            commands::read_keymap,
-            commands::apply_layer,
-            commands::read_lighting,
-            commands::apply_lighting,
-            commands::pulse_arrow_light,
-            commands::device_capabilities,
-            commands::device_status,
-            commands::read_led_colors,
-            commands::read_rgb,
-            commands::apply_rgb,
-            commands::apply_paint_layer,
-            commands::clear_paint_layer,
-            commands::read_macros,
-            commands::write_macros,
-            commands::read_sleep,
-            commands::write_sleep,
-            commands::start_rhythm,
-            commands::pause_rhythm,
-            commands::resume_rhythm,
-            commands::stop_rhythm,
-            commands::rhythm_status,
-            commands::start_led_preview,
-            commands::stop_led_preview,
-            commands::led_preview_status,
-            commands::rhythm_devices,
-            commands::get_app_settings,
-            commands::update_app_settings,
-            commands::reset_app_settings,
-            commands::profile_list,
-            commands::profile_show,
-            commands::profile_save,
-            commands::profile_rename,
-            commands::profile_duplicate,
-            commands::profile_delete,
-            commands::profile_export,
-            commands::profile_import,
-            commands::profile_apply,
-            commands::profile_restore,
-            commands::app_data_dir,
-            commands::device_state,
-            dfu::dfu_status,
-            dfu::dfu_info,
-            dfu::dfu_backup,
-            dfu::dfu_flash,
-            dfu::dfu_restore,
-            dfu::dfu_reset,
+            bridge::get_bootstrap,
+            bridge::get_snapshot,
+            bridge::get_layout,
+            bridge::keycode_catalog,
+            bridge::app_data_dir,
+            bridge::device_state,
+            bridge::device_capabilities,
+            bridge::device_status,
+            bridge::connect_device,
+            bridge::disconnect_device,
+            bridge::read_keymap,
+            bridge::read_lighting,
+            bridge::read_sleep,
+            bridge::read_led_colors,
+            bridge::read_macros,
+            bridge::read_rgb,
+            bridge::profile_list,
+            bridge::profile_show,
+            bridge::get_app_settings,
+            bridge::pulse_arrow_light,
+            // P2 起换成真正的写命令；现在一律报 not-implemented，不假装成功。
+            bridge::apply_layer,
+            bridge::apply_lighting,
+            bridge::apply_rgb,
+            bridge::apply_paint_layer,
+            bridge::clear_paint_layer,
+            bridge::write_macros,
+            bridge::write_sleep,
+            bridge::start_rhythm,
+            bridge::pause_rhythm,
+            bridge::resume_rhythm,
+            bridge::stop_rhythm,
+            bridge::rhythm_status,
+            bridge::start_led_preview,
+            bridge::stop_led_preview,
+            bridge::led_preview_status,
+            bridge::rhythm_devices,
+            bridge::update_app_settings,
+            bridge::reset_app_settings,
+            bridge::profile_save,
+            bridge::profile_rename,
+            bridge::profile_duplicate,
+            bridge::profile_delete,
+            bridge::profile_export,
+            bridge::profile_import,
+            bridge::profile_apply,
+            bridge::profile_restore,
+            bridge::dfu_status,
+            bridge::dfu_info,
+            bridge::dfu_backup,
+            bridge::dfu_flash,
+            bridge::dfu_restore,
+            bridge::dfu_reset,
         ])
-        .setup(|app| {
-            build_tray(app.handle())?;
+        .setup(move |app| {
+            // 后台先把连接建起来：守护进程没在跑的话，窗口一出现就开始拉，
+            // 而不是等用户点第一个按钮。
+            forward::spawn(app.handle().clone(), bridge.clone());
+            // 窗口已经在了，告诉后台「可见」——不可见时后台根本不组灯色帧。
+            bridge.set_visible(true);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                // 关闭窗口默认留存到托盘：律动与设备会话继续跑，不在后台偷偷退出。
-                // 真正结束进程只走托盘「退出」（会先停律动、发 0x26）。
-                api.prevent_close();
-                let _ = window.hide();
+            use tauri::Manager;
+            match event {
+                tauri::WindowEvent::CloseRequested { .. } => {
+                    // 关窗即退出：这是双进程改造的**全部目的**。设备、律动、托盘
+                    // 都在 nut108d 里，界面进程没有任何需要留存的东西。
+                    window.app_handle().exit(0);
+                }
+                // 最小化时不再要帧：前端看不见，30 fps 的 IPC 与 GPU 全是白烧的。
+                // 还原时同一条路径把可见性打开，预览立刻恢复。
+                tauri::WindowEvent::Resized(_) => {
+                    if let Some(bridge) = window.app_handle().try_state::<bridge::Bridge>() {
+                        bridge.set_visible(!window.is_minimized().unwrap_or(false));
+                    }
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())
         .expect("Tauri 启动失败");
 }
 
-/// 托盘退出时的兜底看门狗。
-///
-/// `app.exit(0)` 只是给事件循环投一条退出请求：一旦主线程或 actor 线程卡在
-/// 阻塞式 HID 调用上（写入中拔线实测会出现），请求可能永远处理不到，
-/// 进程继续占着设备租约，CLI 再连就是 `os error 5`。这里在独立线程里等一段
-/// 时间，还没退出就强制结束——进程退出时系统会释放文件锁与 HID 句柄。
-#[cfg(feature = "tauri")]
-fn spawn_exit_watchdog() {
-    use std::time::Duration;
-
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(3));
-        std::process::exit(0);
-    });
-}
-
-#[cfg(feature = "tauri")]
-fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::Manager;
-    use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
-
-    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
-
-    let mut builder = TrayIconBuilder::with_id("main")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            }
-            "quit" => {
-                if let Some(state) = app.try_state::<AppState>() {
-                    state.stop_rhythm();
-                }
-                spawn_exit_watchdog();
-                app.exit(0);
-            }
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                ..
-            } = event
-            {
-                let app = tray.app_handle();
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }
-        });
-
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-
+    /// 界面进程只允许依赖 IPC 与 Tauri。这条断言放在这里，是因为
+    /// 「不再链接 hidapi / WASAPI / nusb」是这个 crate 存在的理由，
+    /// 一旦有人把 `nut108-runtime` 加回依赖，它就该红。
     #[test]
-    fn app_state_loads_the_real_layout() {
-        let state = AppState::new().expect("状态可构造");
-        assert_eq!(state.layout.keys.len(), 109);
-        assert!(state.layout.width > 20.0);
-    }
-
-    #[test]
-    fn stopping_led_preview_is_idempotent() {
-        let state = AppState::new().expect("状态可构造");
-        state.stop_led_preview();
-        state.stop_led_preview();
-        assert!(state.led_preview.lock().expect("锁可用").is_none());
+    fn ui_crate_has_no_device_dependencies() {
+        let manifest = include_str!("../Cargo.toml");
+        // 只看真正的依赖行（`name = ...`），注释里提到这些名字是允许的。
+        let declared = |name: &str| {
+            manifest.lines().any(|line| {
+                let line = line.trim_start();
+                line.strip_prefix(name)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            })
+        };
+        // 连 `nut108-core` 都不该出现：界面只认识 JSON，业务类型全在守护进程那边。
+        for banned in [
+            "nut108-core",
+            "nut108-runtime",
+            "nut108-audio",
+            "nut108-dfu",
+        ] {
+            assert!(
+                !declared(banned),
+                "界面进程不得依赖 {banned}：设备逻辑归 nut108d"
+            );
+        }
+        assert!(declared("nut108-ipc"), "桥必须依赖 IPC");
     }
 }

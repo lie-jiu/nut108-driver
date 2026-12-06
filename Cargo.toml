@@ -7,10 +7,12 @@ members = [
     "crates/nut108-app",
     "crates/nut108-audio",
     "crates/nut108-dfu",
+    "crates/nut108-ipc",
+    "crates/nut108-daemon",
 ]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
@@ -20,6 +22,7 @@ authors = ["lie-jiu"]
 [workspace.dependencies]
 nut108-core = { path = "crates/nut108-core" }
 nut108-runtime = { path = "crates/nut108-runtime" }
+nut108-ipc = { path = "crates/nut108-ipc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

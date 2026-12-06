@@ -1,6 +1,6 @@
 [package]
 name = "nut108-app"
-description = "NUT108 桌面应用：Tauri 命令、托盘与单实例（M4 起接入）"
+description = "NUT108 界面进程：窗口 + 到后台服务的 IPC 桥"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,25 +9,26 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-nut108-audio = { path = "../nut108-audio", optional = true }
-nut108-core = { workspace = true }
-nut108-dfu = { path = "../nut108-dfu", optional = true }
-nut108-runtime = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
+# 界面进程只认识 JSON：连 `nut108-core` 的类型都不需要，更别说设备栈
+# （`nut108-runtime` / `nut108-audio` / `nut108-dfu`）。
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+# IPC 与 tokio 只服务于桥：不开 `tauri` feature 时整个 GUI 不参与编译，
+# 这两个依赖也就不该被拉进来。
+nut108-ipc = { workspace = true, optional = true }
+# 桥的懒建连要 sleep，事件转发要 select 两条流。
+# 运行时由 Tauri 提供（`tauri::async_runtime`），这里只要 time / sync / macros。
+tokio = { version = "1", features = ["time", "sync", "macros"], optional = true }
 
-# Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate
-tauri = { version = "2.13", optional = true, features = ["tray-icon", "image-png"] }
-tauri-plugin-single-instance = { version = "2", optional = true }
+# Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate。
+# 不再需要 `tray-icon` / `image-png`：托盘已归后台服务（nut108d）。
+tauri = { version = "2.13", optional = true , features = [] }
 # 方案导入/导出/恢复用系统原生文件对话框（M5 取代「手填路径」）。
 # 关掉默认的 gtk3 后端：v0.1 只发 Windows，开着会让 rfd 拉 gtk-sys 0.18，
 # 与 tauri 2.13 的 gtk 0.19 在同一个 links = "gtk-3" 上冲突，直接解析失败。
 tauri-plugin-dialog = { version = "2", default-features = false, optional = true }
 
 # M7 开机自启只写 HKCU Run 项；winreg 已在依赖树里，显式声明避免靠传递依赖。
-[target.'cfg(windows)'.dependencies]
-winreg = "0.56"
-
 [build-dependencies]
 # build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
 # 设为 optional 并并入 tauri feature：默认构建不编译它，也不会触发 unused 误报。
@@ -36,12 +37,13 @@ tauri-build = { version = "2", optional = true , features = [] }
 [features]
 default = []
 tauri = [
-    "dep:nut108-audio",
-    "dep:nut108-dfu",
+    "dep:nut108-ipc",
+    "dep:serde",
+    "dep:serde_json",
     "dep:tauri",
-    "dep:tauri-plugin-single-instance",
     "dep:tauri-plugin-dialog",
     "dep:tauri-build",
+    "dep:tokio",
 ]
 # 生产打包必须一起开：`tauri` crate 的 `is_dev()` 就是 `!feature = "custom-protocol"`。
 # 不开这个 feature 时 `tauri::is_dev()` 恒为 true，`generate_context!` 会用 devUrl、

@@ -61,6 +61,14 @@ jobs:
       - name: 测试
         run: cargo test --workspace --locked
 
+      # 界面 exe 现在要和 nut108d.exe 一起发（`externalBin`）。Tauri 在 **build
+      # script 阶段**就要求 sidecar 已存在，所以这两个 check 之前必须先把守护进程
+      # 构建出来（`cargo check` 不链接，产不出 exe）。
+      - name: 构建守护进程（sidecar 前置）
+        run: |
+          cargo build -p nut108-daemon --locked
+          cargo build --release -p nut108-daemon --locked
+
       - name: Tauri 编译（双工具链，挡 MSRV 漂移）
         run: cargo check -p nut108-app --features tauri --locked
 
@@ -102,6 +110,21 @@ jobs:
 
       - name: 构建
         run: pnpm build
+
+      # 前端产物会被 generate_context! 原样嵌进 exe，所以这里超一点体积，发布包就翻倍。
+      # 2026-12-06 踩过：@fontsource/noto-sans-sc 完整包（392 分片 / 10.5 MB）混进 dist，
+      # exe 从 14.7 MB 涨到 26.8 MB，460 个 .woff/.woff2 全进了 .rdata。
+      - name: 产物体积门禁（防字体包回归）
+        run: |
+          set -euo pipefail
+          FONTS=$(ls dist/assets/*.woff2 dist/assets/*.woff 2>/dev/null | wc -l)
+          SIZE=$(du -sk dist | cut -f1)
+          echo "dist ${SIZE} KB · 字体文件 ${FONTS} 个"
+          # 正常只剩 noto 子集 2 个 + fira 拉丁 6 个（见 docs/fonts.md）
+          if [ "$FONTS" -gt 10 ] || [ "$SIZE" -gt 8192 ]; then
+            echo "::error::dist 体积异常（${SIZE} KB / ${FONTS} 个字体）。检查 web/package.json 是否又引入了 @fontsource 完整包：字体必须走 pnpm font:build 子集"
+            exit 1
+          fi
 
   fixtures:
     name: fixtures
@@ -203,10 +226,21 @@ jobs:
           mkdir -p out
           MSI_SRC="target/release/bundle/msi/NUT108 Driver_${BASE}_x64_en-US.msi"
           EXE_SRC="target/release/nut108-app.exe"
+          # 便携版是**两个**文件：界面进程与守护进程必须同目录（界面找不到就报
+          # 「找不到后台服务程序」）。少一个这个产物就是废的。
+          DAEMON_SRC="target/release/nut108d.exe"
           test -f "$MSI_SRC" || { echo "::error::缺少 $MSI_SRC"; exit 1; }
           test -f "$EXE_SRC" || { echo "::error::缺少 $EXE_SRC"; exit 1; }
+          test -f "$DAEMON_SRC" || { echo "::error::缺少 $DAEMON_SRC"; exit 1; }
           cp "$MSI_SRC" "out/NUT108 Driver_${BASE}_x64_en-US.msi"
           cp "$EXE_SRC" "out/nut108-app_${VERSION}_x64.exe"
+          cp "$DAEMON_SRC" "out/nut108d_${VERSION}_x64.exe"
+          # 便携版打成 zip：界面进程按同目录找 `nut108d.exe`，散着下载很容易只拿一个。
+          mkdir -p out/portable
+          cp "$EXE_SRC" out/portable/nut108-app.exe
+          cp "$DAEMON_SRC" out/portable/nut108d.exe
+          powershell -NoProfile -Command "Compress-Archive -Path 'out/portable/*' -DestinationPath 'out/NUT108-Driver_${VERSION}_x64-portable.zip' -Force"
+          rm -rf out/portable
           NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/release-notes-${BASE}.md"
           {
             echo "# NUT108 Driver ${TAG}"
@@ -219,13 +253,14 @@ jobs:
             echo
             echo "## 产物"
             echo
-            echo "- \`NUT108 Driver_${BASE}_x64_en-US.msi\`"
-            echo "- \`nut108-app_${VERSION}_x64.exe\`（便携版）"
+            echo "- \`NUT108 Driver_${BASE}_x64_en-US.msi\`（安装版，含守护进程）"
+            echo "- \`NUT108-Driver_${VERSION}_x64-portable.zip\`（便携版，解压到任意目录即用）"
+            echo "- \`nut108-app_${VERSION}_x64.exe\` / \`nut108d_${VERSION}_x64.exe\`（便携版的两个文件，必须放在同一目录）"
             echo "- \`SHA256SUMS.txt\`（下载后运行 \`sha256sum -c SHA256SUMS.txt\`）"
             echo
             echo "MSI 每次打包哈希会变（WiX 写时间戳），以本次 \`SHA256SUMS.txt\` 为准。"
           } > out/RELEASE_NOTES.md
-          (cd out && sha256sum "NUT108 Driver_${BASE}_x64_en-US.msi" "nut108-app_${VERSION}_x64.exe" > SHA256SUMS.txt)
+          (cd out && sha256sum "NUT108 Driver_${BASE}_x64_en-US.msi" "NUT108-Driver_${VERSION}_x64-portable.zip" "nut108-app_${VERSION}_x64.exe" "nut108d_${VERSION}_x64.exe" > SHA256SUMS.txt)
           (cd out && sha256sum -c SHA256SUMS.txt)
 
       - name: 上传构建产物
@@ -234,6 +269,19 @@ jobs:
         with:
           name: driver-v${{ env.VERSION }}
           path: out/*
+
+      # exe 体积是前端 dist 的直接函数：dist 多 10 MB，便携版就多 10 MB。
+      # 设计目标 ≤25 MB，子集化后实测 14.7 MB；留 18 MB 余量，超了就是回归。
+      - name: 发布包体积门禁
+        run: |
+          set -euo pipefail
+          ls -l out
+          SZ=$(stat -c%s out/nut108-app_*.exe)
+          echo "便携版 $((SZ / 1048576)) MB"
+          if [ "$SZ" -gt $((18 * 1024 * 1024)) ]; then
+            echo "::error::便携版 $((SZ / 1048576)) MB 超过 18 MB 门限：web/dist 很可能又混入了未子集化的 @fontsource 分片（应只剩 noto 子集 2 个 + fira 拉丁 6 个）"
+            exit 1
+          fi
 
       - name: 拒绝重复 tag
         env:

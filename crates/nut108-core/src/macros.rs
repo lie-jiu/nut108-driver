@@ -21,6 +21,8 @@
 //! 容量与条数**必须来自设备**（`0x0D` / `0x0C`），不能按 QMK 默认 510 硬编码：
 //! 实测这台 NUT108 是 16 条 / 1380 字节。
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{Error, Result};
 use crate::keycode::Keycode;
 
@@ -206,6 +208,111 @@ impl MacroSet {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.trimmed().macros.is_empty()
+    }
+}
+
+/// 宏动作（界面编辑用的 DTO）。
+///
+/// `#[serde(tag = "kind")]` 的形状是前端契约：`{"kind":"tap","keycode":4}`。
+/// 定义在 core 而不是界面层，是因为守护进程也要用同一份——两个进程各写一份
+/// 序列化形状，迟早会漂移。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum MacroActionDto {
+    /// 点按。
+    Tap {
+        /// 键码。
+        keycode: u16,
+    },
+    /// 按下。
+    Down {
+        /// 键码。
+        keycode: u16,
+    },
+    /// 抬起。
+    Up {
+        /// 键码。
+        keycode: u16,
+    },
+    /// 延迟。
+    Delay {
+        /// 毫秒。
+        ms: u16,
+    },
+}
+
+impl MacroActionDto {
+    /// 转成设备动作。
+    #[must_use]
+    pub fn to_action(&self) -> MacroAction {
+        match *self {
+            Self::Tap { keycode } => MacroAction::Tap(Keycode::new(keycode)),
+            Self::Down { keycode } => MacroAction::Down(Keycode::new(keycode)),
+            Self::Up { keycode } => MacroAction::Up(Keycode::new(keycode)),
+            Self::Delay { ms } => MacroAction::Delay(ms),
+        }
+    }
+
+    /// 从设备动作转回 DTO。
+    #[must_use]
+    pub fn from_action(action: MacroAction) -> Self {
+        match action {
+            MacroAction::Tap(key) => Self::Tap { keycode: key.raw() },
+            MacroAction::Down(key) => Self::Down { keycode: key.raw() },
+            MacroAction::Up(key) => Self::Up { keycode: key.raw() },
+            MacroAction::Delay(ms) => Self::Delay { ms },
+        }
+    }
+}
+
+/// 宏视图：条数、容量、已用字节与逐条动作。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MacroView {
+    /// 宏条数上限（来自设备 `0x0C`）。
+    pub count: u8,
+    /// 容量（字节，来自设备 `0x0D`）。
+    pub capacity: u16,
+    /// 已用字节。
+    pub used: usize,
+    /// 每条宏的动作。
+    pub macros: Vec<Vec<MacroActionDto>>,
+    /// 解析失败时的提示。
+    pub warning: Option<String>,
+}
+
+impl MacroView {
+    /// 从设备读到的原始缓冲构建。解析失败不报错，转成 `warning` 交给界面展示——
+    /// 一条坏宏不该让整个宏页打不开。
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8], count: u8, capacity: u16) -> Self {
+        match MacroSet::decode(bytes) {
+            Ok(set) => {
+                let used = set.trimmed().encode().len();
+                Self {
+                    count,
+                    capacity,
+                    used,
+                    macros: set
+                        .macros
+                        .into_iter()
+                        .map(|actions| {
+                            actions
+                                .into_iter()
+                                .map(MacroActionDto::from_action)
+                                .collect()
+                        })
+                        .collect(),
+                    warning: None,
+                }
+            }
+            Err(error) => Self {
+                count,
+                capacity,
+                used: 0,
+                macros: Vec::new(),
+                warning: Some(format!("设备上的宏无法解析：{error}")),
+            },
+        }
     }
 }
 

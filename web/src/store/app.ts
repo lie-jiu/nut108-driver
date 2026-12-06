@@ -7,6 +7,7 @@ import type {
   ApplyProgress,
   ArrowLightAction,
   Bootstrap,
+  DeviceCache,
   DeviceCapabilities,
   DeviceStatus,
   DfuBackupReport,
@@ -43,6 +44,27 @@ export interface KeyboardKey {
   h: number;
 }
 
+/**
+ * 把后台的镜像缓存转成 store 补丁；**没有任何可用值时返回 `null`**。
+ *
+ * 返回 `null` 和返回 `{}` 是两件事：调用方拿到 `null` 才会去读设备。后台的
+ * `cache` 对象永远存在（字段全 `null` 也是一个对象），所以不能靠「cache 有没有值」
+ * 判断——那样首次开窗会把 `refreshDeviceData()` 去重挡掉，界面全空。
+ */
+export function cachePatch(cache: DeviceCache | undefined): Partial<AppStore> | null {
+  if (!cache) {
+    return null;
+  }
+  const patch: Partial<AppStore> = {};
+  if (cache.keymap) patch.keymap = cache.keymap;
+  if (cache.lighting) patch.lighting = cache.lighting;
+  if (cache.rgb[0]) patch.rgb = cache.rgb[0];
+  if (cache.sleep !== null) patch.sleep = cache.sleep;
+  if (cache.capabilities) patch.capabilities = cache.capabilities;
+  if (cache.status) patch.deviceStatus = cache.status;
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
 export interface KeyboardLayout {
   keys: KeyboardKey[];
   /** 按 keyIndex 查找键。keys 数组因剔除变体键存在下标偏移，禁止用 keys[keyIndex] 取键。 */
@@ -64,7 +86,6 @@ export function findKeyByIndex(
 
 /** ISO Enter 变体的备用键（VIA `3,12\n\n\n0,1`），真机 ANSI 布局没有它。 */
 const phantomMatrixCells = new Set([75]);
-
 export function toKeyboardLayout(layout: KeyLayout): KeyboardLayout {
   // VIA 的 KLE 定义把 ISO Enter 变体也当成真键展开，它落在 x=22.75，
   // 超出机身 22.5U，渲染出来就是最右边那颗孤立的黑键。真机是 ANSI 布局，
@@ -469,6 +490,16 @@ export const useApp = create<AppStore>((set, get) => {
           autostartAttempted = false;
           set({ rhythm: { ...idleRhythm(payload.settings.rhythm.fps), paused: true } });
         }
+        // 后台服务替我们缓存了设备镜像：重开窗口时键位/灯效/RGB/休眠直接灌进 store，
+        // 跳过 5 层键位回读。`null` 表示后台也没读到，下面会走老路径去读设备。
+        const cached = cachePatch(payload.cache);
+        if (cached) {
+          set(cached);
+          // 只有**真的**灌进了东西才对齐 revision：缓存对象本身永远存在（全 null 也是
+          // 一个对象），无条件对齐会让 `refreshDeviceData()` 被去重逻辑挡掉，
+          // 结果首次开窗一台设备都不读、界面全空。
+          lastRefreshedRevision = payload.snapshot.revision;
+        }
         try {
           const rhythm = await call<RhythmStatus>("rhythm_status");
           // 等设备的暂停态不要被后到的旧状态覆盖成「已停止」。
@@ -556,6 +587,14 @@ export const useApp = create<AppStore>((set, get) => {
         if (payload.snapshot.state !== "ready") {
           // 启动时设备可能还没插好；主动试一次，失败留在空状态，不弹错
           await get().connect();
+        } else if (cached) {
+          // 后台已经缓存了键位：只补缓存里唯一没有的宏，键位/灯效/RGB 一律不再读设备。
+          try {
+            set({ macros: await call<MacroView>("read_macros") });
+          } catch {
+            // 宏读失败不挡启动；宏页有「重读设备」，进去再读也行。
+          }
+          void tryAutostart();
         } else {
           await get().refreshDeviceData();
           void tryAutostart();

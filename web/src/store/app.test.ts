@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import fixture from "../../../fixtures/layout/nut108-layout.json";
-import { findKeyByIndex, toKeyboardLayout } from "./app";
+import { cachePatch, findKeyByIndex, toKeyboardLayout } from "./app";
 
 const layout = () => ({
   keys: fixture.keys.map((key) => ({
@@ -47,5 +47,42 @@ describe("显示布局", () => {
     expect(findKeyByIndex(result, 108)?.keyIndex).toBe(108);
     expect(findKeyByIndex(result, null)).toBeNull();
     expect(findKeyByIndex(null, 5)).toBeNull();
+  });
+});
+
+describe("后台镜像缓存", () => {
+  const empty = {
+    keymap: null,
+    lighting: null,
+    rgb: [null, null, null, null],
+    sleep: null,
+    status: null,
+    capabilities: null,
+    mirror_rev: 0,
+  };
+
+  it("全空时返回 null——调用方据此去读设备", () => {
+    // 这是回归用例：以前只看 `if (cache)`，空缓存也会对齐 revision，
+    // 于是首次开窗 `refreshDeviceData()` 被去重挡掉，界面一台设备都不读。
+    expect(cachePatch(empty)).toBeNull();
+    expect(cachePatch(undefined)).toBeNull();
+  });
+
+  it("有值才生成补丁，且只取可写的记录 0", () => {
+    const cells = [{ h: 0, s: 0 }];
+    const patch = cachePatch({
+      ...empty,
+      keymap: { layers: 1, rows: 1, cols: 1, keycodes: [4] },
+      sleep: 7,
+      rgb: [cells, cells, null, null],
+    });
+    expect(patch).not.toBeNull();
+    expect(patch?.sleep).toBe(7);
+    expect(patch?.rgb).toBe(cells);
+    expect(patch?.keymap?.keycodes).toEqual([4]);
+  });
+
+  it("休眠 0 分钟是有效值，不能被当成空", () => {
+    expect(cachePatch({ ...empty, sleep: 0 })).toEqual({ sleep: 0 });
   });
 });

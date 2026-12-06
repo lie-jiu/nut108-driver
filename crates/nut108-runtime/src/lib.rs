@@ -12,6 +12,7 @@ pub mod hid;
 pub mod lease;
 pub mod profile_store;
 pub mod session;
+pub mod settings;
 pub mod stream;
 pub mod trace;
 

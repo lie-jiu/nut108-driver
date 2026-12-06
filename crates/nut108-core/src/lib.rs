@@ -6,6 +6,7 @@
 //! 索引纪律见 [`indices`]：147 / 130 / 109 / 21 是四套不同的索引，
 //! 不允许互相 `as` 转换。
 
+pub mod catalog;
 pub mod error;
 pub mod indices;
 pub mod keycode;
@@ -19,6 +20,7 @@ pub mod rgb;
 pub mod transport;
 pub mod types;
 
+pub use catalog::KeycodeEntry;
 pub use error::{Error, Result};
 pub use indices::{AnchorIndex, KeyIndex, LogicalLedIndex, MatrixCellIndex, PhysicalLedIndex};
 pub use keycode::{Keycode, KeycodeKind, LayerOp};
