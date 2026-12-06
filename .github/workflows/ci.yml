@@ -239,7 +239,10 @@ jobs:
           test -f "$MSI_SRC" || { echo "::error::缺少 $MSI_SRC"; exit 1; }
           test -f "$EXE_SRC" || { echo "::error::缺少 $EXE_SRC"; exit 1; }
           test -f "$DAEMON_SRC" || { echo "::error::缺少 $DAEMON_SRC"; exit 1; }
-          cp "$MSI_SRC" "out/NUT108 Driver_${BASE}_x64_en-US.msi"
+          # 资产名必须和 SHA256SUMS.txt 里的名字逐字节一致：GitHub 会把资产名里
+          # 的空格换成点（`NUT108 Driver_…` → `NUT108.Driver_…`），用户下载后
+          # `sha256sum -c` 会报找不到文件（2026-12-06 v0.3.3 踩到）。统一用连字符。
+          cp "$MSI_SRC" "out/NUT108-Driver_${BASE}_x64_en-US.msi"
           cp "$EXE_SRC" "out/nut108-app_${VERSION}_x64.exe"
           cp "$DAEMON_SRC" "out/nut108d_${VERSION}_x64.exe"
           # 便携版打成 zip：界面进程按同目录找 `nut108d.exe`，散着下载很容易只拿一个。
@@ -260,14 +263,14 @@ jobs:
             echo
             echo "## 产物"
             echo
-            echo "- \`NUT108 Driver_${BASE}_x64_en-US.msi\`（安装版，含守护进程）"
+            echo "- \`NUT108-Driver_${BASE}_x64_en-US.msi\`（安装版，含守护进程）"
             echo "- \`NUT108-Driver_${VERSION}_x64-portable.zip\`（便携版，解压到任意目录即用）"
             echo "- \`nut108-app_${VERSION}_x64.exe\` / \`nut108d_${VERSION}_x64.exe\`（便携版的两个文件，必须放在同一目录）"
             echo "- \`SHA256SUMS.txt\`（下载后运行 \`sha256sum -c SHA256SUMS.txt\`）"
             echo
             echo "MSI 每次打包哈希会变（WiX 写时间戳），以本次 \`SHA256SUMS.txt\` 为准。"
           } > out/RELEASE_NOTES.md
-          (cd out && sha256sum "NUT108 Driver_${BASE}_x64_en-US.msi" "NUT108-Driver_${VERSION}_x64-portable.zip" "nut108-app_${VERSION}_x64.exe" "nut108d_${VERSION}_x64.exe" > SHA256SUMS.txt)
+          (cd out && sha256sum "NUT108-Driver_${BASE}_x64_en-US.msi" "NUT108-Driver_${VERSION}_x64-portable.zip" "nut108-app_${VERSION}_x64.exe" "nut108d_${VERSION}_x64.exe" > SHA256SUMS.txt)
           (cd out && sha256sum -c SHA256SUMS.txt)
 
       - name: 上传构建产物
@@ -311,5 +314,6 @@ jobs:
           files: |
             *.msi
             *.exe
+            *.zip
             SHA256SUMS.txt
           fail_on_unmatched_files: true

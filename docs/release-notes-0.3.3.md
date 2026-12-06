@@ -22,7 +22,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `NUT108 Driver_0.3.3_x64_en-US.msi` | WiX MSI，覆盖安装会升级 |
+| `NUT108-Driver_0.3.3_x64_en-US.msi` | WiX MSI，覆盖安装会升级 |
 | `NUT108-Driver_0.3.3_x64-portable.zip` | 便携版（`nut108-app.exe` + `nut108d.exe`，必须同目录） |
 | `nut108-app_0.3.3_x64.exe` / `nut108d_0.3.3_x64.exe` | 便携版的两个文件 |
 
