@@ -144,11 +144,26 @@ nut108 dfu restore flash-before.bin --yes
 | 读保护 | `0x1A` 直接报错，不写选项字节；需要解锁请先用官方 `-t`（等于整片擦除） |
 | EEPROM | `QK_BOOT` 会清动态键位；刷前备份、刷后 `restore-esc` + 键位 apply |
 | 固件格式 | 只接受裸 `.bin`；不接受 `.dfu`/`.hex`（官方 CLI 的 hex 解析未移植） |
-| GUI | 没有入口。协议确认与真机验收前不暴露到界面（符合「未确认协议不显示为可用功能」） |
+| GUI | 「设备 → 刷机（DFU）」：一键更新 / 一键还原官方固件 + 折叠的高级选项（自定义刷写、备份、恢复、复位）；见 §10 |
 | 交叉验证 | 官方 `wb32-dfu-updater_cli -l/-U/-D` 仍可用于对照；本工具不复用其二进制 |
 | 并发访问 | 实机验证踩到：GUI 与 CLI 同时开时，HID 响应会串到另一个进程，报「响应命令号 0x01 与请求 0x12 不符」。项目租约只在同一数据目录生效；**做 DFU 前先退出 GUI**，不要用 `NUT108_DATA_DIR` 绕开租约（本次为绕沙箱权限才这么做，属测试权宜） |
 
-## 9. 来源
+## 9. 界面一键流程（2026-12-06）
+
+普通用户路径只留两个动作，固件随程序内置（`firmware/`，编译期 `include_bytes!`）：
+
+| 入口 | 后端 | 备注 |
+|---|---|---|
+| 一键更新 | `dfu_install { target: "update" }` | 目标 `SignalRGB 自定义固件`，取自 `firmware/update.bin` + 清单哈希 |
+| 一键还原官方固件 | `dfu_install { target: "stock" }` | 目标 `原厂固件`，取自 `firmware/stock.bin` |
+
+- 目录解析在 `crates/nut108-dfu/src/catalog.rs`：内置优先；设 `NUT108_FIRMWARE_DIR`
+  时整份改用外部目录，**哈希不符直接报错**，不静默回退。
+- 拦截：DFU 设备不在时按钮置灰并在旁边写明原因（不只是置灰）；危险确认框写目标版本、
+  SHA-256 与后果；自定义刷写 / 备份恢复是折叠区里的「解锁开关 + 原样输入确认词」双门。
+- 自检命令：`node tools/sync-firmware.mjs --check`（CI 已接入），`nut108 dfu catalog`。
+
+## 10. 来源
 
 - 官方工具（Apache-2.0，协议来源）：<https://github.com/WestberryTech/wb32-dfu-updater> @ `656f6a56354de86a8213b0d2dc8349b0aeb4b67e`
   - `src_common/dfufwdevice.c`（命令与端点）、`src_common/dfufw.c`（枚举与刷写循环）、`config.h`（常量）、`src_common/main.c`（选项与 `-R` 失效）

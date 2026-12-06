@@ -200,6 +200,8 @@ async fn handle(
         // ---- DFU（整片擦写，分钟级）----
         "dfu_status" => ok(id, &service::dfu::status().await?),
         "dfu_info" => ok(id, &service::dfu::info().await?),
+        // 读内置固件目录：纯本地数据，不需要设备在 DFU 模式。
+        "firmware_catalog" => ok(id, &service::firmware::catalog()),
         "dfu_backup" => {
             let params: DfuBackupParams = request.params()?;
             ok(
@@ -227,6 +229,14 @@ async fn handle(
             ok(
                 id,
                 &service::dfu::restore(daemon, params.path, params.confirmed).await?,
+            )
+        }
+        // 一键更新 / 一键还原：固件来自内置目录，界面只传目标 id。
+        "dfu_install" => {
+            let params: DfuInstallParams = request.params()?;
+            ok(
+                id,
+                &service::dfu::install(daemon, params.target, params.confirmed).await?,
             )
         }
         "dfu_reset" => ok(id, &service::dfu::reset().await?),
@@ -519,6 +529,16 @@ struct DfuFlashParams {
 struct DfuRestoreParams {
     /// 备份 bin 路径。
     path: String,
+    /// 用户已在界面确认（不可撤销）。
+    #[serde(default)]
+    confirmed: bool,
+}
+
+/// `dfu_install` 的参数。
+#[derive(Debug, Deserialize)]
+struct DfuInstallParams {
+    /// 目标固件 id：`update`（自定义固件）/ `stock`（原厂固件）。
+    target: String,
     /// 用户已在界面确认（不可撤销）。
     #[serde(default)]
     confirmed: bool,

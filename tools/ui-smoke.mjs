@@ -232,16 +232,39 @@ try {
   check("有装饰灯预览色板", (await count('[data-testid^="arrow-swatch-"]')) === 7);
   check("有休眠输入", await exists('[data-testid="sleep-input"]'));
   check("DFU 面板存在", await exists('[data-testid="dfu-panel"]'));
+  check(
+    "面板显示当前固件与可更新提示",
+    /当前固件 69\.1\.0/.test(await text('[data-testid="dfu-fw-state"]')) &&
+      /可更新到 69\.2\.1/.test(await text('[data-testid="dfu-fw-outdated"]')),
+    await text('[data-testid="dfu-fw-state"]'),
+  );
+  check("一键更新是主操作", await exists('[data-testid="dfu-update-run"]'));
+  check("一键还原官方固件是主操作", await exists('[data-testid="dfu-stock-run"]'));
+  check("DFU 就绪时一键更新可用", !(await disabled('[data-testid="dfu-update-run"]')));
+  await clickTestId("dfu-update-run");
+  const updateConfirmed = await confirmDialog(true);
+  check("一键更新先弹确认框并写明不可撤销", updateConfirmed.opened && /不可撤销/.test(updateConfirmed.body));
+  await sleep(1500);
+  check("确认后一键刷写一次", (await calls("dfu_install")) === 1);
+  check("刷完给出结果行", await exists('[data-testid="dfu-result"]'));
+  check("高级选项默认折叠（自定义刷写不暴露）", !(await exists('[data-testid="dfu-firmware-path"]')));
+  await clickTestId("dfu-advanced");
+  await sleep(400);
+  check("展开高级选项后才有自定义刷写", await exists('[data-testid="dfu-firmware-path"]'));
   check("未解锁时刷写按钮禁用", await disabled('[data-testid="dfu-flash-run"]'));
   await clickTestId("dfu-unlock-switch");
   await setInput("dfu-firmware-path", "C:/fw/nut108.bin");
   await sleep(300);
   check("解锁并给出固件路径后刷写按钮可用", !(await disabled('[data-testid="dfu-flash-run"]')));
   await clickTestId("dfu-flash-run");
-  const dfuConfirmed = await confirmDialog(true);
-  check("刷写前弹危险确认框", dfuConfirmed.opened && /不可撤销/.test(dfuConfirmed.body));
-  await sleep(1200);
-  check("确认后刷写一次", (await calls("dfu_flash")) === 1);
+  await waitFor('[data-testid="dfu-typed-dialog"]', 3000);
+  check("自定义刷写要求原样输入确认词", await disabled('[data-testid="dfu-typed-ok"]'));
+  await setInput("dfu-typed-input", "刷写");
+  await sleep(200);
+  check("输入正确确认词后才放行", !(await disabled('[data-testid="dfu-typed-ok"]')));
+  await clickTestId("dfu-typed-ok");
+  await sleep(1500);
+  check("确认词通过后刷写一次", (await calls("dfu_flash")) === 1);
 
   /* ------------------------------ 设置 ------------------------------ */
   await clickTestId("open-settings");

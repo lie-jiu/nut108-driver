@@ -9,3 +9,5 @@
 *.jpg  binary
 *.exe  binary
 *.dll  binary
+# 固件与备份：绝不能让 eol 转换碰到
+*.bin  binary

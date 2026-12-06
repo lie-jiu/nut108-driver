@@ -89,9 +89,11 @@ pub fn run() {
             bridge::profile_restore,
             bridge::dfu_status,
             bridge::dfu_info,
+            bridge::firmware_catalog,
             bridge::dfu_backup,
             bridge::dfu_flash,
             bridge::dfu_restore,
+            bridge::dfu_install,
             bridge::dfu_reset,
         ])
         .setup(move |app| {

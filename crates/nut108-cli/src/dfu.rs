@@ -73,6 +73,16 @@ pub enum DfuAction {
         #[arg(long)]
         yes: bool,
     },
+    /// 列出内置固件（一键更新 / 一键还原用的那两份）
+    Catalog,
+    /// 一键刷写内置固件（破坏性操作，必须 --yes）
+    Install {
+        /// 目标：`update`（自定义固件）或 `stock`（原厂固件）
+        target: String,
+        /// 确认覆盖应用区
+        #[arg(long)]
+        yes: bool,
+    },
     /// 只让 bootloader 复位回应用模式（不写 flash）
     Reset,
     /// 把 Esc 临时改成 QK_BOOT：按一下 Esc 即进入 DFU
@@ -99,6 +109,8 @@ pub fn run(action: DfuAction) -> Result<()> {
             yes,
         } => flash(&file, sha256.as_deref(), !no_verify, !no_reset, yes),
         DfuAction::Restore { file, yes } => restore(&file, yes),
+        DfuAction::Catalog => catalog(),
+        DfuAction::Install { target, yes } => install(&target, yes),
         DfuAction::Reset => reset_only(),
         DfuAction::Keyboot => keyboot(),
         DfuAction::RestoreEsc => restore_esc(),
@@ -217,6 +229,61 @@ fn restore(file: &Path, confirmed: bool) -> Result<()> {
     }
     let image = FirmwareImage::from_bytes(backup.bytes.clone()).map_err(dfu_error)?;
     flash_image(&image, true, true, confirmed)
+}
+
+fn catalog() -> Result<()> {
+    let catalog = nut108_dfu::catalog::catalog().map_err(dfu_error)?;
+    if let Some(dir) = &catalog.override_dir {
+        println!("外部固件目录（NUT108_FIRMWARE_DIR）：{dir}");
+    }
+    if let Some(problem) = &catalog.problem {
+        // 外部目录坏了就不该让人以为「内置那两份还能用」：整份拒绝。
+        return Err(Error::Dfu(problem.clone()));
+    }
+    if catalog.entries.is_empty() {
+        return Err(Error::Dfu("固件目录为空".to_string()));
+    }
+    for entry in &catalog.entries {
+        println!(
+            "{:<8} {:<14} {:>7} B  {:<10} {}",
+            entry.id,
+            entry.version,
+            entry.size,
+            match entry.source {
+                nut108_dfu::catalog::Source::Bundled => "已内置",
+                nut108_dfu::catalog::Source::External => "外部目录",
+            },
+            entry.label
+        );
+        println!("         SHA-256 {}", entry.sha256);
+        if let Some(path) = &entry.path {
+            println!("         路径 {path}");
+        }
+        if !entry.available {
+            println!(
+                "         不可用：{}",
+                entry.problem.as_deref().unwrap_or("原因未知")
+            );
+        }
+    }
+    Ok(())
+}
+
+fn install(target: &str, confirmed: bool) -> Result<()> {
+    let firmware = nut108_dfu::catalog::resolve(target).map_err(dfu_error)?;
+    println!(
+        "目标固件：{} {}（{} 字节）",
+        firmware.entry.label, firmware.entry.version, firmware.entry.size
+    );
+    println!("SHA-256：{}", firmware.entry.sha256);
+    // 确认之前不打开 USB 设备：拒绝路径应当是纯本地判断。
+    if !confirmed {
+        return Err(Error::Dfu(
+            "刷写会覆盖整个应用区且不可撤销。确认无误请加 --yes 重跑".to_string(),
+        ));
+    }
+    let image = firmware.image().map_err(dfu_error)?;
+    flash_image(&image, true, true, true)
 }
 
 fn flash_image(image: &FirmwareImage, verify: bool, reset: bool, confirmed: bool) -> Result<()> {

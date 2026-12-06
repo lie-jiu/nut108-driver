@@ -247,8 +247,10 @@ command!(LONG_TIMEOUT;
     profile_restore { path: String },
     dfu_status {},
     dfu_info {},
+    firmware_catalog {},
     dfu_backup { path: String, size: Value },
     dfu_flash { path: String, sha256: Value, verify: bool, reset: bool, confirmed: bool },
     dfu_restore { path: String, confirmed: bool },
+    dfu_install { target: String, confirmed: bool },
     dfu_reset {},
 );

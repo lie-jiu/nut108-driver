@@ -101,7 +101,8 @@
   --topbar-h: 48px;
   --moderail-h: 44px;
   --dock-min: 168px;
-  --dock-max: 34vh;
+  /* 设备上下文的刷机面板比其它上下文高：34vh 会把「一键更新」压到折叠线以下。 */
+  --dock-max: 40vh;
   --inspector-w: 320px;
 }
 

@@ -1,0 +1,31 @@
+{
+  "schema": "nut108.firmware-catalog/1",
+  "source": "nut108-signalrgb",
+  "channel": "stable",
+  "generated_by": "tools/sync-firmware.mjs",
+  "generated_at": "2026-12-06T12:49:43.909Z",
+  "entries": [
+    {
+      "id": "update",
+      "label": "SignalRGB 自定义固件",
+      "kind": "signalrgb",
+      "version": "69.2.1",
+      "file": "update.bin",
+      "size": 69692,
+      "sha256": "e2d31261a52a9ff8e2b4dcc50e45c545eb8295dad7048a1e67e5ed29d36978a7",
+      "summary": "音乐律动、装饰灯、逐键上色所需的扩展通道（0x21–0x2F）。",
+      "source_file": "v69.2.1/leku_nut108_signalrgb_v69.2.1.bin"
+    },
+    {
+      "id": "stock",
+      "label": "原厂固件",
+      "kind": "stock",
+      "version": "stock",
+      "file": "stock.bin",
+      "size": 70796,
+      "sha256": "60ae5d366ff5fa60d739baf75d22e5f899c2777c89dc0996dd440c8a05797df7",
+      "summary": "厂商闭源固件，刷回后恢复出厂行为：律动与上色层不可用。",
+      "source_file": "firmware/stock/leku_nut108_stock.bin"
+    }
+  ]
+}

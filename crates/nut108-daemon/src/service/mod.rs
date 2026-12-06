@@ -8,6 +8,7 @@ pub mod apply;
 pub mod bootstrap;
 pub mod device;
 pub mod dfu;
+pub mod firmware;
 pub mod keymap;
 pub mod lighting;
 pub mod macros;

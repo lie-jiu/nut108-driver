@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nut108_dfu::backup;
+use nut108_dfu::catalog::{self, Kind};
 use nut108_dfu::device::Wb32Dfu;
 use nut108_dfu::protocol::APP_BASE;
 use nut108_dfu::transport::{NusbTransport, app_present, list_dfu_devices};
@@ -104,6 +105,22 @@ pub struct DfuFlashReport {
     pub sha256: String,
     /// 复位后是否等到应用模式重新上线。
     pub app_back: bool,
+}
+
+/// 一键刷写结果：在 [`DfuFlashReport`] 上补「刷的是哪份固件」。
+#[derive(Debug, Clone, Serialize)]
+pub struct DfuInstallReport {
+    /// 目标 id（`update` / `stock`）。
+    pub target: String,
+    /// 界面标题。
+    pub label: String,
+    /// 目标版本。
+    pub version: String,
+    /// 固件类别（`signalrgb` / `stock`）。
+    pub kind: Kind,
+    /// flash 过程报告。
+    #[serde(flatten)]
+    pub report: DfuFlashReport,
 }
 
 fn dfu_error(error: nut108_dfu::Error) -> ApiError {
@@ -241,6 +258,45 @@ pub async fn restore(
     .await
 }
 
+/// 一键刷写内置固件（`update` / `stock`）。
+///
+/// 与 [`flash`] 的区别只在固件来源：路径由内置目录解析，SHA-256 在目录层
+/// 已复核过一遍，这里再经 [`FirmwareImage::verify_sha256`] 复核。`confirmed`
+/// 的语义与自定义刷写完全一致——界面确认之前一律拒绝，且拒绝发生在打开
+/// USB 设备之前。
+pub async fn install(
+    daemon: &Arc<Daemon>,
+    target: String,
+    confirmed: bool,
+) -> Result<DfuInstallReport, ApiError> {
+    let shared = daemon.clone();
+    blocking(move || {
+        if !confirmed {
+            return Err(ApiError::new(
+                "dfu",
+                "一键刷写会覆盖整个应用区且不可撤销；请在界面上确认后重试",
+            ));
+        }
+        let firmware = catalog::resolve(&target).map_err(dfu_error)?;
+        // 原厂固件走 `restore` 进度相位：界面文案是「还原」而不是「更新」。
+        let phase = if firmware.entry.kind == Kind::Stock {
+            "restore"
+        } else {
+            "flash"
+        };
+        let image = firmware.image().map_err(dfu_error)?;
+        let report = flash_image(&shared, image, true, true, phase)?;
+        Ok(DfuInstallReport {
+            target: firmware.entry.id,
+            label: firmware.entry.label,
+            version: firmware.entry.version,
+            kind: firmware.entry.kind,
+            report,
+        })
+    })
+    .await
+}
+
 /// 只让 bootloader 复位回应用模式（不写 flash）。
 pub async fn reset() -> Result<bool, ApiError> {
     blocking(|| {
@@ -326,5 +382,28 @@ mod tests {
             .await
             .expect_err("未确认必须拒绝");
         assert_eq!(error.code, "dfu");
+    }
+
+    #[tokio::test]
+    async fn install_without_confirmation_is_rejected() {
+        let daemon =
+            Arc::new(Daemon::new("test", false, "pipe", Box::new(|| {})).expect("守护进程可构造"));
+        let error = install(&daemon, "update".into(), false)
+            .await
+            .expect_err("未确认必须拒绝");
+        assert_eq!(error.code, "dfu");
+        assert!(error.message.contains("不可撤销"), "{}", error.message);
+    }
+
+    #[tokio::test]
+    async fn install_with_unknown_target_fails_before_opening_usb() {
+        // 目录解析失败必须发生在 `open()` 之前：测试机上没有 DFU 设备，
+        // 若实现先开设备，这里会拿到 NotFound 而不是「没有 id」。
+        let daemon =
+            Arc::new(Daemon::new("test", false, "pipe", Box::new(|| {})).expect("守护进程可构造"));
+        let error = install(&daemon, "nope".into(), true)
+            .await
+            .expect_err("未知目标必须拒绝");
+        assert!(error.message.contains("nope"), "{}", error.message);
     }
 }

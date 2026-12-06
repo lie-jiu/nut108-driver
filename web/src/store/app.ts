@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { asApiError, call, subscribe } from "../api/client";
+import { fetchLatestFirmware, type LatestFirmware } from "../api/github";
 import type {
   AppSettings,
   ApplyOutcome,
@@ -13,8 +14,10 @@ import type {
   DfuBackupReport,
   DfuFlashReport,
   DfuInfo,
+  DfuInstallReport,
   DfuProgress,
   DfuStatus,
+  FirmwareCatalog,
   HsColor,
   ImportOutcome,
   KeyDiff,
@@ -31,6 +34,7 @@ import type {
   WriteFailed,
 } from "../api/types";
 import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, type LedFrame } from "../api/types";
+import { firmwareUpdateMessage, resolveFirmwareUpdateState } from "../lib/firmwareVersion";
 import { clearLiveFrame, setLiveFrame } from "./liveFrame";
 
 /** 前端使用的键位布局（camelCase）。 */
@@ -174,6 +178,14 @@ interface AppStore {
   dfuInfo: DfuInfo | null;
   /** DFU：最近一次进度事件。 */
   dfuProgress: DfuProgress | null;
+  /** 固件目录：一键更新 / 一键还原用的两份固件与可用性。 */
+  firmwareCatalog: FirmwareCatalog | null;
+  /** 固件仓库上的最新版本（读不到时为 null，不阻断任何操作）。 */
+  firmwareLatest: LatestFirmware | null;
+  /** 版本检测失败原因；只显示在面板里，不弹 toast。 */
+  firmwareLatestError: string | null;
+  /** 上次检测时间（毫秒）。 */
+  firmwareLatestCheckedAt: number | null;
 
   bootstrap: () => Promise<void>;
   connect: () => Promise<void>;
@@ -220,6 +232,15 @@ interface AppStore {
   /* ---- DFU（WB32 私有协议）：刷写/恢复只在前端显式确认后才带 confirmed=true ---- */
   refreshDfuStatus: () => Promise<void>;
   readDfuInfo: () => Promise<void>;
+  /** 读内置固件目录；失败只清空，不打断面板。 */
+  refreshFirmwareCatalog: () => Promise<void>;
+  /** 一键更新（`update`）/ 一键还原官方固件（`stock`）。 */
+  dfuInstall: (target: "update" | "stock") => Promise<DfuInstallReport | null>;
+  /**
+   * 取一次固件仓库最新版本，并（仅首次）在固件偏旧时提示更新。
+   * 原厂固件不参与比较——只在第三方固件（69.x）上提示。
+   */
+  checkFirmwareUpdate: (force?: boolean) => Promise<void>;
   dfuBackup: (path: string, size?: number) => Promise<DfuBackupReport | null>;
   dfuFlash: (
     path: string,
@@ -276,6 +297,10 @@ let bootstrapped = false;
 /** 启动模式为律动时，等设备就绪后只尝试一次；失败不反复弹窗。 */
 let autostartPending = false;
 let autostartAttempted = false;
+/** 版本检测一次会话只发一轮网络请求；用户点「重新检测」才 force 重取。 */
+let firmwareChecked = false;
+/** 同一个「设备版本 → 目标版本」只提示一次，避免每次重连都弹 toast。 */
+let firmwarePromptedFor: string | null = null;
 
 async function guard<T>(
   set: (partial: Partial<AppStore>) => void,
@@ -374,6 +399,10 @@ export const useApp = create<AppStore>((set, get) => {
     dfuStatus: null,
     dfuInfo: null,
     dfuProgress: null,
+    firmwareCatalog: null,
+    firmwareLatest: null,
+    firmwareLatestError: null,
+    firmwareLatestCheckedAt: null,
 
     notify,
     clearToast: () => {
@@ -400,6 +429,83 @@ export const useApp = create<AppStore>((set, get) => {
       } catch (error) {
         failure(error);
       }
+    },
+    refreshFirmwareCatalog: async () => {
+      try {
+        const catalog = await call<FirmwareCatalog>("firmware_catalog");
+        set({ firmwareCatalog: catalog });
+      } catch (error) {
+        // 纯本地读取，失败只可能是守护进程不可用：清空即可，面板会给出禁用原因。
+        set({ firmwareCatalog: null });
+        set({ lastError: asApiError(error).message });
+      }
+    },
+    dfuInstall: async (target) => {
+      try {
+        const report = await guard(
+          set,
+          target === "stock" ? "正在还原官方固件…" : "正在更新固件…",
+          () => call<DfuInstallReport>("dfu_install", { target, confirmed: true }),
+        );
+        set({ dfuProgress: null });
+        if (report.app_back) {
+          notify("success", `${report.label} ${report.version} 写入完成，键盘已回到应用模式`);
+        } else {
+          notify(
+            "info",
+            `${report.label} 写入完成（${report.pages} 页），但没等到应用模式上线；可点「复位到应用模式」或拔插 USB`,
+          );
+        }
+        return report;
+      } catch (error) {
+        failure(error);
+        return null;
+      }
+    },
+    checkFirmwareUpdate: async (force = false) => {
+      if (!force && firmwareChecked) {
+        return;
+      }
+      firmwareChecked = true;
+      // 比较要用内置版本；面板还没加载目录时顺手取一次（幂等）。
+      if (!get().firmwareCatalog) {
+        try {
+          const catalog = await call<FirmwareCatalog>("firmware_catalog");
+          set({ firmwareCatalog: catalog });
+        } catch {
+          // 目录读不到就只按远端版本判断，不阻断检测。
+        }
+      }
+      try {
+        const latest = await fetchLatestFirmware(force);
+        set({ firmwareLatest: latest, firmwareLatestError: null, firmwareLatestCheckedAt: Date.now() });
+      } catch (error) {
+        // 版本检测是提示，不是门禁：网络失败只记原因，不弹错。
+        set({
+          firmwareLatestError: asApiError(error).message,
+          firmwareLatestCheckedAt: Date.now(),
+        });
+        return;
+      }
+
+      const device = get().snapshot.device;
+      const state = resolveFirmwareUpdateState({
+        deviceVersion: device?.firmware_version ?? null,
+        deviceKind: device?.firmware_kind ?? null,
+        bundledVersion:
+          get().firmwareCatalog?.entries.find((entry) => entry.id === "update")?.version ?? null,
+        remoteVersion: get().firmwareLatest?.version ?? null,
+      });
+      const message = firmwareUpdateMessage(state);
+      if (!message) {
+        return;
+      }
+      const key = `${state.deviceVersion}->${state.targetVersion}`;
+      if (firmwarePromptedFor === key) {
+        return;
+      }
+      firmwarePromptedFor = key;
+      notify("info", message);
     },
     dfuBackup: async (path, size) => {
       try {
@@ -489,6 +595,10 @@ export const useApp = create<AppStore>((set, get) => {
           autostartPending = true;
           autostartAttempted = false;
           set({ rhythm: { ...idleRhythm(payload.settings.rhythm.fps), paused: true } });
+        }
+        // 重开窗口时设备可能已经连着：不经过 connect()，这里补一次版本检测。
+        if (payload.snapshot.state === "ready") {
+          void get().checkFirmwareUpdate();
         }
         // 后台服务替我们缓存了设备镜像：重开窗口时键位/灯效/RGB/休眠直接灌进 store，
         // 跳过 5 层键位回读。`null` 表示后台也没读到，下面会走老路径去读设备。
@@ -672,6 +782,8 @@ export const useApp = create<AppStore>((set, get) => {
             set({ lighting, rgb, macros, sleep, capabilities, deviceStatus });
           })(),
         ]);
+        // 设备就绪后查一次固件仓库的最新版本；原厂固件不参与比较。
+        void get().checkFirmwareUpdate();
       } catch (error) {
         lastRefreshedRevision = -1;
         failure(error);

@@ -790,6 +790,39 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         app_present: state.connected,
         devices: [{ bus: "mock", address: 1, serial: "MOCK-DFU" }],
       } as T;
+    case "firmware_catalog":
+      return {
+        override_dir: null,
+        problem: null,
+        entries: [
+          {
+            id: "update",
+            label: "SignalRGB 自定义固件",
+            kind: "signalrgb",
+            version: "69.2.1",
+            size: 69_692,
+            sha256: "9".repeat(64),
+            summary: "音乐律动、装饰灯、逐键上色所需的扩展通道（0x21–0x2F）。",
+            source: "bundled",
+            path: null,
+            available: true,
+            problem: null,
+          },
+          {
+            id: "stock",
+            label: "原厂固件",
+            kind: "stock",
+            version: "stock",
+            size: 70_796,
+            sha256: "6".repeat(64),
+            summary: "厂商闭源固件，刷回后恢复出厂行为：律动与上色层不可用。",
+            source: "bundled",
+            path: null,
+            available: true,
+            problem: null,
+          },
+        ],
+      } as T;
     case "dfu_info":
       return {
         bootloader: "1.4",
@@ -812,23 +845,41 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       } as T;
     }
     case "dfu_flash":
-    case "dfu_restore": {
+    case "dfu_restore":
+    case "dfu_install": {
       if (args?.["confirmed"] !== true) {
         fail("dfu", "刷写会覆盖整个应用区且不可撤销；请在界面上确认后重试");
       }
-      const phase = command === "dfu_flash" ? "flash" : "restore";
+      const target = String(args?.["target"] ?? "");
+      const phase =
+        command === "dfu_flash"
+          ? "flash"
+          : command === "dfu_install" && target !== "stock"
+            ? "flash"
+            : "restore";
       const total = 64 * 1024;
       for (let done = 0; done <= total; done += total / 4) {
         emit("dfu://progress", { phase, done, total });
         await delay(60);
       }
-      return {
+      const report = {
         bytes: total,
         pages: total / 256,
         verified: true,
         reset: true,
         sha256: "0".repeat(64),
         app_back: true,
+      };
+      if (command !== "dfu_install") {
+        return report as T;
+      }
+      const stock = target === "stock";
+      return {
+        ...report,
+        target: stock ? "stock" : "update",
+        label: stock ? "原厂固件" : "SignalRGB 自定义固件",
+        version: stock ? "stock" : "69.2.1",
+        kind: stock ? "stock" : "signalrgb",
       } as T;
     }
     case "dfu_reset":

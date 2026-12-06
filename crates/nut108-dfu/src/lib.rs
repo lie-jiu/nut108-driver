@@ -12,9 +12,11 @@
 //! - [`protocol`]：纯字节编解码与状态码，无 I/O，可离线单测；
 //! - [`transport`]：`Transport` trait + `nusb` 实现 + 测试用假设备；
 //! - [`device`]：命令收发（含 64 字节整包补 ZLP）与读/擦/写/复位；
-//! - [`image`] / [`backup`] / [`flash`]：固件哈希、备份文件、页刷写与回读校验。
+//! - [`image`] / [`backup`] / [`flash`]：固件哈希、备份文件、页刷写与回读校验；
+//! - [`catalog`]：内置固件目录（「一键更新 / 一键还原」的数据源）。
 
 pub mod backup;
+pub mod catalog;
 pub mod device;
 pub mod error;
 pub mod flash;
@@ -22,6 +24,7 @@ pub mod image;
 pub mod protocol;
 pub mod transport;
 
+pub use catalog::{Catalog, Firmware};
 pub use device::{ChipInfo, Wb32Dfu};
 pub use error::{Error, Result};
 pub use flash::{FlashOptions, FlashReport};

@@ -468,6 +468,8 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
             | dfu::DfuAction::Backup { .. }
             | dfu::DfuAction::Flash { .. }
             | dfu::DfuAction::Restore { .. }
+            | dfu::DfuAction::Catalog
+            | dfu::DfuAction::Install { .. }
             | dfu::DfuAction::Reset => None,
         },
         _ => None,

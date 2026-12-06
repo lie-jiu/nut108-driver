@@ -154,6 +154,29 @@
 **未验**：本轮视觉改动没有真机复核（用户明确这一轮不做验收）。
 **别踩**：冒烟断言弹窗文本用 `textContent`，`<details>` 收起时内容仍在 DOM；改成 `innerText` 会挂。
 
+## 0.7 DFU 一键更新 / 一键还原（2026-12-06，无协议改动）
+
+把刷机从「选文件 + 填哈希 + 勾解锁」改成两个明确动作，固件随包内置。取代 §0.3 里
+「GUI 无入口 / 不自动下载固件」的口径。
+
+| 层 | 改动 |
+|---|---|
+| 资产 | 新增 `firmware/`：`update.bin`（正式版 69.2.1，69 692 B）、`stock.bin`（原厂，70 796 B）、`manifest.json`；`tools/sync-firmware.mjs` 只同步**正式版**（本地 dist 优先，缺了从 GitHub `/releases/latest` 下载并复核 `SHA256SUMS.txt`），`--check` 已进 CI |
+| dfu crate | `catalog.rs`：编译期 `include_bytes!` 两份固件与清单；`catalog()` / `resolve(id)`；`NUT108_FIRMWARE_DIR` 可整份改用外部目录，**哈希不符直接报错，不静默回退** |
+| daemon | `firmware_catalog`（纯本地，不开设备）、`dfu_install { target: update\|stock, confirmed }`（目录解析 → 哈希复核 → 同一套页擦写）；未确认的拒绝发生在打开 USB 之前 |
+| app / CLI | 桥接转发两条命令；CLI 增 `dfu catalog` / `dfu install <update\|stock> --yes`（无 `--yes` 时纯本地拒绝） |
+| web | `DfuPanel` 重做：两张主操作卡（一键更新 / 一键还原官方固件）+ DFU 状态 2.5 s 轮询 + 按钮旁写明禁用原因；「如何进入 DFU / 首次装驱动」与「高级选项」两个折叠区；自定义刷写 = 解锁开关 + 原样输入「刷写」，备份恢复 = 原样输入「恢复」 |
+| 版本检测 | `lib/firmwareVersion.ts`（semver + `rcN` 数值比较）+ `api/github.ts`（`/releases` 取 tag，30 min sessionStorage 缓存，CSP 只放开 `api.github.com`）；设备 `69.x` 旧于「内置/远端取高」时面板出「可更新到 X」并弹一次 Toast；**原厂固件不检测**；内置与远端都只认正式版（rc 不算目标，设备停在 rc 会提示刷正式版） |
+
+**门禁**：`cargo test --workspace`、`clippy --all-features -D warnings`、`fmt --check`、
+`node tools/sync-firmware.mjs --check`、`tsc`、oxlint、vitest 62、`vite build`、
+`tools/ui-smoke.mjs` **65/65**（新增 11 条 DFU 断言：一键更新可用性、危险确认、结果行、
+高级折叠、确认词放行）。
+
+**未验**：内置固件的真机刷写（本轮只跑 mock 与目录/CLI 校验）。刷第一台真机时按
+[`firmware-update.md`](firmware-update.md) §刷完自检 核对 layer 1 row 2 col 8。
+**体积**：两份固件 136 KB 嵌进 `nut108d.exe`，release 门禁（≤18 MB）不受影响。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。

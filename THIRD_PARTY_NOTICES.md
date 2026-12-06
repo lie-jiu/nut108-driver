@@ -18,6 +18,21 @@
 `fixtures/layout/nut108-layout.json` 是从上述两份定义**派生**出来的索引映射表，
 不是原文件拷贝；生成脚本 `scripts/gen_layout_fixture.py` 一并提交，可复核。
 
+### 随包内置的固件二进制
+
+`firmware/` 下的两份 `.bin` 由 `tools/sync-firmware.mjs` 从 `nut108-signalrgb` 同步，
+编译期 `include_bytes!` 嵌进 `nut108d.exe`，供界面「一键更新 / 一键还原官方固件」使用
+（细节见 `firmware/README.md`）：
+
+| 文件 | 来源 | 许可 | 说明 |
+|---|---|---|---|
+| `firmware/update.bin` | `nut108-signalrgb` 构建产物 | GPL-2.0-or-later（衍生自 QMK） | 随本仓库源码可得，满足 GPL 源码提供要求 |
+| `firmware/stock.bin` | 自购设备读回的厂商固件 | 闭源，版权归 WEIKAV / LEKU | **不是**开源许可下的分发；只为持有同型号设备的人保留回滚路径，请勿商用或再次分发。厂商从未公开发布该 bin |
+
+如果分发场景不接受闭源固件，可在打包前删除 `firmware/stock.bin` 并把
+`firmware/manifest.json` 里的 `stock` 条目移除 —— 此时界面只保留「一键更新」，
+还原按钮会显示「程序里没有内置原厂固件」，自定义刷写与备份恢复仍然可用。
+
 ## 2. Rust 依赖
 
 | crate | 许可 | 用途 |

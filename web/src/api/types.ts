@@ -434,6 +434,44 @@ export interface DfuProgress {
   total: number;
 }
 
+/* --------------------- 固件目录（一键更新 / 一键还原） --------------------- */
+
+/** 内置或外部固件的一份条目。 */
+export interface FirmwareEntry {
+  /** 稳定 id：`update` / `stock`。 */
+  id: string;
+  label: string;
+  kind: "signalrgb" | "stock";
+  version: string;
+  size: number;
+  sha256: string;
+  summary: string;
+  /** 编译期内置，或来自 `NUT108_FIRMWARE_DIR`。 */
+  source: "bundled" | "external";
+  /** 外部目录里的路径；内置固件为 null。 */
+  path: string | null;
+  available: boolean;
+  /** 不可用原因（给人看的一句话）。 */
+  problem: string | null;
+}
+
+/** 固件目录整体。 */
+export interface FirmwareCatalog {
+  entries: FirmwareEntry[];
+  /** 生效的外部固件目录。 */
+  override_dir: string | null;
+  /** 外部目录不可用时的原因；此时 `entries` 为空。 */
+  problem: string | null;
+}
+
+/** 一键刷写结果：在 `DfuFlashReport` 上补「刷的是哪份固件」。 */
+export interface DfuInstallReport extends DfuFlashReport {
+  target: string;
+  label: string;
+  version: string;
+  kind: "signalrgb" | "stock";
+}
+
 /** 官方页面占用提示：所有写操作弹窗都必须带这段说明。 */
 export const WEBHID_WARNING =
   "官方网页驱动（WebHID）不参与本驱动的文件租约，两边同时写入会互相覆盖，可能导致键位、宏或灯效错乱。写入前请关闭官方驱动页面；本应用无法自动检测它是否打开。";

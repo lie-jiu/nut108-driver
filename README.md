@@ -27,7 +27,7 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 本项目是主机侧的一体化驱动：**基础配置不再依赖 VIA 网页，同时保持 VIA 协议兼容**。Rust 独占 HID、协议和设备状态机，Tauri + React 提供 3D 键盘常驻的单页工作台；写设备前统一弹窗、自动备份、单事务分阶段读回。
 
 > [!NOTE]
-> 当前版本 **v0.3.1**。GUI 和 CLI 已在 **Windows + USB 有线** 完整验证；2.4G 支持连接与灯色回读（1 Hz），**蓝牙模式没有 raw HID 通道，驱动无法连接**。各功能验证状态、未验项与坑清单见 [会话交接](docs/HANDOFF.md)。
+> 当前版本 **v0.3.3**。GUI 和 CLI 已在 **Windows + USB 有线** 完整验证；2.4G 支持连接与灯色回读（1 Hz），**蓝牙模式没有 raw HID 通道，驱动无法连接**。各功能验证状态、未验项与坑清单见 [会话交接](docs/HANDOFF.md)。
 
 ## 功能概览
 
@@ -41,7 +41,7 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 | 方向键装饰灯 | 「⊐」导光条切档 / 加亮度（外部芯片无读回，不能选第 N 档） | 69.0.3+ |
 | 实时灯色预览 | `0x2D` 回读 130 颗逻辑灯（USB 实测 30 fps）+ 键下光晕 / 前灯条 | 69.1.0+ |
 | 连接状态与电量 | `0x2E`；USB 不显示电量（无线模块不在线），蓝牙不可连 | 69.1.0+ |
-| 整机备份与刷机 | WB32 私有 DFU：256 KiB 整片备份、SHA-256 校验、逐页读回、恢复、复位 | 需 Zadig 绑定 WinUSB |
+| 整机备份与刷机 | WB32 私有 DFU：**一键更新 / 一键还原官方固件**（内置固件）、整片备份、SHA-256 校验、逐页读回、自定义刷写与恢复 | 需 Zadig 绑定 WinUSB |
 
 配置方案是**主机侧数据**，不是固件槽位：最多存 10 个，可导入官方 `keycode-profile.json`（按「仅键位」降级处理）。方案应用前自动备份，失败停在当前阶段、不自动回滚。
 
@@ -95,6 +95,10 @@ nut108 profile apply "日常工作" --dry-run  # 先预演，确认后去掉 --d
 
 改键、宏、灯效、逐键上色、休眠与方案**直接用原厂固件即可**。音乐律动与扩展状态需要刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件；能力位由 `probe` 自动识别，老固件对应功能在 GUI 中置灰并提示升级。
 
+**不需要自己去仓库下 bin**：界面「设备 → 刷机（DFU）」的 **一键更新** 把内置的最新固件写进去，**一键还原官方固件** 刷回原厂。两份固件随程序发布，离线可用；来源与同步方式见 [固件更新](docs/firmware-update.md)。
+
+连上键盘后还会比对版本：第三方固件（`69.x.y`）旧于仓库最新**正式版**时提示「可更新到 X」；原厂固件不检测（厂商没有公开版本号）。rc 包只用于刷机验证，不参与版本比较也不内置。检测失败只影响提示，不影响刷机。
+
 | 版本 | 新增命令 | 对应功能 |
 |---|---|---|
 | 69.0.2 | `0x2A` 帧提交 / `0x2B` 频段电平 | 音乐律动 compact 模式；老固件回退全量推流 |
@@ -102,7 +106,7 @@ nut108 profile apply "日常工作" --dry-run  # 先预演，确认后去掉 --d
 | 69.1.0 | `0x2D` 读色 / `0x2E` 设备状态 | 实时灯色预览、连接徽章与电量 |
 | 69.2.0 | `0x2F` 上色层 | 动态灯效之上锁定单键颜色 |
 
-固件刷写见 [固件仓库的刷机文档](https://github.com/lie-jiu/nut108-signalrgb/blob/main/docs/flashing.md)，本项目的 DFU 实现与真机验收见 [docs/baseline/m8-dfu.md](docs/baseline/m8-dfu.md)。刷机前**务必备份键位**，并检查刷后 layer 1 row 2 col 8 是否被重置为 `0x0001`。
+固件刷写见 [固件更新（一键流程）](docs/firmware-update.md)、[固件仓库的刷机文档](https://github.com/lie-jiu/nut108-signalrgb/blob/main/docs/flashing.md)，本项目的 DFU 实现与真机验收见 [docs/baseline/m8-dfu.md](docs/baseline/m8-dfu.md)。刷机前**务必备份键位**，并检查刷后 layer 1 row 2 col 8 是否被重置为 `0x0001`。
 
 ## 命令行
 
@@ -130,12 +134,15 @@ nut108 profile export <方案> <文件> | import <文件> | restore <备份> [--
 # 音频与刷机
 nut108 rhythm [--seconds N] [--device 名称] [--fps 30] [--peak 0.3]  # Ctrl-C 交还灯效
 nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --yes | reset | keyboot | restore-esc
+nut108 dfu catalog                      # 内置固件清单（一键更新 / 一键还原用的那两份）
+nut108 dfu install update --yes         # 一键更新（SignalRGB 固件）
+nut108 dfu install stock --yes          # 一键还原官方固件
 ```
 
 `--portable` 是全局参数：方案、锁和备份都写到程序目录，目录不可写时直接报错。备份格式为 `nut108.keymap/1`、`nut108.macros/1`、`nut108.rgb/1`、`nut108.profile/1`。
 
 > [!IMPORTANT]
-> 刷机属于高风险操作：WB32 bootloader 是**私有协议**（vendor class + bulk 端点），标准 DFU 栈不适用；需先用 Zadig 绑定 WinUSB。`dfu flash` / `dfu restore` 必须显式传 `--yes`。**先整片备份，再刷写**；读保护自动解锁未实现（它会触发整片擦除）。
+> 刷机属于高风险操作：WB32 bootloader 是**私有协议**（vendor class + bulk 端点），标准 DFU 栈不适用；需先用 Zadig 绑定 WinUSB。`dfu flash` / `dfu restore` / `dfu install` 必须显式传 `--yes`。**先整片备份，再刷写**；读保护自动解锁未实现（它会触发整片擦除）。
 
 ## 仓库结构
 
@@ -167,8 +174,8 @@ nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --ye
 | [官方驱动基线](docs/baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码与错误文案 |
 | [真机实测](docs/baseline/m1b-results.md) | 逐项验证结论与未决项 |
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
-| [DFU 刷机](docs/baseline/m8-dfu.md) · [验证手册](docs/verification-runbook.md) | 私有协议、备份 / 刷写 / 回滚与真机验收流程 |
-| [发布说明 0.3.0](docs/release-notes-0.3.0.md) · [0.3.1](docs/release-notes-0.3.1.md) | 产物、SHA256、版本锚点与人工验收边界 |
+| [DFU 刷机](docs/baseline/m8-dfu.md) · [固件更新](docs/firmware-update.md) · [验证手册](docs/verification-runbook.md) | 私有协议、一键更新 / 还原、备份 / 刷写 / 回滚与真机验收流程 |
+| [发布说明 0.3.2](docs/release-notes-0.3.2.md) · [0.3.3](docs/release-notes-0.3.3.md) | 产物、SHA256、版本锚点与人工验收边界 |
 
 ## 开发
 
