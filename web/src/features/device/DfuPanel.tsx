@@ -137,7 +137,7 @@ export function DfuPanel() {
     void refreshFirmwareCatalog();
   }, [refreshDfuStatus, refreshFirmwareCatalog]);
 
-  // 进入 DFU 是用户手动动作（按住 Esc 插 USB），界面必须自己发现它，
+  // 进入 DFU 是用户手动动作（连着线直接按 Fn + 右 Shift + Esc，不用拔电），界面必须自己发现它，
   // 而不是让用户每按一次就去点「刷新状态」。
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -169,8 +169,8 @@ export function DfuPanel() {
     }
     if (!inDfu) {
       return status?.app_present
-        ? "键盘还在应用模式：按住 Esc 再插 USB 进入 DFU"
-        : "没检测到 DFU 设备：先用 USB 线连接键盘，再按住 Esc 插上";
+        ? "键盘还在应用模式：直接按 Fn + 右 Shift + Esc 进入 DFU（不用拔线）"
+        : "没检测到 DFU 设备：先用 USB 线连上键盘，再按 Fn + 右 Shift + Esc（不用拔线重插）";
     }
     return null;
   }
@@ -388,7 +388,10 @@ export function DfuPanel() {
         <Collapsible title={<span className="text-xs">如何进入 DFU / 首次装驱动</span>} testId="dfu-help">
           <ol className="flex list-none flex-col gap-1 pl-0 text-xs text-ink-2" data-testid="dfu-steps">
             <li>① 用 USB 线连接键盘（无线模式下进不了 bootloader）。</li>
-            <li>② 按住 Esc 不放，插上 USB；灯全灭、应用模式消失即成功。</li>
+            <li>
+              ② 键盘保持连着，直接按 <span className="num">Fn + 右 Shift + Esc</span>；灯全灭、应用模式消失即成功。
+              <span className="text-faint">（不用拔线、不用断电、不用重插；本机实测单按 Esc 无效，须带 Fn + 右 Shift。）</span>
+            </li>
             <li>
               ③ 首次使用要在 Zadig 里把 <span className="num">342D:DFA0</span> 绑到 WinUSB，否则会报
               “没有找到 DFU 设备”。

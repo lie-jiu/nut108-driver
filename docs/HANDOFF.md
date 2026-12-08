@@ -177,6 +177,24 @@
 [`firmware-update.md`](firmware-update.md) §刷完自检 核对 layer 1 row 2 col 8。
 **体积**：两份固件 136 KB 嵌进 `nut108d.exe`，release 门禁（≤18 MB）不受影响。
 
+## 0.8 进 DFU 的按键组合（2026-12-08 真机实测，无代码改动）
+
+用户报「按住 Esc 插电，界面仍显示应用模式」。查下来不是界面判错：`lsusb` 只有 `342d:e554`，
+键盘确实没进 bootloader。**连着 USB 直接按 `Fn` + 右 `Shift` + `Esc`** 后灯灭，`lsusb` 立刻出现
+`342d:dfa0 Westberry Tech. WB Device in DFU Mode`。
+
+- **结论：这是热键入口，不用拔电、不用断电、不用重插**；且这台机器（至少该批次）**单按 Esc 无效**，
+  必须带 `Fn` + 右 `Shift`。固件仓库 `docs/flashing.md` 的「按住 Esc 插线」在本机不成立，
+  它括号里的 `Fn` + `右 Shift` + `Esc` 才是对的——本项目早先两处文案抄漏了括号，
+  才造成「提示与实际不符」。
+- 已改文案：`DfuPanel.tsx` 折叠区步骤②（原「按住 Esc 不放，插上 USB」就地改掉，没有另起一段）、
+  两条按钮禁用原因、`docs/firmware-update.md` §前置条件 2、`docs/baseline/m8-dfu.md` §7。
+- **仍未验**：`0x0B BootloaderJump`（`plan.md:326` 标「未确认可用」）。若它能用，GUI 就能
+  一键进 DFU，用户不必记组合键；已验证的软件路径是 CLI `dfu keyboot`（写 `QK_BOOT`），
+  **GUI 目前没有对应入口**，这是缺口。
+- 守则不变：bootloader 不点灯、键盘不出字。退出用 `wb32-dfu-updater_cli -R`，或断电重开
+  （`nut108 dfu reset` 走 USB 批量端点，Windows 端仍需先给 `342D:DFA0` 绑 WinUSB）。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。
@@ -419,6 +437,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - 官方「其他」页 `0x21` 是 SignalRGB 的 `GET_QMK_VERSION`，v0.1 只做只读识别，不提供写开关。**69 前缀固件回 `[0x21,69,0,2]`**（旧 0.1.0 回全 0），用它判 `0x2A`/`0x2B` 支持；SignalRGB 兼容性判定另走 `0x22=1.0.6`，两者互不影响。
 - **`RuntimeClient` 克隆退出不能关 actor（2026-12-02 M7 实测踩到）**：旧 `Drop` 只要任一 client 句柄析构就发 `Shutdown`，律动线程结束时它那份克隆会把 GUI 还在用的 actor 关掉，后续命令报「actor 已退出」。现在 `tx` 用 `Arc<Sender<Request>>` 包一层，`Drop` 只在 `Arc::strong_count == 1` 时发 `Shutdown`；回归用例 `dropping_a_cloned_client_does_not_shut_down_actor`。
 - **律动三坑（2026-12-01 固件定案，M6 必读）**：① 断灯真凶不是带宽——1000 包/s 实测零丢包，旧「200 包/s 墙」是肉眼数灯误判；真凶是 16 ms flush 快照落在半成品帧缓冲 + 凹陷填补在平滑之前。② `0x24` 颜色、`0x2B` 电平、`0x2A` 提交必须按序发；`0x24`/`0x2A`/`0x2B` 都无成功响应，错误帧异步回。③ 柱子高度取 `smoothed` 与 `--peak` 无关，`--peak` 只压发光亮度；`--floor` 默认 0 是产品语义。
+- **进 DFU 是热键，不是上电复位（2026-12-08 真机）**：`Fn` + 右 `Shift` + `Esc` 在**连着 USB 的运行状态**下直接按就进（灯全灭即成功），**不用拔线、不用断电、不用重插**；单按 Esc 无效，也不是「按住 Esc 插电」那种 bootmagic。`keyboot`（写 `QK_BOOT`）仍是已验证的软件路径，GUI 尚无入口。
 - **M8 的 `0x2A`/`0x2B` 冲突已解决**：这两个命令号已被固件律动占用（帧提交 / 频段电平）；读色/连接方式/电量后来重分配为 `0x2D`/`0x2E`，已在固件 69.1.0 落地并接入驱动（见 `baseline/m8-firmware-ext.md`）。
 - **发布包体积只由 `web/dist` 决定**（2026-12-06）：`generate_context!` 把 dist 原样压进 `.rdata`，字体是唯一大头。`@fontsource` 完整包混进来时 exe 从 **12.3 MB 涨到 26.8 MB**（460 个 `.woff`/`.woff2`）、MSI 18.1 MiB；子集化后 exe **12.25 MB**、MSI 只有 **5.05 MiB**（app 瘦身为「窗口 + IPC 桥」、audio/dfu 移入 daemon 后实测）。两道 CI 门禁兜底（dist ≤10 个字体且 ≤8 MB；exe ≤18 MB）。另外：MSVC 下 COFF 符号表本来就是 0 条，`strip` 对体积零收益，别浪费一轮编译。
 - **`beforeBuildCommand` 已置空**（2026-12-06，`tauri.conf.json`）：`tauri build` 不再自动跑 `pnpm --dir web build`。CI 的 release job 与本机都必须先显式构建前端，否则嵌进 exe 的是上一次的 `web/dist`——26.8 MB 那个包就是这么来的。`beforeDevCommand` 保留（`tauri dev` 需要 Vite）。

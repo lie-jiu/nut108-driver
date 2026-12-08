@@ -107,6 +107,8 @@ Esc 入口：`keyboot` 把 `layer 0, row 0, col 0` 临时写成 `QK_BOOT(0x7C00)
 
 前置：USB 有线；已用 Zadig 给 `342D:DFA0` 绑定 WinUSB（只需一次）；
 先备份键位 `nut108 keymap dump --out keymap.json`。
+手动入口（2026-12-08 真机）：**连着 USB 直接按 `Fn` + 右 `Shift` + `Esc`**，灯灭即进 bootloader，
+不用拔线/断电/重插（单按 Esc 无效）。
 
 ```bat
 :: 1) 进 DFU：Esc 临时改成 QK_BOOT（原值自动存 dfu-esc.json）
