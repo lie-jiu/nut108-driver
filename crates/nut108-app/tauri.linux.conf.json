@@ -1,12 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": ["deb", "rpm", "appimage"],
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "linux": {
       "deb": {
         "depends": [
-          "libwebkit2gtk-4.1-0",
-          "libgtk-3-0",
           "xdg-desktop-portal",
           "pulseaudio-utils"
         ],
@@ -18,7 +20,12 @@
         "priority": "optional"
       },
       "rpm": {
-        "depends": ["webkit2gtk4.1", "gtk3", "xdg-desktop-portal", "pulseaudio-utils"],
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "xdg-desktop-portal",
+          "pulseaudio-utils"
+        ],
         "files": {
           "/usr/lib/udev/rules.d/70-nut108.rules": "../../packaging/linux/70-nut108.rules"
         },

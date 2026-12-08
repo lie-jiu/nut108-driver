@@ -562,8 +562,10 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 另外：Linux 的 monitor source **静音时也持续出静音样本**，所以"没声音"表现为
 21 段电平全黑，不是"读不到数据"——别用字节数判断有没有在放歌。
 
-### 9.4 WebKitGTK 渲染坑（待验，S1 遗留）
+### 9.4 WebKitGTK 渲染（编译已过，渲染待目视）
 
+- **编译**（gtk 0.19 / webkit2gtk 3.0 / tao 0.38 / wry 0.58）在 Linux 上已通过，
+  `clippy --all-features -D warnings` 也干净；剩下的是**看得见**的部分。
 - 3D 键盘走 WebGL，WebKitGTK 上要确认 `webglcontextlost` 时 2D 回退生效。
 - 中文字体与 WebView2 有差异，子集化字体在 WebKitGTK 上可能掉字；`docs/fonts.md`
   的字体栈需要复核一次。

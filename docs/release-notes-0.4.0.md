@@ -42,6 +42,7 @@
 | Rust（Linux CI） | 待跑（新增 `linux` job：fmt / clippy / test / `--features tauri`） |
 | 前端 | `tsc` / oxlint / vitest 82 / `vite build` 通过 |
 | 真机（Linux） | `probe` 全量能力、5 层键位写回环、SIGTERM 清理 —— 见 `baseline/linux-verification.md` |
+| deb 出包 | ✅ `--debug --bundles deb` 成功：`/usr/bin/{nut108-app,nut108d}`、udev 规则、desktop、图标、`postinst` 全在位 |
 | 装包 | 待验：`sudo dpkg -i` 后菜单出图标、开窗、**不手工配 udev 就能连键盘** |
 
 ## 5. 已知限制

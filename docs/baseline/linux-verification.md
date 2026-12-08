@@ -21,7 +21,7 @@
 | 7 | 律动 96 k/s + fps ≥ 29.5 | ⬜ 待验 | 后端已通（§2.4），需放音乐计时 |
 | 8 | 退出干净性 | ✅ 信号路径 | §2.5（`systemctl --user stop` 待验） |
 | 9 | 两进程互斥 `device-busy` | ⬜ 待验 | 需 GUI 持租约时跑 CLI |
-| 10 | 打包产物可装可用 | ⬜ 待验 | S5 |
+| 10 | 打包产物可装可用 | 🟡 出包已通 | §2.7（`dpkg -i` 与 rpm/AppImage 待验） |
 
 ---
 
@@ -125,18 +125,70 @@ $ ls /tmp/nut108-rt/nut108/     → 0 个文件（socket 已删）
 `-s INT` 同。**待验**：真机上先让键盘在闪（`nut108 rhythm` 或界面点律动），
 再 `systemctl --user stop nut108d` / `kill -TERM`，看键盘是否熄灭而不是停在最后一帧。
 
+### 2.6 S1：GUI 在 Linux 上编译通过
+
+```text
+$ cargo check -p nut108-app --features tauri                 → Finished（1m 11s）
+$ cargo build -p nut108-app --features tauri,custom-protocol  → Finished（1m 22s）
+$ cargo clippy --workspace --all-targets --all-features -- -D warnings → Finished（53.8s）
+```
+
+结论：**`.exe` 硬编码、`links="gtk-3"` 冲突、`xdg-portal` 特性、bundle 配置这几条
+都不再是风险**——整条 GUI 依赖树（gtk 0.19 / webkit2gtk 3.0 / tao 0.38 / wry 0.58）
+在 Linux 上编得过，而且 `-D warnings` 干净。
+
+> 之前记的"本机缺 GTK dev"是**误判**：那个结论来自一个把 `/tmp/apt-root/usr/bin`
+> 放在 PATH 前面的构建脚本，它自带的 `pkgconf` 看不到系统的
+> `gtk+-3.0.pc`（实际已装 3.24.52，`webkit2gtk-4.1` 2.52.6、`libudev` 259 也都在）。
+
+### 2.7 S5：deb 出包（`--debug` 快速验证）
+
+```text
+$ node @tauri-apps/cli/tauri.js build --debug --bundles deb -f tauri,custom-protocol
+    Finished 1 bundle at: .../target/debug/bundle/deb/NUT108 Driver_0.3.3_amd64.deb (76.18 MiB)
+```
+
+包内容（`dpkg-deb -c`）：
+
+```text
+/usr/bin/nut108-app           ← 界面
+/usr/bin/nut108d              ← 守护进程（同目录，界面才找得到）
+/usr/lib/udev/rules.d/70-nut108.rules
+/usr/share/applications/NUT108 Driver.desktop
+/usr/share/icons/hicolor/{32x32,128x128,256x256@2}/apps/nut108-app.png
+```
+
+控制信息（`dpkg-deb -I`）：
+
+```text
+Package: nut108-driver          Version: 0.3.3
+Depends: xdg-desktop-portal, pulseaudio-utils, libwebkit2gtk-4.1-0, libgtk-3-0
+postinst: 22 行（我们追加的那份，`udevadm control --reload` + `trigger`）
+```
+
+两点确认：
+
+1. **`Depends` 不再重复**：webkit/gtk 由 tauri 自动追加，配置里只写
+   `xdg-desktop-portal` + `pulseaudio-utils` 即可（原先两处都写，control 里出现两遍）。
+2. **`postInstallScript` 生效**：`postinst` 里能看到我们的注释与 `udevadm` 命令，
+   装包那一刻规则就激活 —— 计划 §8.2 的「加 `--install-udev` 子命令」确实可以作废。
+
+**待验**：`sudo dpkg -i` 真装一次（菜单图标、双击开窗、不手工配 udev 就能连键盘、
+`dpkg -r` 后规则文件被清掉），以及 rpm / AppImage 出包。
+
 ---
 
 ## 3. 未验项与为什么
 
 | 项 | 卡在哪 | 怎么解 |
 |---|---|---|
-| GUI 编译与 3D 渲染 | 本机没有 GTK/WebKit dev 头（`gdk-3.0.pc` 缺失），agent 无 sudo | `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev` 后 `cargo build -p nut108-app --features tauri,custom-protocol` |
+| GUI 3D 渲染 / 中文字体 | **编译已通过**（见 §2.6）；渲染只能目视，agent 拿不到 GPU（`amdgpu_get_auth failed`）与窗口截图 | 在桌面会话里直接 `./target/debug/nut108-app`，看 3D 键盘与中文是否正常 |
 | `0x2D` 130 灯 fps | 需要 GUI 或长时间 CLI 计时 | 装好 GTK 后由界面「灯效」页验，或用 `nut108 rgb` 连续读 |
 | 律动 fps | 需要放音乐 + 键盘 | 同上 |
 | 2.4G 接收器 | 没有接收器 | 计划已按「v0.4 只支持有线」处理 |
 | DFU claim / 备份哈希 | `nusb` 侧未在 Linux 上跑过 | S5 前补 `nut108 dfu info` |
-| deb 装包开箱可用 | 产物还没打出来 | S5 |
+| deb 真装一次 | 需要 sudo；本轮只做到"出包内容正确" | `sudo dpkg -i 'target/debug/bundle/deb/NUT108 Driver_0.3.3_amd64.deb'`（debug 包，验完 `sudo dpkg -r nut108-driver` 卸掉） |
+| rpm / AppImage 出包 | 本机没有 `rpmbuild`；AppImage 要 linuxdeploy + FUSE | 装 `rpm` 包后 `--bundles rpm`；AppImage 在 CI 里做 |
 
 ---
 

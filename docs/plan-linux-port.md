@@ -217,6 +217,10 @@ cargo build -p nut108-app --features tauri,custom-protocol
 ./target/debug/nut108-app                          # 期望：窗口打开，无白屏
 ```
 
+> **本地结果（2026-12-08）**：`cargo check/build -p nut108-app --features tauri,custom-protocol`
+> 与 `clippy --all-features -D warnings` 全部通过，判据 1、4 已达成；
+> 判据 2、3（字体与 3D 渲染）要人在桌面上看一眼，agent 无 GPU。
+
 判据：
 1. 无 `links = "gtk-3"` 依赖冲突；无 `.exe` 相关 panic；
 2. 窗口标题、字体、中文字体不掉字（WebKitGTK 字体渲染与 WebView2 有差异，**顺手截一张图对比**）；
@@ -518,6 +522,12 @@ WantedBy=default.target
 ```
 
 `TimeoutStopSec=5` 是**关键**：默认 90 s 太长，但若配 `KillSignal=SIGTERM` + 看门狗 3 s，5 s 足够，且不会出现"stop 卡 90 秒"的观感问题。
+
+> **本地结果（2026-12-08）**：`--debug --bundles deb` 出包成功，内容与
+> `Depends: xdg-desktop-portal, pulseaudio-utils, libwebkit2gtk-4.1-0, libgtk-3-0`
+> 均符合预期，`postinst` 里能看到我们追加的 `udevadm` 两条命令。
+> 差别只在"没真 `dpkg -i`"（需 sudo）与 rpm/AppImage 未出包。
+> **坑**：webkit/gtk 由 tauri 自动追加，配置里不要再写一遍，否则 control 里重复。
 
 ### 8.4 验收
 
