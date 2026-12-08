@@ -137,7 +137,10 @@ fn dump_sysfs() {
     }
 
     if !found {
-        println!("   没有 342D:E554 的 hidraw 节点 —— 键盘没插，或还在 DFU 模式");
+        println!(
+            "   没有 342D:E554 的 hidraw 节点 —— 键盘没插 / 还在 DFU 模式 / \
+             刚跑完 `udevadm trigger` 时节点会短暂消失（重跑一次即可）"
+        );
     }
 
     // DFU 是纯 usb 设备、没有 hidraw 节点，从 sysfs 直接确认省一轮白折腾
@@ -260,9 +263,13 @@ fn probe_write(api: &HidApi, device: &HidDevice) -> ExitCode {
         &buf[..read]
     };
     if payload.first() == Some(&CMD_GET_PROTOCOL_VERSION) {
-        let major = payload.get(1).copied().unwrap_or(0);
-        let minor = payload.get(2).copied().unwrap_or(0);
-        println!("[通过] 协议版本 {major}.{minor}（命令回显 0x01 正确）");
+        // 与 `session.rs` 的 handshake 同口径：payload[1..3] 是一个 **u16 大端**，
+        // 不是 major/minor 两个字节。真机回 `00 0c` = 协议版本 12。
+        let version = u16::from_be_bytes([
+            payload.get(1).copied().unwrap_or(0),
+            payload.get(2).copied().unwrap_or(0),
+        ]);
+        println!("[通过] 协议版本 {version}（u16 BE，命令回显 0x01 正确）");
         println!("RESULT: A");
         ExitCode::SUCCESS
     } else {

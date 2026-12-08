@@ -3,7 +3,10 @@
 > 对应 `docs/plan-linux-port.md` §3。**S0 是 go/no-go**：33 字节写不通，协议层就要动，
 > 整个 0.4.0 的时间表跟着变。所以这一页的每一步都要留下可复查的输出。
 >
-> 状态：**待取证**（代码与规则已就绪，缺一次真机运行）
+> 状态：**已取证 · D0 = A（通过）** · 2026-12-08 22:19（烈酒，本机桌面会话）
+>
+> 结论：`write -> 33` / `read -> 32` / 首字节 `0x01` / 协议版本 `12`。
+> **hidraw 接受 33 字节写，协议层零改动**，可以按计划进 S1（已完成）与 S2。
 
 ---
 
@@ -72,28 +75,34 @@ dmesg | tail -20            # 看 hid-generic 有没有抢占 iface 1
 
 ---
 
-## 3. 结果登记（待填）
+## 3. 结果登记（2026-12-08 22:19 实测）
 
 | 项 | 实测 | 备注 |
 |---|---|---|
-| `lsusb` 模式 | | `342d:e554` / `342d:dfa0` |
-| iface 1 usage_page / usage | | 期望 `0xff60` / `0x61` |
-| 装规则前 `/dev/hidrawN` 权限 | | 期望 `0600 root root`，无 ACL |
-| 装规则前探针输出（exit） | | 期望 3（C，EACCES） |
-| 装规则后 `/dev/hidrawN` 权限 | | 期望 `0660 root root` + `+`（ACL） |
-| `getfacl` 里的 user 条目 | | 期望 `user:liejiu:rw-` |
-| **装规则后探针输出（exit）** | | **这一格是 D0 的判据** |
-| `write` 返回值 | | 33 / 32 / 报错 |
-| `read` 返回值与首字节 | | 期望 32 或 33，首字节 `0x01` |
-| 协议版本 | | 形如 `1.0` |
-| `dmesg` 有无 hid-generic 抢占 | | 无则最好 |
+| `lsusb` 模式 | `342d:e554` | 应用模式，无需拔插 |
+| iface 1 usage_page / usage | `0xff60` / `0x61`（`/dev/hidraw5`） | 与 QMK/VIA 约定一致 |
+| 三个 hidraw 节点 | hidraw3(iface0) / hidraw5(iface1 raw) / hidraw6(iface2) | 三个 `HID_ID` 都是 `0003:0000342D:0000E554`，`HID_NAME=LEKU NUT108` |
+| 装规则前 `/dev/hidrawN` 权限 | `0600` | root:root，无 ACL |
+| 装规则前探针输出 | **exit=3**，`open /dev/hidraw5: Permission denied` | 结果 C（权限），不是"没插" |
+| **装规则后 `/dev/hidrawN` 权限** | **`0660`**（144–146 三个节点） | 规则命中，其余设备仍 0600 |
+| `udevadm trigger` 之后那一瞬间 | sysfs 里 342D 节点短暂消失，hidapi 也枚举不到 | **预期现象**（设备被重新 add），重跑即恢复；探针已加提示 |
+| **装规则后探针输出** | **exit=0** | **D0 判据通过** |
+| `write` 返回值 | **33** | `0x00 + 32 负载`，内核没有裁剪 |
+| `read` 返回值与首字节 | **32**，首字节 `0x01` | 与 Windows 同形态 |
+| 协议版本回包 | `01 00 0c 00 …` → **u16 BE = 12** | 探针早期版本把它印成 "0.12"，已在代码里改成 u16 BE（与 `session.rs::handshake` 同口径） |
+| `dmesg` hid-generic 抢占 | 未观察到（`iface1` 能被 hidraw 打开即证明没被抢） | — |
 
 ### D0 结论
 
-- [ ] **A 通过** → 协议层零改动，开工 S1
-- [ ] **B** → 改 `WRITE_SIZE`，把结论写回 `docs/linux-port-research.md` §2.1
-- [ ] **C 未解决** → 继续查权限（`udevadm info -q all -n /dev/hidrawN`）
-- [ ] **D** → 需量报告描述符，单独评审后再决定是否继续
+- [x] **A 通过** → 协议层零改动，`WRITE_SIZE = 33` 与 `read` 的两种分支都保持原样
+- [ ] B / C / D —— 不适用
+
+**因此成立的三件事**：
+
+1. `nut108-core` / `runtime` 的帧长、命令号、读写口径在 Linux 上**一个字节都不用改**；
+2. 计划 §3.3 的降级分支（B/C/D）不会被触发，S1 的"能编"就是纯粹的构建问题；
+3. `TAG+="uaccess"` + `udevadm trigger` 这条路可行 → S2 的权限方案与 S5 的
+   `postinstall` 脚本方向都对（deb 装完即生效）。
 
 ---
 
