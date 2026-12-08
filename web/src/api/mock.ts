@@ -447,6 +447,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         profiles: state.profiles.map(summary),
         broken_profiles: [],
         portable: false,
+        // 预览按 Windows 呈现：ui-smoke 的断言都建立在 Windows 文案上，
+        // Linux 分支只在真机上生效（`platform === "linux"`）。
+        platform: "windows",
         last_error: null,
         keycodes: KEYCODES,
         data_dir: "（浏览器预览，无数据目录）",

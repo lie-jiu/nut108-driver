@@ -300,6 +300,13 @@ export interface Bootstrap {
   profiles: ProfileSummary[];
   broken_profiles: string[];
   portable: boolean;
+  /**
+   * 运行平台：`std::env::consts::OS`（`windows` / `linux` / `macos`）。
+   *
+   * 旧版守护进程没有这个字段，所以按可选处理：读不到时文案走 Windows 分支，
+   * 与 v0.3.x 的行为一致。
+   */
+  platform?: string;
   last_error: string | null;
   keycodes: KeycodeEntry[];
   data_dir: string;

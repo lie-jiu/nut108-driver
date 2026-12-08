@@ -72,6 +72,10 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const version = useApp((state) => state.version);
   const dataDir = useApp((state) => state.dataDir);
   const portable = useApp((state) => state.portable);
+  const platform = useApp((state) => state.platform);
+  // 自启的实现与文案都分平台：Windows 写 HKCU 的 Run 项，Linux 写
+  // `~/.config/autostart/*.desktop`。旧后端没有 platform 字段时按 Windows 处理。
+  const onLinux = platform === "linux";
   const busy = useApp((state) => state.busy);
   const updateSettings = useApp((state) => state.updateSettings);
   const resetSettings = useApp((state) => state.resetSettings);
@@ -253,7 +257,11 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
             <section data-testid="settings-section-startup">
               <SectionHead
                 title="开机自启"
-                desc="登录 Windows 后自动启动 NUT108；不需要管理员权限。"
+                desc={
+                  onLinux
+                    ? "登录桌面后自动启动 NUT108；不需要 root，也不写系统级目录。"
+                    : "登录 Windows 后自动启动 NUT108；不需要管理员权限。"
+                }
               />
               <Row label="开机自启" hint="登录后自动启动；关闭开关并保存即删除启动项">
                 <Switch
@@ -325,14 +333,30 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               <div className="card mt-5">
                 <div className="mb-2 text-sm text-ink">权限说明</div>
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-xs text-ink-2">
-                  <li>
-                    只写 <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>
-                    ，属于当前用户范围，不请求管理员权限。
-                  </li>
-                  <li>关闭「开机自启」并保存会删除对应注册表项，不残留服务或计划任务。</li>
-                  <li>
-                    仅 Windows 生效。首次启动时如果设备未插好，应用会留在预览状态，不会反复弹窗。
-                  </li>
+                  {onLinux ? (
+                    <>
+                      <li>
+                        只写 <code>~/.config/autostart/nut108d.desktop</code>
+                        （遵循 <code>$XDG_CONFIG_HOME</code>），属于当前用户范围，不需要 root。
+                      </li>
+                      <li>关闭「开机自启」并保存即删除该文件，不残留 systemd 服务。</li>
+                      <li>
+                        常驻进程也交给了 systemd（<code>systemctl --user stop nut108d</code>
+                        可退出），关闭窗口不会打断设备与律动。
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        只写 <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>
+                        ，属于当前用户范围，不请求管理员权限。
+                      </li>
+                      <li>关闭「开机自启」并保存会删除对应注册表项，不残留服务或计划任务。</li>
+                      <li>
+                        仅 Windows 生效。首次启动时如果设备未插好，应用会留在预览状态，不会反复弹窗。
+                      </li>
+                    </>
+                  )}
                   <li>启动模式选「律动」时，后台音频采集会在设备就绪后启动；失败只提示一次。</li>
                 </ul>
               </div>
