@@ -40,6 +40,13 @@ const WRITE_SIZE: usize = REPORT_SIZE + 1;
 const CMD_GET_PROTOCOL_VERSION: u8 = 0x01;
 
 fn main() -> ExitCode {
+    // 这个 example 会被 `cargo check --workspace --all-targets` 在 Windows 上也编一遍
+    // （CI 的 rust job 就是这么跑的），所以非 Linux 上必须是**能编译的桩**。
+    if !cfg!(target_os = "linux") {
+        println!("S0 探针只针对 Linux（hidraw / udev），当前平台跳过");
+        return ExitCode::SUCCESS;
+    }
+
     println!("== NUT108 Linux S0 探针 ==");
     dump_sysfs();
     println!();
@@ -123,11 +130,7 @@ fn dump_sysfs() {
         }
 
         let dev = std::path::Path::new("/dev").join(&name);
-        let mode = std::fs::metadata(&dev).ok().map(|meta| {
-            use std::os::unix::fs::PermissionsExt;
-            // 0600 表示还没有 ACL；uaccess 生效后会看到 0660 且 ls 里有 `+`
-            format!("{:04o}", meta.permissions().mode() & 0o777)
-        });
+        let mode = node_mode(&dev);
 
         println!(
             "{}{name}: HID_ID={hid_id} HID_NAME={hid_name} /dev 权限={}",
@@ -153,6 +156,24 @@ fn dump_sysfs() {
             }
         }
     }
+}
+
+/// `/dev/hidrawN` 的权限位，形如 `0660`；节点不可见时返回 `None`。
+///
+/// 0600 表示还没有 ACL；uaccess 生效后会看到 0660 且 `ls` 里有 `+`。
+/// 用 cfg 而不是 `cfg!(...)`：`std::os::unix` 在 Windows 上根本不存在，
+/// 写在一个函数体里也要分平台编译。
+#[cfg(target_os = "linux")]
+fn node_mode(path: &std::path::Path) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some(format!("{:04o}", meta.permissions().mode() & 0o777))
+}
+
+/// 非 Linux 上没有 `/dev/hidraw*` 这回事。
+#[cfg(not(target_os = "linux"))]
+fn node_mode(_path: &std::path::Path) -> Option<String> {
+    None
 }
 
 /// 读 sysfs 里的十六进制 id（带换行）。
