@@ -25,13 +25,17 @@ pub struct HidApiTransport {
 
 impl HidApiTransport {
     /// 按枚举到的接口路径打开设备。
+    ///
+    /// 打不开分两类，必须分开报：**没权限**（EACCES）与**其他传输错误**。
+    /// 前者在 Linux 上几乎总是"udev 规则没装/没生效"，报成 `transport`
+    /// 会让界面显示"未找到 NUT108"——设备明明插着，用户只会去拔插。
     pub fn open(interface: &HidInterface) -> Result<Self> {
         let api = hidapi::HidApi::new().map_err(|error| Error::Transport(error.to_string()))?;
         let path = CString::new(interface.path.clone())
             .map_err(|_| Error::Transport("设备路径包含 NUL".into()))?;
         let device = api
             .open_path(&path)
-            .map_err(|error| Error::Transport(format!("打开设备失败: {error}")))?;
+            .map_err(|error| open_error(&interface.path, error))?;
 
         let info = TransportInfo {
             path: interface.path.clone(),
@@ -86,5 +90,84 @@ impl HidTransport for HidApiTransport {
         };
         crate::trace::record("rx", payload, "hidapi read");
         Ok(payload.to_vec())
+    }
+}
+
+/// 把 `hidapi` 的打开失败翻译成本项目的错误语义。
+///
+/// Linux 上的判定依据是 `EACCES`（`PermissionDenied`）：实测没装 udev 规则时
+/// hidapi 报的是 `Failed to open a device with path '/dev/hidraw5': Permission denied`，
+/// 而这个 `strerror` 文本会包在 `HidError::HidApiError` 里（不是 `IoError`），
+/// 所以两条路都要认。
+fn open_error(path: &str, error: hidapi::HidError) -> Error {
+    if !is_permission_denied(&error) {
+        return Error::Transport(format!("打开设备失败: {error}"));
+    }
+
+    #[cfg(target_os = "linux")]
+    let hint = "装 udev 规则后执行 `sudo udevadm control --reload && sudo udevadm trigger`，\
+                且必须在**本机桌面会话**里（ssh 里 uaccess 不生效）";
+    #[cfg(windows)]
+    let hint = "确认没有被官方驱动 / VIA 网页版 / 另一个 nut108d 独占，必要时以管理员身份运行";
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let hint = "确认当前用户对设备节点有读写权限";
+
+    Error::Permission(format!("{path}：{error}；{hint}"))
+}
+
+/// `EACCES` / `PermissionDenied` 判定。
+fn is_permission_denied(error: &hidapi::HidError) -> bool {
+    match error {
+        hidapi::HidError::IoError { error } => error.kind() == std::io::ErrorKind::PermissionDenied,
+        other => {
+            let text = other.to_string();
+            text.contains("Permission denied") || text.contains("Access is denied")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io_error(kind: std::io::ErrorKind) -> hidapi::HidError {
+        hidapi::HidError::IoError {
+            error: std::io::Error::from(kind),
+        }
+    }
+
+    #[test]
+    fn eacces_becomes_a_permission_error_with_a_fix_hint() {
+        let error = open_error(
+            "/dev/hidraw5",
+            io_error(std::io::ErrorKind::PermissionDenied),
+        );
+        match error {
+            Error::Permission(message) => {
+                assert!(message.contains("/dev/hidraw5"), "{message}");
+                // 修复指引必须跟着走，否则界面只有一句"打不开"
+                assert!(
+                    message.contains("udevadm") || message.contains("独占"),
+                    "{message}"
+                );
+            }
+            other => panic!("应当映射成 Permission，实际是 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn other_io_errors_stay_transport() {
+        let error = open_error("/dev/hidraw5", io_error(std::io::ErrorKind::NotFound));
+        assert_eq!(error.code(), "transport", "{error}");
+    }
+
+    #[test]
+    fn strerror_text_is_also_recognised() {
+        // Linux 下 hidapi 走的是 HidApiError{message}，不是 IoError
+        let error = hidapi::HidError::HidApiError {
+            message: "Failed to open a device with path '/dev/hidraw5': Permission denied".into(),
+        };
+        assert!(is_permission_denied(&error));
+        assert_eq!(open_error("/dev/hidraw5", error).code(), "permission");
     }
 }

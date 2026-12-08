@@ -7,11 +7,16 @@
 
 pub mod analysis;
 pub mod engine;
+/// Linux 走 `parec` 子进程：PulseAudio / PipeWire 的 monitor source 回环。
+#[cfg(target_os = "linux")]
+pub mod pulse;
 #[cfg(windows)]
 pub mod wasapi;
 
 pub use analysis::{Analyzer, AudioConfig, Frame, KEY_BAND, full_colors};
 pub use engine::{Capture, Processor};
+#[cfg(target_os = "linux")]
+pub use pulse::AudioDeviceInfo;
 #[cfg(windows)]
 pub use wasapi::AudioDeviceInfo;
 

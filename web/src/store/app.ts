@@ -168,6 +168,8 @@ interface AppStore {
   version: string;
   dataDir: string;
   portable: boolean;
+  /** 守护进程所在平台；空串表示旧后端没这个字段。 */
+  platform: string;
   busy: string | null;
   lastError: string | null;
   toast: Toast | null;
@@ -392,6 +394,7 @@ export const useApp = create<AppStore>((set, get) => {
     version: "",
     dataDir: "",
     portable: false,
+    platform: "",
     busy: null,
     lastError: null,
     toast: null,
@@ -588,6 +591,7 @@ export const useApp = create<AppStore>((set, get) => {
           version: payload.version,
           dataDir: payload.data_dir,
           portable: payload.portable,
+          platform: payload.platform ?? "",
           lastError: payload.last_error,
           settings: payload.settings,
         });

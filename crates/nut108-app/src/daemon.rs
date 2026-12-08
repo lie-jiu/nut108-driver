@@ -1,6 +1,6 @@
 //! 连接后台服务；连不上就把它拉起来。
 //!
-//! 界面进程**不持有任何设备状态**：它开机第一件事就是找 `nut108d.exe` 要一条
+//! 界面进程**不持有任何设备状态**：它开机第一件事就是找 `nut108d` 要一条
 //! 管道。守护进程通常已经在跑（登录自启 / 上一次关窗后仍在），所以快路径是
 //! 「连一次就成功」，一次系统调用，几毫秒。
 //!
@@ -23,7 +23,14 @@ use nut108_ipc::{Client, IpcError, Role};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 守护进程可执行文件名。
-const DAEMON_EXE: &str = "nut108d.exe";
+///
+/// 用 `cfg!` 而不是 `std::env::consts::EXE_SUFFIX`：后者不是字面量，`concat!` 拼不出来。
+/// 这里程序运行在目标平台上，所以常量取的是本机值（对比 `build.rs` 里必须看 TARGET）。
+const DAEMON_EXE: &str = if cfg!(windows) {
+    "nut108d.exe"
+} else {
+    "nut108d"
+};
 
 /// 环境变量覆盖守护进程路径（开发时指向 `target/debug`，打包后不需要）。
 const DAEMON_ENV: &str = "NUT108D";
@@ -87,10 +94,10 @@ pub async fn ensure(portable: bool) -> Result<Client, IpcError> {
     )))
 }
 
-/// 找 `nut108d.exe`：优先环境变量，其次界面进程同目录。
+/// 找守护进程可执行文件：优先环境变量，其次界面进程同目录。
 ///
 /// 同目录这条规则同时覆盖三种部署：`target/debug` 开发、安装版、便携版。
-/// 双 exe 必须放在一起，打包脚本与 `tauri.conf.json` 的 `externalBin` 都按这个来。
+/// 两个可执行文件必须放在一起，打包脚本与 `tauri.conf.json` 的 `externalBin` 都按这个来。
 fn locate_exe() -> Result<PathBuf, IpcError> {
     let current = std::env::current_exe()
         .map_err(|error| IpcError::Down(format!("取界面进程路径失败：{error}")))?;
@@ -179,7 +186,8 @@ mod tests {
             .expect_err("同目录没有守护进程时必须报错");
         let text = error.to_string();
         assert!(text.contains("找不到后台服务程序"), "{text}");
-        assert!(text.contains("nut108d.exe"), "{text}");
+        // 断言用常量而不是字面量：Linux 上文件名没有 .exe 后缀
+        assert!(text.contains(DAEMON_EXE), "{text}");
     }
 
     #[test]

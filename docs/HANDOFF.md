@@ -524,3 +524,76 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [design-refresh-brief.md](design-refresh-brief.md) / [design-refresh-plan.md](design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
 | [performance-optimization-plan.md](performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
 | [baseline/battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性：硬件事实与不可行结论 |
+
+## 9. Linux
+
+> 计划与逐条真机证据：`plan-linux-port.md` / `baseline/linux-verification.md`。
+> 这一节只记"以后会踩到"的东西。
+
+### 9.1 已经定下来的事实
+
+| 项 | 事实 | 影响 |
+|---|---|---|
+| hidraw 写帧 | **接受 33 字节**（`0x00` + 32 负载），回 32 字节，协议版本 `u16 BE = 12` | `WRITE_SIZE` / `read` 两种分支原样保留，`nut108-core` 零改动 |
+| 枚举与权限 | 无权限时 hidapi **仍能完整枚举**（usage 来自世界可读的 `report_descriptor`），只有 `open()` 报 EACCES | 权限判据在 `open` 的 errno，不在"枚举为空"；`/sys` 扫描只做交叉验证 |
+| IPC 端点 | `$XDG_RUNTIME_DIR/nut108/<name>.sock`，目录 0700、socket 0600 | 不在 `/tmp`：那里同机其他用户能连上（IPC 无认证，等于能改配置/刷机） |
+| 自启 | XDG autostart 写 `~/.config/autostart/nut108d.desktop`；另提供 systemd 用户单元 | 二选一，别同时开 |
+| 退出 | `service::lifecycle::shutdown` 统一四个入口，带幂等 + 3 s 看门狗 | Linux 原来 `park_forever` 不接信号 → `systemctl stop` 直接杀，键盘卡最后一帧 |
+| 律动 | `parec` 抓 monitor source（`float32le` 48k 2ch `--raw`） | `--raw` 不能省；少了会在流首塞 44 字节 WAV 头 |
+
+### 9.2 udev
+
+- 规则在 `packaging/linux/70-nut108.rules`，`TAG+="uaccess"` + `MODE="0660"`，含 DFU 那条。
+- 属性名**必须全小写**（`ATTRS{idVendor}`）；写成 `342D` 永远匹配不到。
+- 装完规则对已插入设备**不生效**，必须 `udevadm control --reload && udevadm trigger`；
+  deb/rpm 的 `postinst` 已经替用户做了这件事。
+- `uaccess` 绑的是 **seat 上的活动会话**：ssh 里测必然失败，不是规则写错。
+- `udevadm trigger` 那一瞬间设备会被重新 add，hidraw 节点短暂消失 —— 探针与
+  界面都会看到"设备不见了"，等一秒重试即可。
+
+### 9.3 `parec` 的三类错误（别混着报）
+
+| 现象 | 探测 | 处置 |
+|---|---|---|
+| 没有 `pactl` / `parec` | spawn 返回 `NotFound` | 提示 `pulseaudio-utils`（纯 PipeWire 的 Fedora 默认不装） |
+| 有 `pactl` 但没有 `.monitor` 源 | `pactl list short sources` 无 monitor 行 | "当前音频服务未提供回环源" |
+| `parec` 起来立刻退出 | 60 ms 内 `try_wait` 有退出码 | 把它 stderr 原样带出来（源名不对最常见） |
+
+另外：Linux 的 monitor source **静音时也持续出静音样本**，所以"没声音"表现为
+21 段电平全黑，不是"读不到数据"——别用字节数判断有没有在放歌。
+
+### 9.4 WebKitGTK 渲染（编译已过，渲染待目视）
+
+- **编译**（gtk 0.19 / webkit2gtk 3.0 / tao 0.38 / wry 0.58）在 Linux 上已通过，
+  `clippy --all-features -D warnings` 也干净；剩下的是**看得见**的部分。
+- 3D 键盘走 WebGL，WebKitGTK 上要确认 `webglcontextlost` 时 2D 回退生效。
+- 中文字体与 WebView2 有差异，子集化字体在 WebKitGTK 上可能掉字；`docs/fonts.md`
+  的字体栈需要复核一次。
+- 文件对话框走 XDG Desktop Portal（`tauri-plugin-dialog` 的 `xdg-portal` feature）：
+  `xdg-desktop-portal` 必须装着并在跑，否则导入/导出会静默失败。
+
+### 9.5 门禁
+
+`ci.yml` 有两个 Linux job：
+
+- `linux`（ubuntu-22.04）：fmt / clippy `-D warnings` / test / `--features tauri` /
+  `custom-protocol` / S0 探针可编译。**不含真机测试**。
+- `release-linux`（仅 tag）：出 deb / rpm / AppImage 并上传 artifact，
+  由 Windows 的 `release` job 取回后并入同一个 Release。它标了
+  `continue-on-error`：Linux 出包失败**不阻断** Windows 发版（缺的资产由
+  `fail_on_unmatched_files: false` 放行），但失败态在 run 里看得见。
+
+> **踩过的坑**：`cargo check --all-targets` 会把 **examples** 也拉到目标平台上编译。
+> `examples/linux_probe.rs` 里直接写了 `std::os::unix::fs::PermissionsExt`，
+> Windows job 因此报 E0433（2026-12-08 PR #1 首跑）。平台专属的 example 必须两端都能编：
+> 把 unix 调用收进 `#[cfg(target_os = "linux")]` 的小函数，`main` 在别的平台上打一行提示就返回。
+
+本地（有 GTK dev 头的机器）等价命令：
+
+```bash
+cargo fmt --all --check
+cargo build -p nut108-daemon
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
+cargo check -p nut108-app --features tauri,custom-protocol
+```

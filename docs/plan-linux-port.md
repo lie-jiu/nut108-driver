@@ -1,6 +1,8 @@
 # Linux 适配实施计划（v0.4.0）
 
-> 拟定日期：2026-12-08 · 状态：**待执行**（S0 未开始）
+> 拟定日期：2026-12-08 · 状态：**实施中** —— S0 已通过（**D0 = A**，见 `docs/baseline/linux-s0-results.md`）；
+> S1 骨架、S2（权限/端点）、S3（生命周期/自启/平台字段）、S4 后端均已落地；
+> 待真机复验：S2 的读写回环、S3 的 `systemctl --user stop`、S4 的 fps
 > 依据：`docs/linux-port-research.md`（静态审计 + 方案比选）
 > 一句话：**先花 1 天证伪「hidraw 33 字节写」，再按「能编译 → 能连键盘 → 能干净退出 → 能听声 → 能装包」推进。**
 > 每个阶段独立可交付、独立可回退；Windows 发布线一行都不能退步。
@@ -215,6 +217,10 @@ cargo build -p nut108-app --features tauri,custom-protocol
 ./target/debug/nut108-app                          # 期望：窗口打开，无白屏
 ```
 
+> **本地结果（2026-12-08）**：`cargo check/build -p nut108-app --features tauri,custom-protocol`
+> 与 `clippy --all-features -D warnings` 全部通过，判据 1、4 已达成；
+> 判据 2、3（字体与 3D 渲染）要人在桌面上看一眼，agent 无 GPU。
+
 判据：
 1. 无 `links = "gtk-3"` 依赖冲突；无 `.exe` 相关 panic；
 2. 窗口标题、字体、中文字体不掉字（WebKitGTK 字体渲染与 WebView2 有差异，**顺手截一张图对比**）；
@@ -226,6 +232,28 @@ cargo build -p nut108-app --features tauri,custom-protocol
 - **`custom-protocol` 不能省**：只开 `tauri` 时 `is_dev()` 恒 true，产物去连 `localhost:1420`，换机器就是白屏。验收里的 `./target/debug/nut108-app` 必须带这个 feature 编译，否则验的是假象。
 - **`web/dist` 必须先存在**：`generate_context!` 在编译期嵌入前端产物。先 `pnpm --dir web build`。
 - **不要顺手把 `tauri-plugin-dialog` 升级或换 `rfd`**：S1 只开 feature，不换版本。
+
+### 4.4 实施修正（2026-12-08，已落地）
+
+三处与上表不同，照上表做会直接失败或白做工：
+
+1. **`tauri` 没有 `wayland` feature**。tauri 2.13 的 features 只有 `x11` / `dbus`（都在 default 里），
+   wayland 后端由 tao 0.38 在 Linux 上**无条件编译**、运行期靠 `GDK_BACKEND` 选。
+   写 `features = ["x11", "wayland"]` 会报 `tauri does not have these features`。
+   → `crates/nut108-app/Cargo.toml` 的 tauri 行保持 `features = []`（default 已够），并加注释锁死这条结论。
+2. **bundle 配置走平台专属文件，不改进 `tauri.conf.json`**。新增
+   `crates/nut108-app/tauri.linux.conf.json`（tauri 会自动与主配置合并），里面放
+   `bundle.targets = ["deb","rpm","appimage"]` 与 `bundle.linux.{deb,rpm}`。
+   好处是 **Windows 的打包配置逐字节不变**——比在同一个 `targets` 里堆五个目标更安全
+   （CLI 见到无关平台的目标会怎样，取决于版本，不值得赌）。
+3. **`postinst` 不用另做子命令**。`bundle.linux.deb.postInstallScript` 与 `.rpm` 同名字段
+   就是官方给的"追加脚本"口子，`packaging/linux/hidraw-postinst.sh` 里跑
+   `udevadm control --reload` + `trigger`，装包即刻生效。§8.2 的两条备选可以作废。
+4. **S1 被 S4 的 cfg 卡住**：`service/rhythm.rs` 直接引用 `nut108_audio::wasapi::*`，
+   Linux 上连 `cargo build -p nut108-daemon` 都过不去，而 S1 的验收第一条就是它。
+   → 已把「`Backend` 类型别名 + `pulse.rs`（parec 后端） + `send_blank` 的 cfg 放开」
+   提前到 S1 一起做（`crates/nut108-audio/src/pulse.rs`）。S4 剩下的只是真机调参与
+   三类错误文案打磨。
 
 ---
 
@@ -259,6 +287,12 @@ enumerate_nut108()
  │    └─ 没找到 → 空列表（真的没插）
  └─ 若 open() 返回 PermissionDenied → 同样 Error::Permission
 ```
+
+> **2026-12-08 实测修正**：Linux 上「没权限」的表现**不是**枚举为空。hidapi 的 usage
+> 来自 `/sys/class/hidraw/*/device/report_descriptor`（世界可读），所以无权限时仍能完整
+> 枚举出 `usage_page=0xff60 usage=0x61`，**只有 `open()` 报 `EACCES`**。
+> 因此 §5.2 的主判据是 `open()` 的 errno，`/sys` 扫描降为"枚举不到时的交叉验证"
+> （2.4G 接收器、DFU、hidapi 静态版本差异）。详见 `docs/baseline/linux-s0-results.md` §4。
 
 配套：
 - `crates/nut108-core/src/error.rs` 新增 `Permission(String)`，`code() => "permission"`，`is_retryable()` 返回 **false**（权限问题重试无用）。
@@ -353,6 +387,14 @@ park_until_shutdown(&daemon);                       // 不再无条件 park_fore
 - `web/src` 在 bootstrap 响应里读 `platform`，`SettingsDrawer.tsx` 的 `:256` / `:329` / `:334` 三处文案按 `platform === "windows"` 切；
 - 权限说明块 Linux 版改写为"规则文件路径 + 重新加载命令"。
 
+> **落地记录（2026-12-08）**：`service::lifecycle::shutdown` 已抽出并接管四个入口
+> （托盘 / RPC / `--stop` / 信号），带 `AtomicBool` 幂等与 3 s 看门狗；Linux 的
+> `park_forever` 换成 `park_until_shutdown`，信号在 `serve()` 里用
+> `tokio::signal::unix` 注册。`bootstrap` 增加 `platform` 字段，前端只有设置抽屉的
+> 自启说明按平台切。systemd unit 见 `packaging/linux/nut108d.service`。
+> **本机实测**：`timeout -s TERM/-s INT` 均走完清理，退出后
+> `$XDG_RUNTIME_DIR/nut108/` 无残留 socket。
+
 ### 6.5 验收
 
 ```bash
@@ -377,6 +419,11 @@ nut108d --stop                               # 这条现状已 OK，作为对照
 ## 7. S4 律动（3.5 人天）
 
 目标：Linux 上"系统正在播放什么"能拿到，且 30 fps 稳定。
+
+> **进度（2026-12-08）**：后端已落地为 `crates/nut108-audio/src/pulse.rs`，接口与
+> `WasapiLoopback` 同名同形，`service/rhythm.rs` 的 `Backend` 别名已经接好；本机 `parec` 抓 monitor
+> source 的冒烟测试通过（`cargo test -p nut108-audio -- --ignored live_capture`）。
+> 待验的只剩 §7.5 的 96k 样本/s 与 release 下 fps。
 
 ### 7.1 后端接口面（比研究 §2.5 多两个函数）
 
@@ -475,6 +522,12 @@ WantedBy=default.target
 ```
 
 `TimeoutStopSec=5` 是**关键**：默认 90 s 太长，但若配 `KillSignal=SIGTERM` + 看门狗 3 s，5 s 足够，且不会出现"stop 卡 90 秒"的观感问题。
+
+> **本地结果（2026-12-08）**：`--debug --bundles deb` 出包成功，内容与
+> `Depends: xdg-desktop-portal, pulseaudio-utils, libwebkit2gtk-4.1-0, libgtk-3-0`
+> 均符合预期，`postinst` 里能看到我们追加的 `udevadm` 两条命令。
+> 差别只在"没真 `dpkg -i`"（需 sudo）与 rpm/AppImage 未出包。
+> **坑**：webkit/gtk 由 tauri 自动追加，配置里不要再写一遍，否则 control 里重复。
 
 ### 8.4 验收
 
@@ -598,8 +651,13 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
 
 ## 15. 收尾（0.4.0 发布前）
 
-1. `docs/HANDOFF.md` 增 "Linux" 章节：udev、`XDG_RUNTIME_DIR`、`parec` 三类错误、WebKitGTK 渲染坑、S0 的写帧结论。
-2. `docs/verification-runbook.md` 增 Linux 版复验步骤（对应 §11 十条）。
-3. `README.md` 安装段增加 deb/AppImage 与 `udevadm trigger` 说明；文档表加本文一行。
-4. `docs/release-notes-0.4.0.md`：产物表（`.deb` / `.rpm` / `.AppImage` / `.msi` / 便携 exe）、已知限制（2.4G 未验、GNOME 无托盘、Wayland WebGL 偶发）、升级注意（udev 规则随包）。
-5. 三处版本号 → `0.4.0`；`ci.yml` 的 `release` job 增加 Linux 出包（或新增 `release-linux` job，`needs: [rust, linux, web, fixtures]`）。
+1. ✅ `docs/HANDOFF.md` 增 "Linux" 章节（§9）：udev、`XDG_RUNTIME_DIR`、`parec` 三类错误、WebKitGTK 渲染坑、S0 的写帧结论。
+2. ✅ Linux 版复验改成独立文档 `docs/baseline/linux-verification.md`（不塞进
+   `verification-runbook.md`：那份是 2026-11-30 修复轮的一次性记录，混进去两头都不好查）。
+3. ✅ `README.md` 安装段增加 deb/rpm/AppImage 与 `udevadm trigger` 说明；文档表加两行。
+4. ✅ `docs/release-notes-0.4.0.md` 草稿：产物表、已知限制、升级注意。**产物表与验证矩阵待 S5 回填。**
+5. ✅ 新增独立 `release-linux` job（tag 触发）出 deb/rpm/AppImage 并上传 artifact，
+   由 Windows 的 `release` job 取回后并入同一个 Release（一个 tag 只能有一个发布者）。
+   标了 `continue-on-error` + `fail_on_unmatched_files: false`：Linux 出包失败不阻断
+   Windows 发版，与"Windows 发布线不能退步"一致。
+6. ⬜ 三处版本号 → `0.4.0`，**只在 rpm/AppImage 至少各出过一次包之后**做（做一次就够）。

@@ -22,6 +22,11 @@ pub mod code {
     pub const INTERNAL: &str = "internal";
     /// 未连接设备。与 `nut108_core` 的同名码一致。
     pub const DISCONNECTED: &str = "disconnected";
+    /// 没有设备访问权限（udev 规则没装 / 被独占 / 需要提权）。
+    ///
+    /// 与 `disconnected` **不能合并**：一个要用户去装规则，一个要用户去插线，
+    /// 处置完全不同。前端按这个码给"修复指引"而不是"请插好键盘"。
+    pub const PERMISSION: &str = "permission";
 }
 
 /// 跨进程错误载荷。与 `nut108-app` 里旧的 `ApiError` 逐字段一致。
@@ -112,5 +117,24 @@ impl From<IpcError> for ApiError {
             IpcError::Protocol(message) => Self::protocol(message),
             other => Self::internal(other.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_code_survives_the_core_mapping() {
+        // 守护进程里到处是 `device_call()?`，`nut108_core::Error` 到 `ApiError`
+        // 的转换如果丢了 code，前端就退回"未知错误"，修复指引也就没了。
+        let error = ApiError::from(nut108_core::Error::Permission("udev 规则未生效".into()));
+        assert_eq!(error.code, code::PERMISSION);
+        assert!(error.message.contains("udev"), "{}", error.message);
+    }
+
+    #[test]
+    fn permission_is_distinct_from_disconnected() {
+        assert_ne!(code::PERMISSION, code::DISCONNECTED);
     }
 }

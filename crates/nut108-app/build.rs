@@ -6,12 +6,16 @@
 //! 还是先有蛋的问题只能由构建脚本自己解决：
 //!
 //! ```text
-//! cargo build -p nut108-daemon          → target/<profile>/nut108d.exe
+//! cargo build -p nut108-daemon          → target/<profile>/nut108d[.exe]
 //!         ↓ 本脚本复制
-//! crates/nut108-app/binaries/nut108d-<triple>.exe
+//! crates/nut108-app/binaries/nut108d-<triple>[.exe]
 //!         ↓ tauri-build 复制（并去掉 triple 后缀）
-//! target/<profile>/nut108d.exe          → 与界面 exe 同目录，打包时一起进 MSI
+//! target/<profile>/nut108d[.exe]        → 与界面同目录，打包时一起进安装包
 //! ```
+//!
+//! 后缀按 **TARGET 三元组**判断，不用 `std::env::consts::EXE_SUFFIX`：build script
+//! 是给 **host** 编译的，交叉编译（Linux 上编 Windows 包）时 `EXE_SUFFIX` 会是空串，
+//! 复制出来的 sidecar 名字就和 tauri 期待的对不上。
 //!
 //! `binaries/` 是生成物，已 gitignore。**不要**把它提交进仓库：一份陈旧的
 //! 守护进程比没有更危险，打包时会静默带上旧版本。
@@ -24,12 +28,13 @@ fn main() {
     }
 }
 
-/// 把刚构建出来的 `nut108d.exe` 摆成 `externalBin` 期待的名字。
+/// 把刚构建出来的 `nut108d[.exe]` 摆成 `externalBin` 期待的名字。
 #[cfg(feature = "tauri")]
 fn stage_sidecar() {
     use std::path::{Path, PathBuf};
 
     let target = std::env::var("TARGET").expect("TARGET 由 cargo 注入");
+    let suffix = exe_suffix(&target);
     let manifest = PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR 由 cargo 注入"),
     );
@@ -45,9 +50,9 @@ fn stage_sidecar() {
         .map(Path::to_path_buf)
         .unwrap_or_else(|| panic!("无法从 OUT_DIR {} 推断 target 目录", out_dir.display()));
 
-    let src = profile_dir.join("nut108d.exe");
+    let src = profile_dir.join(format!("nut108d{suffix}"));
     let dest_dir = manifest.join("binaries");
-    let dest = dest_dir.join(format!("nut108d-{target}.exe"));
+    let dest = dest_dir.join(format!("nut108d-{target}{suffix}"));
 
     if src.exists() {
         // 守护进程重建后必须重新复制，否则打出来的包带的是旧版本。
@@ -79,4 +84,16 @@ fn stage_sidecar() {
          （release 打包用 cargo build --release -p nut108-daemon）",
         src = src.display()
     );
+}
+
+/// Windows 目标带 `.exe`，其余平台（Linux/macOS）不带。
+///
+/// 判断依据是 **TARGET 三元组**而不是 host 的 `EXE_SUFFIX`，见文件头。
+#[cfg(feature = "tauri")]
+fn exe_suffix(target: &str) -> &'static str {
+    if target.contains("windows") {
+        ".exe"
+    } else {
+        ""
+    }
 }

@@ -65,27 +65,29 @@ async fn handle(
         }
         api::method::SHUTDOWN => {
             let params: ShutdownParams = params_or_default(request)?;
+            let force = params.force;
             let daemon = daemon.clone();
             // 先让响应写出去，再退出；否则客户端只会看到连接被重置。
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(80)).await;
-                diag::info(if params.force {
+                diag::info(if force {
                     "收到强制退出请求"
                 } else {
                     "收到退出请求"
                 });
-                // 界面必须一起退，否则它的重连循环会立刻把守护进程拉回来。
-                daemon.announce_quit();
-                // 律动在跑时直接退出，键盘会停在最后一帧上；先停线程并补发 `0x26`
-                // 把灯效交还固件。`force` 也照做——多花几十毫秒比留个亮着的键盘好。
+                // 清理序列只有一份（announce_quit → rhythm::stop → 交还灯效 → exit），
+                // 见 `service::lifecycle`。`force` 也照做——多花几十毫秒比留个亮着的键盘好。
+                //
+                // 交给阻塞线程池：`rhythm::stop` 要 join 采集线程，占着 tokio worker
+                // 会让其余连接的请求排队到进程消失。
                 let shared = daemon.clone();
-                let _ = service::blocking(move || {
-                    service::rhythm::stop(&shared);
-                    service::rhythm::stop_led_preview(&shared);
-                    Ok(())
+                let reason = if force { "rpc(force)" } else { "rpc" };
+                // 闭包返回 `!`，必须显式标出成功类型：`blocking` 的 `?` 要从
+                // `Result<T, ApiError>` 里取，推断不出 `T`。
+                let _ = service::blocking::<(), _>(move || {
+                    service::lifecycle::shutdown(&shared, reason);
                 })
                 .await;
-                daemon.request_shutdown();
             });
             ok(id, &())
         }

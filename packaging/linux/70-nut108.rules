@@ -1,0 +1,25 @@
+# NUT108 键盘的 udev 规则
+#
+# 目的：让**当前活动桌面会话**的用户免 sudo 访问键盘的 raw HID 接口。
+# 用 `TAG+="uaccess"` 而不是 `MODE="0666"`：前者由 systemd-logind 给"坐在
+# seat0 上的那个人"临时加 ACL，注销即失效，不动系统安全基线。
+#
+# 两条都是**自包含**的（按 VID/PID 直匹配，不 IMPORT qmk_id），因此不依赖
+# qmk 的 Python 包，也不依赖 HID 描述符可读。
+#
+# 安装（deb/rpm 会装到 /usr/lib/udev/rules.d/，手工装同样路径）：
+#   sudo install -m 644 packaging/linux/70-nut108.rules /usr/lib/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw
+#
+# 坑（踩过才知道）：
+#   1. 属性名必须全小写。写成 ATTRS{idVendor}=="342D"，udev 永远匹配不到。
+#   2. 装完规则对**已插入**的设备不生效，必须 udevadm trigger（或拔插一次）。
+#   3. TAG+="uaccess" 绑的是活动会话，ssh 里测必然失败，不是规则写错了。
+#   4. 文件名用 70-：排在 QMK 的 50-qmk.rules 之后、桌面环境规则之前。
+
+# 应用模式（WB32 固件），raw HID 接口，usage_page 0xFF60
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="342d", ATTRS{idProduct}=="e554", TAG+="uaccess", MODE="0660"
+
+# DFU 模式（bootloader）。与 QMK 官方 50-qmk.rules 幂等，重复安装无害；
+# 有了这条，刷机不需要 Zadig 式的驱动绑定，也不需要 plugdev 组。
+SUBSYSTEM=="usb", ATTRS{idVendor}=="342d", ATTRS{idProduct}=="dfa0", TAG+="uaccess", MODE="0660"

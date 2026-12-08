@@ -23,6 +23,15 @@ pub enum Error {
     #[error("设备已被其他进程占用: {0}")]
     DeviceBusy(String),
 
+    /// 没有设备访问权限：设备在，但当前用户打不开它。
+    ///
+    /// 与 [`Self::Transport`] 分开是因为**处置完全不同**：传输错误可以重试，
+    /// 权限错误重试一万次也是一样的结果，必须给出可执行的修复步骤
+    /// （Linux：装 udev 规则 + `udevadm trigger`；Windows：检查独占/提权）。
+    /// 也不能和"未找到设备"混为一谈——设备明明插着，报"没插"只会让人拔插半天。
+    #[error("没有设备访问权限: {0}")]
+    Permission(String),
+
     /// 布局/索引映射不满足不变量。
     #[error("布局不变量被破坏: {0}")]
     Layout(String),
@@ -67,6 +76,7 @@ impl Error {
             Self::Transport(_) => "transport",
             Self::Timeout(_) => "timeout",
             Self::DeviceBusy(_) => "device-busy",
+            Self::Permission(_) => "permission",
             Self::Layout(_) => "layout",
             Self::Profile(_) => "profile",
             Self::Serde(_) => "serde",
@@ -87,11 +97,14 @@ mod tests {
         assert!(Error::Transport("closed".into()).is_retryable());
         assert!(!Error::Protocol("cmd mismatch".into()).is_retryable());
         assert!(!Error::DeviceBusy("pid 42".into()).is_retryable());
+        // 权限问题重试无用：同一条 udev 规则不会因为再试一次就生效
+        assert!(!Error::Permission("no udev rule".into()).is_retryable());
     }
 
     #[test]
     fn codes_are_stable_strings() {
         assert_eq!(Error::Timeout(1).code(), "timeout");
+        assert_eq!(Error::Permission("x".into()).code(), "permission");
         assert_eq!(
             Error::IndexOutOfRange { index: 9, limit: 3 }.code(),
             "index-out-of-range"

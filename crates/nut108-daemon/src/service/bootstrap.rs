@@ -54,6 +54,12 @@ pub struct BootstrapReply {
     pub broken_profiles: Vec<String>,
     /// 是否便携模式。
     pub portable: bool,
+    /// 运行平台：`std::env::consts::OS` 的原样值（`windows` / `linux` / `macos`）。
+    ///
+    /// 前端以前**完全拿不到平台信息**，所有提示都按 Windows 写：Linux 用户的
+    /// "装 udev 规则"指引、`systemctl --user` 的启动方式都无处可放。
+    /// 引 `plugin-os` 只为拿一个字符串不划算，随启动一次性返回最省。
+    pub platform: String,
     /// 最近一次连接错误。
     pub last_error: Option<String>,
     /// 键码目录。
@@ -109,6 +115,7 @@ pub async fn build(daemon: &Arc<Daemon>) -> Result<BootstrapReply, ApiError> {
         profiles: listing.profiles,
         broken_profiles: listing.broken,
         portable: daemon.portable(),
+        platform: std::env::consts::OS.to_owned(),
         last_error,
         keycodes: catalog::entries(),
         data_dir,

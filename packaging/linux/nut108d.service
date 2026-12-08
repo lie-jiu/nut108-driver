@@ -1,0 +1,34 @@
+[Unit]
+# NUT108 键盘常驻守护进程（systemd --user）
+#
+# 装法（用户级，不需要 root）：
+#   install -Dm644 packaging/linux/nut108d.service ~/.config/systemd/user/nut108d.service
+#   # 若二进制不在 /usr/bin，改下面的 ExecStart；AppImage 用 $APPIMAGE
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now nut108d
+#
+# 与 XDG autostart 的关系：**二选一**。界面里的「开机自启」写的是
+# `~/.config/autostart/nut108d.desktop`（普通用户更熟悉、GNOME 的「启动应用程序」
+# 能直接管）。这里这份是给习惯 systemd 的人用的，多一个实例会被单实例逻辑挡掉，
+# 但没必要同时开。
+
+Description=NUT108 keyboard driver daemon
+# 桌面会话起来之后再启动：udev 的 `uaccess` ACL 绑定活动会话，
+# 太早启动可能拿不到设备；晚一点不影响功能，只会让首次连接慢半秒。
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nut108d
+# 崩溃后拉起来。不要用 `always`：用户点「退出」是干净退出（exit 0），
+# `always` 会把它拽回来，用户看到的是「怎么关都关不掉」。
+Restart=on-failure
+RestartSec=3
+# **关键**：给 SIGTERM 留出补发 `0x26` 的时间，别让 systemd 直接 SIGKILL。
+# 守护进程自己有 3 s 看门狗，5 s 足够且不会出现「stop 卡 90 秒」的观感问题。
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

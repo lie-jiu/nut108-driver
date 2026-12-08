@@ -18,6 +18,7 @@ nut108-core = { workspace = true }
 nut108-dfu = { path = "../nut108-dfu" }
 nut108-runtime = { workspace = true }
 clap = { workspace = true }
+# `rhythm` 的 Ctrl-C 收尾（停流 + 补发 `0x26`）两个平台都要
 ctrlc = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
