@@ -656,6 +656,8 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
    `verification-runbook.md`：那份是 2026-11-30 修复轮的一次性记录，混进去两头都不好查）。
 3. ✅ `README.md` 安装段增加 deb/rpm/AppImage 与 `udevadm trigger` 说明；文档表加两行。
 4. ✅ `docs/release-notes-0.4.0.md` 草稿：产物表、已知限制、升级注意。**产物表与验证矩阵待 S5 回填。**
-5. ⬜ 三处版本号 → `0.4.0`（**只在 S5 打包实测通过后做一次**）；`ci.yml` 的 `release`
-   job 增加 Linux 出包（`needs` 是否带 `linux` 要单独拍板：带上意味着 Linux CI 红了
-   会挡住 Windows 发版，与"Windows 发布线不能退步"冲突，倾向新增独立 `release-linux`）。
+5. ✅ 新增独立 `release-linux` job（tag 触发）出 deb/rpm/AppImage 并上传 artifact，
+   由 Windows 的 `release` job 取回后并入同一个 Release（一个 tag 只能有一个发布者）。
+   标了 `continue-on-error` + `fail_on_unmatched_files: false`：Linux 出包失败不阻断
+   Windows 发版，与"Windows 发布线不能退步"一致。
+6. ⬜ 三处版本号 → `0.4.0`，**只在 rpm/AppImage 至少各出过一次包之后**做（做一次就够）。

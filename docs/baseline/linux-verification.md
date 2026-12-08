@@ -21,7 +21,7 @@
 | 7 | 律动 96 k/s + fps ≥ 29.5 | ⬜ 待验 | 后端已通（§2.4），需放音乐计时 |
 | 8 | 退出干净性 | ✅ 信号路径 | §2.5（`systemctl --user stop` 待验） |
 | 9 | 两进程互斥 `device-busy` | ⬜ 待验 | 需 GUI 持租约时跑 CLI |
-| 10 | 打包产物可装可用 | 🟡 出包已通 | §2.7（`dpkg -i` 与 rpm/AppImage 待验） |
+| 10 | 打包产物可装可用 | 🟡 deb 可装可用 | §2.7（rpm / AppImage 待验） |
 
 ---
 
@@ -173,8 +173,11 @@ postinst: 22 行（我们追加的那份，`udevadm control --reload` + `trigger
 2. **`postInstallScript` 生效**：`postinst` 里能看到我们的注释与 `udevadm` 命令，
    装包那一刻规则就激活 —— 计划 §8.2 的「加 `--install-udev` 子命令」确实可以作废。
 
-**待验**：`sudo dpkg -i` 真装一次（菜单图标、双击开窗、不手工配 udev 就能连键盘、
-`dpkg -r` 后规则文件被清掉），以及 rpm / AppImage 出包。
+**装包（2026-12-08 实测）**：`sudo dpkg -i` 装上后简单验证通过 —— 菜单图标、开窗、
+连键盘都正常（debug 包，232 MB 的界面 + 88 MB 守护进程，仅供冒烟）。
+
+**待验**：`dpkg -r` 后规则文件是否被清掉、rpm / AppImage 出包（本机无 `rpmbuild`，
+AppImage 要 linuxdeploy + FUSE，两者都放 CI 的 `release-linux` job）。
 
 ---
 

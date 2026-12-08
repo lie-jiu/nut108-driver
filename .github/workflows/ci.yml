@@ -238,9 +238,137 @@ jobs:
           print("fixtures ok")
           PY
 
+  # Linux 出包：只负责"把产物造出来并留成 artifact"，不碰 Release。
+  # 发布动作统一由下面的 `release` job 做（一个 Release 只能有一个发布者，
+  # 两个 job 同时往同一个 tag 传资产会互相覆盖）。
+  release-linux:
+    name: release-linux
+    needs: [rust, web, fixtures]
+    if: startsWith(github.ref, 'refs/tags/v')
+    # Linux 出包失败**不能**拖垮 Windows 发版（"Windows 发布线不能退步"）。
+    # 但也不能静默：job 会以失败态显示在 run 里，只是不阻断下游；
+    # 缺失的资产由 `fail_on_unmatched_files: false` 放行，人工补发或重跑即可。
+    continue-on-error: true
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Linux 产物由 `release-linux` 造好并上传，这里只负责并进同一个 Release。
+      # 一个 tag 只能有一个发布者：两个 job 同时往同一个 Release 传资产会互相覆盖，
+      # 所以"造"与"发"拆开，发只在 Windows 这条线上做。
+      - name: 取回 Linux 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: driver-linux
+          path: out
+
+      - name: 安装工具链
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-release
+
+      # rpm 给 rpmbuild；libfuse2 给 linuxdeploy（AppImage 打包器）；
+      # file/patchelf 是 tauri 处理动态库与 ELF 时要用到的。
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libssl-dev libudev-dev pkg-config patchelf file \
+            xdg-desktop-portal pulseaudio-utils \
+            rpm libfuse2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # 与 Windows 侧同一套校验：tag 的基准版本必须与三处版本号一致，
+      # 否则出出来的包版本对不上。
+      - name: 解析并校验版本
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          BASE="${VERSION%%-*}"
+          case "$VERSION" in
+            [0-9]*.[0-9]*.[0-9]*) : ;;
+            *) echo "::error::tag $TAG 不是 vX.Y.Z[-rcN] 格式"; exit 1 ;;
+          esac
+          CARGO_VERSION=$(awk '/^\[workspace.package\]/{p=1;next} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+          TAURI_VERSION=$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('crates/nut108-app/tauri.conf.json','utf8')).version)")
+          WEB_VERSION=$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('web/package.json','utf8')).version)")
+          for item in "Cargo.toml:$CARGO_VERSION" "tauri.conf.json:$TAURI_VERSION" "web/package.json:$WEB_VERSION"; do
+            FILE="${item%%:*}"
+            ACTUAL="${item#*:}"
+            if [ "$ACTUAL" != "$BASE" ]; then
+              echo "::error::tag $TAG 的基准版本 $BASE 与 $FILE 的 $ACTUAL 不一致"
+              exit 1
+            fi
+          done
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "tag: $TAG · base: $BASE（三处版本一致）"
+
+      - name: 构建前端产物（供 Tauri 嵌入）
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      # 与 Windows 打包同理：`tauri` feature 会让 build.rs stage sidecar，
+      # 缺 `target/release/nut108d` 直接 panic。这里先出 release 版的守护进程。
+      - name: 构建守护进程（sidecar 前置）
+        run: cargo build --release -p nut108-daemon --locked
+
+      - name: 打包 deb / rpm / AppImage
+        working-directory: crates/nut108-app
+        run: node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles deb,rpm,appimage --ci -f tauri,custom-protocol
+
+      - name: 收集产物
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # tauri 的产物名带空格（`NUT108 Driver_0.4.0_amd64.deb`），GitHub 会把
+          # 资产名里的空格换成点，`sha256sum -c` 就对不上——统一改成连字符。
+          # （2026-12-06 在 MSI 上踩过同一条）
+          shopt -s nullglob
+          for file in target/release/bundle/deb/*.deb; do
+            base=$(basename "$file" | tr ' ' '-')
+            cp "$file" "out/$base"
+          done
+          for file in target/release/bundle/rpm/*.rpm; do
+            base=$(basename "$file" | tr ' ' '-')
+            cp "$file" "out/$base"
+          done
+          for file in target/release/bundle/appimage/*.AppImage; do
+            base=$(basename "$file" | sed 's/_amd64\.AppImage/_amd64.AppImage/' | tr ' ' '-')
+            cp "$file" "out/$base"
+          done
+          ls -lh out
+
+      - name: 上传构建产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driver-linux
+          path: out/*
+
   release:
     name: release
-    needs: [rust, web, fixtures]
+    needs: [rust, web, fixtures, release-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     permissions:
@@ -250,6 +378,15 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      # Linux 产物由 `release-linux` 造好并上传，这里只负责并进同一个 Release。
+      # 一个 tag 只能有一个发布者：两个 job 同时往同一个 Release 传资产会互相覆盖，
+      # 所以"造"与"发"拆开，发只在 Windows 这条线上做。
+      - name: 取回 Linux 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: driver-linux
+          path: out
 
       - name: 安装工具链
         uses: dtolnay/rust-toolchain@master
@@ -343,11 +480,22 @@ jobs:
             echo "- \`NUT108-Driver_${BASE}_x64_en-US.msi\`（安装版，含守护进程）"
             echo "- \`NUT108-Driver_${VERSION}_x64-portable.zip\`（便携版，解压到任意目录即用）"
             echo "- \`nut108-app_${VERSION}_x64.exe\` / \`nut108d_${VERSION}_x64.exe\`（便携版的两个文件，必须放在同一目录）"
+            echo "- \`NUT108-Driver_${VERSION}_amd64.deb\`（Debian/Ubuntu；udev 规则随包，装完即用）"
+            echo "- \`NUT108-Driver-${VERSION}-1.x86_64.rpm\`（Fedora）"
+            echo "- \`NUT108-Driver_${VERSION}_amd64.AppImage\`（免安装；udev 规则需手工装一次，首次连不上时界面会给指引）"
             echo "- \`SHA256SUMS.txt\`（下载后运行 \`sha256sum -c SHA256SUMS.txt\`）"
             echo
             echo "MSI 每次打包哈希会变（WiX 写时间戳），以本次 \`SHA256SUMS.txt\` 为准。"
           } > out/RELEASE_NOTES.md
-          (cd out && sha256sum "NUT108-Driver_${BASE}_x64_en-US.msi" "NUT108-Driver_${VERSION}_x64-portable.zip" "nut108-app_${VERSION}_x64.exe" "nut108d_${VERSION}_x64.exe" > SHA256SUMS.txt)
+          # 全平台一份 SHA256SUMS：Linux 产物按扩展名抓，Windows 侧仍按精确名。
+          (cd out && {
+            sha256sum "NUT108-Driver_${BASE}_x64_en-US.msi" \
+                      "NUT108-Driver_${VERSION}_x64-portable.zip" \
+                      "nut108-app_${VERSION}_x64.exe" \
+                      "nut108d_${VERSION}_x64.exe"
+            # `set -o pipefail` 下「没有匹配」会让整条管道失败，所以要显式兜住
+            (ls ./*.deb ./*.rpm ./*.AppImage 2>/dev/null || true) | xargs -r sha256sum
+          } > SHA256SUMS.txt)
           (cd out && sha256sum -c SHA256SUMS.txt)
 
       - name: 上传构建产物
@@ -392,5 +540,10 @@ jobs:
             *.msi
             *.exe
             *.zip
+            *.deb
+            *.rpm
+            *.AppImage
             SHA256SUMS.txt
-          fail_on_unmatched_files: true
+          # Windows 三件套的存在性由「收集产物」里的 `test -f` 硬保证（缺了直接挂）；
+          # 这里放开是为了 Linux 资产缺失时不至于连 Windows 包都发不出去。
+          fail_on_unmatched_files: false

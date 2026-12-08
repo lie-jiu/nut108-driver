@@ -574,9 +574,14 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 ### 9.5 门禁
 
-`ci.yml` 有独立的 `linux` job（ubuntu-22.04），步骤与 `rust` job 一一对应：
-fmt / clippy `-D warnings` / test / `--features tauri` / `custom-protocol` /
-S0 探针可编译。**不含打包与真机测试**。
+`ci.yml` 有两个 Linux job：
+
+- `linux`（ubuntu-22.04）：fmt / clippy `-D warnings` / test / `--features tauri` /
+  `custom-protocol` / S0 探针可编译。**不含真机测试**。
+- `release-linux`（仅 tag）：出 deb / rpm / AppImage 并上传 artifact，
+  由 Windows 的 `release` job 取回后并入同一个 Release。它标了
+  `continue-on-error`：Linux 出包失败**不阻断** Windows 发版（缺的资产由
+  `fail_on_unmatched_files: false` 放行），但失败态在 run 里看得见。
 
 本地（有 GTK dev 头的机器）等价命令：
 
