@@ -641,8 +641,11 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
 
 ## 15. 收尾（0.4.0 发布前）
 
-1. `docs/HANDOFF.md` 增 "Linux" 章节：udev、`XDG_RUNTIME_DIR`、`parec` 三类错误、WebKitGTK 渲染坑、S0 的写帧结论。
-2. `docs/verification-runbook.md` 增 Linux 版复验步骤（对应 §11 十条）。
-3. `README.md` 安装段增加 deb/AppImage 与 `udevadm trigger` 说明；文档表加本文一行。
-4. `docs/release-notes-0.4.0.md`：产物表（`.deb` / `.rpm` / `.AppImage` / `.msi` / 便携 exe）、已知限制（2.4G 未验、GNOME 无托盘、Wayland WebGL 偶发）、升级注意（udev 规则随包）。
-5. 三处版本号 → `0.4.0`；`ci.yml` 的 `release` job 增加 Linux 出包（或新增 `release-linux` job，`needs: [rust, linux, web, fixtures]`）。
+1. ✅ `docs/HANDOFF.md` 增 "Linux" 章节（§9）：udev、`XDG_RUNTIME_DIR`、`parec` 三类错误、WebKitGTK 渲染坑、S0 的写帧结论。
+2. ✅ Linux 版复验改成独立文档 `docs/baseline/linux-verification.md`（不塞进
+   `verification-runbook.md`：那份是 2026-11-30 修复轮的一次性记录，混进去两头都不好查）。
+3. ✅ `README.md` 安装段增加 deb/rpm/AppImage 与 `udevadm trigger` 说明；文档表加两行。
+4. ✅ `docs/release-notes-0.4.0.md` 草稿：产物表、已知限制、升级注意。**产物表与验证矩阵待 S5 回填。**
+5. ⬜ 三处版本号 → `0.4.0`（**只在 S5 打包实测通过后做一次**）；`ci.yml` 的 `release`
+   job 增加 Linux 出包（`needs` 是否带 `linux` 要单独拍板：带上意味着 Linux CI 红了
+   会挡住 Windows 发版，与"Windows 发布线不能退步"冲突，倾向新增独立 `release-linux`）。

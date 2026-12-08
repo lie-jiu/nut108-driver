@@ -60,6 +60,27 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 
 CLI 不随 MSI 提供，从源码构建：`cargo build --release -p nut108-cli`。
 
+**Linux（0.4.0 起提供 `.deb` / `.rpm` / `.AppImage`）**：目前从源码构建，
+
+```bash
+cargo build --release -p nut108-daemon -p nut108-app --features tauri,custom-protocol
+# 二进制在 target/release/：nut108-app 与 nut108d 必须放在同一目录
+```
+
+装 `.deb` / `.rpm` 时 udev 规则随包安装、`postinst` 会自动
+`udevadm control --reload && udevadm trigger`，**不需要手工配权限**。
+源码运行或 AppImage 需要自己装一次规则（AppImage 写不了 `/usr/lib`）：
+
+```bash
+sudo install -m 644 packaging/linux/70-nut108.rules /usr/lib/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw
+```
+
+规则用 `TAG+="uaccess"`（绑定当前活动桌面会话），**不要在 ssh 里验证**——
+uaccess 只对 seat 上的登录会话生效。想让常驻进程跟着桌面会话上下线，可以改用
+systemd 用户单元：`install -Dm644 packaging/linux/nut108d.service ~/.config/systemd/user/`
+然后 `systemctl --user enable --now nut108d`（与界面里的「开机自启」二选一）。
+
 ### 2. 连接键盘
 
 1. **USB 有线接键盘**；2.4G 也可以，但回读只有 1 Hz
@@ -176,6 +197,7 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
 | [DFU 刷机](docs/baseline/m8-dfu.md) · [固件更新](docs/firmware-update.md) · [验证手册](docs/verification-runbook.md) | 私有协议、一键更新 / 还原、备份 / 刷写 / 回滚与真机验收流程 |
 | [发布说明 0.3.2](docs/release-notes-0.3.2.md) · [0.3.3](docs/release-notes-0.3.3.md) | 产物、SHA256、版本锚点与人工验收边界 |
+| [Linux 适配计划](docs/plan-linux-port.md) · [复验记录](docs/baseline/linux-verification.md) | S0–S6 阶段、决策点与逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
 
 ## 开发
 
