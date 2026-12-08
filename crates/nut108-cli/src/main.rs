@@ -6,16 +6,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-#[cfg(windows)]
 use std::sync::Arc;
-#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
-// 律动子命令暂无 Linux 版本（S4 收尾时放开），这几个符号在 Linux 上先不引入，
-// 否则 `clippy -D warnings` 会因为 unused import 直接红。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
@@ -24,8 +20,14 @@ use serde::{Deserialize, Serialize};
 mod dfu;
 
 use nut108_audio::AudioConfig;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use nut108_audio::{Capture, Processor, full_colors};
+
+// 采集后端：两个平台的接口同名同形，`rhythm()` 只认这个别名。
+#[cfg(target_os = "linux")]
+use nut108_audio::pulse::PulseLoopback as Backend;
+#[cfg(windows)]
+use nut108_audio::wasapi::WasapiLoopback as Backend;
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
@@ -532,7 +534,7 @@ fn run(command: Command, portable: bool) -> Result<()> {
 }
 
 /// M6：系统回环 → 21 段 → HID 推流。退出时一定发 `0x26` 交还固件灯效。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn rhythm(
     device: Option<&str>,
     seconds: Option<f32>,
@@ -540,7 +542,6 @@ fn rhythm(
     config: AudioConfig,
     force_full: bool,
 ) -> Result<()> {
-    use nut108_audio::wasapi::WasapiLoopback;
     use nut108_runtime::stream::StreamMode;
 
     // GUI 与 CLI 共用同一套范围；这里仍按 fps 参数先校验，错误文案与 GUI 一致。
@@ -591,7 +592,7 @@ fn rhythm(
         let audio_thread = thread::Builder::new()
             .name("nut108-audio".into())
             .spawn(move || {
-                let mut capture = match WasapiLoopback::open(device_name.as_deref()) {
+                let mut capture = match Backend::open(device_name.as_deref()) {
                     Ok(capture) => capture,
                     Err(error) => {
                         let _ = tx.send(AudioEvent::Error(error.to_string()));
@@ -707,7 +708,7 @@ fn rhythm(
     stopped
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn rhythm(
     _device: Option<&str>,
     _seconds: Option<f32>,
@@ -715,7 +716,7 @@ fn rhythm(
     _config: AudioConfig,
     _force_full: bool,
 ) -> Result<()> {
-    Err(Error::Audio("律动仅支持 Windows WASAPI".into()))
+    Err(Error::Audio("律动仅支持 Windows 与 Linux".into()))
 }
 
 /// 长驻监视：验证「拔线 → Disconnected → 插回 → 自动 Ready」。
