@@ -84,6 +84,83 @@ jobs:
       - name: 打包 feature 组合（custom-protocol）
         run: cargo check --release -p nut108-app --features tauri,custom-protocol --locked
 
+  # Linux 门禁：与 `rust` job 一一对应，只换 runs-on 与 apt 依赖。
+  # 不含打包（S5 才加）与真机测试（无设备），目的是**挡住"只在 Windows 编得过"的提交**。
+  linux:
+    name: linux
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装工具链
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux
+
+      # WebKitGTK 4.1 是 tauri v2 的硬依赖；libudev 给 hidapi 静态后端；
+      # pulseaudio-utils 提供 pactl/parec（律动），xdg-desktop-portal 给文件对话框。
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libssl-dev libudev-dev pkg-config patchelf \
+            xdg-desktop-portal pulseaudio-utils
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: 构建前端产物（供 Tauri 嵌入）
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: 格式
+        run: cargo fmt --all --check
+
+      - name: 内置固件自检（清单 vs bin）
+        run: node tools/sync-firmware.mjs --check
+
+      # 与 Windows 同因：`tauri` feature 打开后 build.rs 会 stage sidecar，
+      # 缺 `target/debug/nut108d` 直接 panic。必须先真构建守护进程。
+      - name: 构建守护进程（sidecar 前置）
+        run: |
+          cargo build -p nut108-daemon --locked
+          cargo build --release -p nut108-daemon --locked
+
+      - name: 编译（锁文件）
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Clippy（含 Tauri feature）
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: 测试
+        run: cargo test --workspace --locked
+
+      - name: Tauri 编译
+        run: cargo check -p nut108-app --features tauri --locked
+
+      # 与 Windows 同名步骤：固定校验打包 feature 组合，防「双击白屏」回归
+      - name: 打包 feature 组合（custom-protocol）
+        run: cargo check --release -p nut108-app --features tauri,custom-protocol --locked
+
+      # S0 探针必须一直能编译：它是 D0 结论的可复现凭证，别让它烂在仓库里
+      - name: S0 探针可编译
+        run: cargo build -p nut108-runtime --example linux_probe --locked
+
   web:
     name: web
     runs-on: ubuntu-latest
