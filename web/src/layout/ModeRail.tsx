@@ -5,6 +5,7 @@ import { useWorkspace, type WorkspaceMode } from "../store/workspace";
 import { TabsList, TabsRoot, TabsTrigger } from "../ui/Tabs";
 import {
   ChipIcon,
+  DownloadIcon,
   FolderIcon,
   KeyboardIcon,
   LayersIcon,
@@ -21,9 +22,11 @@ const ITEMS: Array<{ value: WorkspaceMode; label: string; icon: ReactNode }> = [
   { value: "macros", label: "宏", icon: <LayersIcon size={16} /> },
   { value: "profiles", label: "方案", icon: <FolderIcon size={16} /> },
   { value: "device", label: "设备", icon: <ChipIcon size={16} /> },
+  // 刷机单独一页：它要整屏放引导，也和日常写设备不是一类动作。
+  { value: "dfu", label: "刷机", icon: <DownloadIcon size={16} /> },
 ];
 
-/** 顶部模式导航：7 个一级上下文，配置全部落在底部配置坞，舞台保持干净。 */
+/** 顶部模式导航：8 个一级上下文，配置全部落在底部配置坞，舞台保持干净（刷机页除外）。 */
 export function ModeRail() {
   const mode = useWorkspace((state) => state.mode);
   const switchMode = useModeSwitch();

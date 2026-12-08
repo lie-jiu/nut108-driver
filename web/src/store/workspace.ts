@@ -6,7 +6,7 @@ import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "../lib/theme";
 
 export type ViewMode = "3d" | "2d";
 
-/** 一级上下文：顶部模式导航的 7 项。 */
+/** 一级上下文：顶部模式导航的 8 项。 */
 export type WorkspaceMode =
   | "remap"
   | "lighting"
@@ -14,7 +14,8 @@ export type WorkspaceMode =
   | "rhythm"
   | "macros"
   | "profiles"
-  | "device";
+  | "device"
+  | "dfu";
 
 export const WORKSPACE_MODES: WorkspaceMode[] = [
   "remap",
@@ -24,6 +25,7 @@ export const WORKSPACE_MODES: WorkspaceMode[] = [
   "macros",
   "profiles",
   "device",
+  "dfu",
 ];
 
 export function isWorkspaceMode(value: unknown): value is WorkspaceMode {

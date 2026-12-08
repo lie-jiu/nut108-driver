@@ -7,7 +7,7 @@
  *   node tools/ui-smoke.mjs 9224 .workbuddy
  *   kill %2                                               # 按 PID 收尾，别 taskkill /IM chrome.exe
  *
- * 覆盖分组：启动 / 导航 / 改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 设置 / 断开。
+ * 覆盖分组：启动 / 导航 / 改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机 / 设置 / 断开。
  *
  * 安全断言（**不允许删减**）：
  * - 每个写设备动作都先弹确认框，弹窗写明官方网页驱动风险与本次改动范围；
@@ -111,7 +111,7 @@ try {
 
   /* ------------------------------ 导航 ------------------------------ */
   const modeCount = await count('[data-testid^="mode-"]');
-  check("顶部有 7 个一级上下文", modeCount === 7, String(modeCount));
+  check("顶部有 8 个一级上下文", modeCount === 8, String(modeCount));
 
   /* ------------------------------ 改键 ------------------------------ */
   await cdp.evaluate(`document.querySelectorAll('.kb2d-key')[41].click()`);
@@ -231,6 +231,22 @@ try {
   check("有实时预览开关", await exists('[data-testid="led-preview-switch"]'));
   check("有装饰灯预览色板", (await count('[data-testid^="arrow-swatch-"]')) === 7);
   check("有休眠输入", await exists('[data-testid="sleep-input"]'));
+  check("设备页不再挂着 DFU 面板（已独立成页）", !(await exists('[data-testid="dfu-panel"]')));
+
+  /* ------------------------------ 刷机（独立页） ------------------------------ */
+  await go("view=2d&ctx=dfu");
+  check("刷机是独立页面", await exists('[data-testid="dfu-page"]'));
+  check("刷机页顶掉 3D 舞台（不再渲染画布）", (await count(".stage-canvas")) === 0);
+  check("刷机有独立导航入口", await exists('[data-testid="mode-dfu"]'));
+  const enterGuide = await text('[data-testid="dfu-guide-enter"]');
+  check(
+    "引导写明按键组合且不用拔电",
+    /右 Shift \+ Esc/.test(enterGuide) && /不用拔线/.test(enterGuide),
+    enterGuide.slice(0, 90),
+  );
+  const winGuide = await text('[data-testid="dfu-guide-win"]');
+  check("引导说明 Windows 认不出 DFU 键盘是正常的", /未知设备/.test(winGuide), winGuide.slice(0, 60));
+  check("引导给出 Zadig + WinUSB 绑定步骤", /Zadig/.test(winGuide) && /WinUSB/.test(winGuide));
   check("DFU 面板存在", await exists('[data-testid="dfu-panel"]'));
   check(
     "面板显示当前固件与可更新提示",
@@ -265,6 +281,9 @@ try {
   await clickTestId("dfu-typed-ok");
   await sleep(1500);
   check("确认词通过后刷写一次", (await calls("dfu_flash")) === 1);
+
+  // 回到有画布的上下文：后面的断开断言仍要看 109 个键帽。
+  await go("view=2d&ctx=remap");
 
   /* ------------------------------ 设置 ------------------------------ */
   await clickTestId("open-settings");

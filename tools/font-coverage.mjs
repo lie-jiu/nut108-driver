@@ -10,7 +10,7 @@
  * - 子集字符集来自 `web/src/fonts/static-glyphs.txt`（构建字体时用的同一份清单）；
  * - 运行时数据字符集来自 `web/src/api/mock.ts` + `fixtures/**\/*.json`（mock 设备/方案名等，
  *   按设计不进子集，靠 Microsoft YaHei UI 回退）；
- * - 遍历 7 个模式 + 设置抽屉各页，收集 DOM 文本；
+ * - 遍历 8 个模式 + 设置抽屉各页，收集 DOM 文本；
  * - 只要出现「既不在子集、也不在运行时数据源」的字，就说明静态文案漏采集了 → 退出码 1。
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ const port = process.argv[2] ?? "9224";
 const base = process.env.SMOKE_BASE_URL ?? "http://localhost:1420";
 const shotPath = path.join(ROOT, ".screenshots", "font-coverage.png");
 
-const MODES = ["remap", "lighting", "paint", "rhythm", "macros", "profiles", "device"];
+const MODES = ["remap", "lighting", "paint", "rhythm", "macros", "profiles", "device", "dfu"];
 
 const subset = new Set(readFileSync(path.join(ROOT, "web/src/fonts/static-glyphs.txt"), "utf8"));
 

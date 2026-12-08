@@ -441,11 +441,12 @@ node tools/ui-shot.mjs 375x820  out/375.png            # 真·窄视口，CDP �
 ```
 AppShell
 ├── TopBar        品牌 · 设备胶囊 · 3D/2D · 连接/断开 · 设置入口（48px）
-├── ModeRail      改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备（44px，7 个一级上下文）
+├── ModeRail      改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机（44px，8 个一级上下文）
 ├── main
 │   ├── Stage     3D 常驻（懒加载 + WebGL 失败回退 2D）+ 启动提示 / 实时预览徽章 / 操作提示
 │   │             └── KeyInspector  仅「改键」上下文且选中键时从右侧滑出（320px）
-│   └── Dock      当前上下文配置（min 168px / max 34vh）+ 右侧动作区（唯一主 CTA）
+│   ├── Dock      当前上下文配置（min 168px / max 34vh）+ 右侧动作区（唯一主 CTA）
+│   └── DfuPage   「刷机」上下文专用页：顶掉 Stage + Dock，左侧操作面板 + 右侧准备清单
 ├── SettingsDrawer  通用 / 开机自启 / 关于 / 许可（方案管理已移出）
 ├── ConfirmDialog   写设备确认 + WriteWarning
 └── ToastHost       停在配置坞之上（`--toast-offset` 由 Dock 高度驱动）
@@ -464,8 +465,12 @@ AppShell
 - **切上下文守卫**：`useModeSwitch()` 在离开律动时先确认停止；老固件（< 69.2.0）进上色前关实时预览。
 - **改键草稿**独立 store（`features/remap/remapDraft.ts`），不落盘；层选择与「应用本层」在配置坞，
   检查器只负责选功能。
-- **DFU**：「设备」上下文内的 `DfuPanel`，危险操作需先勾选解锁 + 二次确认；命令在
-  `crates/nut108-app/src/dfu.rs`（`dfu_status/info/backup/flash/restore/reset`，进度事件 `dfu://progress`）。
+- **DFU（刷机）独立页**（2026-12-08 从「设备」上下文拆出）：`mode === "dfu"` 时 `AppShell` 用
+  `DfuPage` 顶掉 `Stage` + `Dock`，左列是 `DfuPanel`（一键更新 / 一键还原 / 高级选项），
+  右列「准备清单」写清四件事：进 DFU 的 `Fn + 右 Shift + Esc`（热键，**不用拔线/断电**）、
+  **Windows 认不出 `342D:DFA0` 是正常的**（无 HID 接口、无标准 DFU 描述符，需 Zadig 绑 WinUSB）、
+  退出与断电恢复、刷完自检（键位 diff + layer 1 row 2 col 8）。危险操作仍需解锁 + 二次确认；
+  命令在 `crates/nut108-app/src/dfu.rs`（`dfu_status/info/backup/flash/restore/reset`，进度事件 `dfu://progress`）。
 - **持久化**：`localStorage["nut108.workspace.v2"]`（`mode` + `effect` + 上色层），自动从 v1 的
   `lightingMode` 迁移；URL 覆盖 `?theme=` `?view=` `?ctx=` `?mode=<n>` `?effects=`（不写回偏好）。
 

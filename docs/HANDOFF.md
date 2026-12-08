@@ -195,6 +195,26 @@
 - 守则不变：bootloader 不点灯、键盘不出字。退出用 `wb32-dfu-updater_cli -R`，或断电重开
   （`nut108 dfu reset` 走 USB 批量端点，Windows 端仍需先给 `342D:DFA0` 绑 WinUSB）。
 
+## 0.9 刷机（DFU）独立成页（2026-12-08）
+
+「设备」上下文最下面那行 `DfuPanel` 拆成一级上下文 **刷机**（`mode: "dfu"`）：进入后
+`AppShell` 用 `DfuPage` 顶掉 `Stage` + `Dock`，整屏放操作面板 + 「准备清单」。
+
+| 层 | 改动 |
+|---|---|
+| store | `WorkspaceMode` 增 `dfu`（共 8 项，`?ctx=dfu` 可直达） |
+| layout | `ModeRail` 增「刷机」项（`DownloadIcon`）；`AppShell` 在 `mode === "dfu"` 时渲染 `DfuPage` 代替 `Stage` + `Dock` |
+| device | 新增 `DfuPage.tsx`（左 `DfuPanel` / 右四段引导）；`DockDevice` 去掉 `DfuPanel`；`DfuPanel` 去掉自己的标题和「如何进入 DFU」折叠区，只留一行 `dfu-enter-hint` |
+| 文案（这次的重点） | 引导写明：① 进 DFU 是 `Fn + 右 Shift + Esc` 热键，**不用拔线/断电**；② **Windows 不会自动认 `342D:DFA0`**——没有 HID 接口、没有标准 DFU 描述符，设备管理器里的「未知设备」/代码 10、28 属正常，需 Zadig 绑 WinUSB 且别绑错成 `E554`；③ 退出与断电恢复；④ 别同时开 WebHID / VIA / CLI；⑤ 刷完自检 |
+| 门禁 | `ui-smoke` 模式数 7→8，DFU 断言移到 `ctx=dfu` 并新增 6 条（独立页、顶掉舞台、引导文案）；`font-coverage` 的 `MODES` 加 `dfu`；`static-glyphs.txt` 重抽到 634 汉字 / 750 字符，**woff2 需重跑 `pnpm font:build`**，否则新增字形回退雅黑 |
+
+验证：`tsc -b --noEmit` ✅、`oxlint src` 0 warning、`vitest run` **82/82**、`ui-smoke.mjs` **73/73**
+（含本轮新增 6 条刷机页断言，dev server + headless Chrome 实跑）。
+视觉在 1440×920 / 1100×820 / 900×900 三档核对：≥1280 双栏（左操作 / 右 380px 引导），
+更窄时引导整块落到下方，均无横向溢出。`vite build` 在本机被沙箱卡在 `vite:prepare-out-dir`
+（`copyFileSync` 拷 `public/draco` 时 EPERM），非代码问题，748 个模块已 transform 完成，CI 会跑。
+已知小噪音：Toast 固定在右下，会短暂盖住引导④（约 4 s 自动消失）。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。

@@ -8,9 +8,8 @@ import { Field } from "../../ui/Field";
 import { NumberInput } from "../../ui/NumberInput";
 import { ArrowLight } from "./ArrowLight";
 import { DeviceColors } from "./DeviceColors";
-import { DfuPanel } from "./DfuPanel";
 
-/** 设备上下文：设备信息、休眠、灯色只读预览、装饰灯。刷机（DFU）面板在同上下文的下一行。 */
+/** 设备上下文：设备信息、休眠、灯色只读预览、装饰灯。刷机已独立成「刷机」页（见 `DfuPage`）。 */
 export function DockDevice() {
   const snapshot = useApp((state) => state.snapshot);
   const capabilities = useApp((state) => state.capabilities);
@@ -108,7 +107,6 @@ export function DockDevice() {
         </div>
       </Field>
       </DockRow>
-      <DfuPanel />
     </div>
   );
 }

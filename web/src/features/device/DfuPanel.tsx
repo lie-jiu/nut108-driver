@@ -325,9 +325,8 @@ export function DfuPanel() {
     : { tone: "neutral" as const, text: "等待进入 DFU" };
 
   return (
-    <div className="flex w-full flex-col gap-2 border-t border-stroke pt-3" data-testid="dfu-panel">
+    <div className="flex w-full flex-col gap-3" data-testid="dfu-panel">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-ink">刷机（DFU）</span>
         <Badge tone={stateBadge.tone} testId="dfu-device-badge">
           {stateBadge.text}
         </Badge>
@@ -385,22 +384,15 @@ export function DfuPanel() {
       </div>
 
       {inDfu ? null : (
-        <Collapsible title={<span className="text-xs">如何进入 DFU / 首次装驱动</span>} testId="dfu-help">
-          <ol className="flex list-none flex-col gap-1 pl-0 text-xs text-ink-2" data-testid="dfu-steps">
-            <li>① 用 USB 线连接键盘（无线模式下进不了 bootloader）。</li>
-            <li>
-              ② 键盘保持连着，直接按 <span className="num">Fn + 右 Shift + Esc</span>；灯全灭、应用模式消失即成功。
-              <span className="text-faint">（不用拔线、不用断电、不用重插；本机实测单按 Esc 无效，须带 Fn + 右 Shift。）</span>
-            </li>
-            <li>
-              ③ 首次使用要在 Zadig 里把 <span className="num">342D:DFA0</span> 绑到 WinUSB，否则会报
-              “没有找到 DFU 设备”。
-            </li>
-            <li className="text-faint">
-              刷写过程中不要拔线、不要退出程序；完成后键盘会自动复位回应用模式。
-            </li>
-          </ol>
-        </Collapsible>
+        <p
+          className="rounded-sm border-l-2 border-stroke-strong bg-surface-1 px-2.5 py-1.5 text-xs text-ink-2"
+          data-testid="dfu-enter-hint"
+        >
+          进 DFU：USB 有线连着，直接按 <span className="num">Fn + 右 Shift + Esc</span>，灯全灭即成功
+          <span className="text-faint">
+            （不用拔线、不用断电；Windows 认不出这台 DFU 键盘是正常的，见右侧 ②）。
+          </span>
+        </p>
       )}
 
       <div className="grid gap-2 md:grid-cols-2">

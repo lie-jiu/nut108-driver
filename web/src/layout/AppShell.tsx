@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { DfuPage } from "../features/device/DfuPage";
 import { usePaintLayerSync } from "../features/paint/usePaintLayerSync";
 import { SettingsDrawer } from "../features/settings/SettingsDrawer";
 import { useApp } from "../store/app";
@@ -16,9 +17,13 @@ import { TopBar } from "./TopBar";
 /**
  * 工作台 2.0 外壳：顶栏 → 模式导航 → 3D 舞台 → 底部配置坞。
  * 控件上下分布，键盘（长方形）横向占满中间，窗口视觉均衡。
+ *
+ * 刷机是唯一例外：它需要整屏放操作面板与引导，进入 `dfu` 上下文时用 `DfuPage`
+ * 顶掉「舞台 + 配置坞」，而不是塞进 34vh 的配置坞里。
  */
 export function AppShell() {
   const bootstrap = useApp((state) => state.bootstrap);
+  const mode = useWorkspace((state) => state.mode);
   const setSelectedKey = useWorkspace((state) => state.setSelectedKey);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const webglAvailable = hasWebgl();
@@ -60,8 +65,14 @@ export function AppShell() {
         />
         <ModeRail />
         <main className="workspace flex min-h-0 flex-1 flex-col">
-          <Stage />
-          <Dock />
+          {mode === "dfu" ? (
+            <DfuPage />
+          ) : (
+            <>
+              <Stage />
+              <Dock />
+            </>
+          )}
         </main>
 
         <SettingsDrawer
