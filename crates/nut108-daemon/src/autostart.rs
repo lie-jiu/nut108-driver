@@ -1,6 +1,10 @@
-//! Windows 开机自启：只写当前用户的 Run 项，不碰系统范围。
+//! 开机自启：Windows 写 HKCU 的 Run 项，Linux 写 XDG autostart 的 `.desktop`。
 //!
-//! P4 起自启的**目标换成 `nut108d.exe`**：常驻的是守护进程，界面关掉也不影响
+//! 两边都只动**当前用户**范围（不碰系统级配置），口径也一致：`is_enabled()` 看
+//! "目标值里有没有 `--autostart`"，不看"条目存不存在"——被用户手工改坏的条目
+//! 不能算开着。
+//!
+//! P4 起自启的**目标换成 `nut108d`**：常驻的是守护进程，界面关掉也不影响
 //! 设备与律动。这带来两个必须处理的事：
 //!
 //! 1. **老条目迁移**：0.3.x 的 Run 项指向 `nut108-app.exe --autostart`，升级后
@@ -32,10 +36,56 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 pub const PORTABLE_ARG: &str = "--portable";
 
 /// 自启目标文件名。
-pub const DAEMON_EXE: &str = "nut108d.exe";
+///
+/// 与 `nut108-app` 的 `daemon::DAEMON_EXE` 是**同一事实的两处定义**（跨 crate 无法共享
+/// 私有常量），改名字必须同时改两处，`settings.rs` 与打包脚本都从这里取。
+/// 用 `cfg!` 而非 `EXE_SUFFIX`：后者不是字面量，拼不出 `const`。
+pub const DAEMON_EXE: &str = if cfg!(windows) {
+    "nut108d.exe"
+} else {
+    "nut108d"
+};
 
 #[cfg(windows)]
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+/// Linux 自启项的路径：`$XDG_CONFIG_HOME/autostart/nut108d.desktop`。
+///
+/// `XDG_CONFIG_HOME` 按规范只在**绝对路径**时有效，否则回落到 `~/.config`。
+/// 返回 `None` 说明连 `$HOME` 都没有——这种环境（比如 systemd 裸跑）不该自启，
+/// 调用方按"读不到"处理即可。
+#[cfg(target_os = "linux")]
+fn desktop_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        })?;
+    Some(base.join("autostart").join("nut108d.desktop"))
+}
+
+/// 生成 `.desktop` 文件内容（纯函数，便于单测）。
+///
+/// 两点讲究：
+/// 1. `Exec` 用 [`command_for`] 生成，带空格的路径会被引号包住——`Exec` 是按空白
+///    切参数的，不引号就会把 `/opt/NUT108 Driver/nut108d` 切坏；
+/// 2. `X-GNOME-Autostart-enabled=true` 是 GNOME 的开关，缺省也算开，但写上的好处是
+///    用户能在「启动应用程序」里把它关掉，而不会让 `is_enabled()` 与界面显示不一致。
+#[cfg(target_os = "linux")]
+fn desktop_entry(exe: &Path, portable: bool) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name={APP_NAME}\n\
+         Comment=NUT108 键盘常驻守护进程（关掉界面也继续连设备、放律动）\n\
+         Exec={exec}\n\
+         Terminal=false\n\
+         NoDisplay=false\n\
+         X-GNOME-Autostart-enabled=true\n",
+        exec = command_for(exe, portable)
+    )
+}
 
 /// 生成 Run 项的值。带空格的路径必须加引号，否则 Windows 会按空格截断。
 #[must_use]
@@ -54,15 +104,27 @@ pub fn command_for(exe: &Path, portable: bool) -> String {
     format!("{} {}", quoted, flags.join(" "))
 }
 
-/// 注册表里是否已设置自启。读不到（非 Windows / 键不存在）返回 `None`。
+/// 是否已经设置自启。读不到（键/文件不存在、平台不支持）返回 `None`。
 #[cfg(windows)]
 #[must_use]
 pub fn is_enabled() -> Option<bool> {
     registered_command().map(|value| value.contains(AUTOSTART_ARG))
 }
 
-/// 非 Windows 恒为关闭。
-#[cfg(not(windows))]
+/// Linux：看 `~/.config/autostart/nut108d.desktop` 在不在、`Exec` 里有没有 `--autostart`。
+///
+/// 口径与 Windows 一致（"值里含 `--autostart`"），因为目录里的文件可能被人手工删改：
+/// 只看文件存在会被一个 `X-GNOME-Autostart-enabled=false` 的文件骗到。
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn is_enabled() -> Option<bool> {
+    let path = desktop_path()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(text.contains(AUTOSTART_ARG))
+}
+
+/// 其余平台恒为关闭。
+#[cfg(not(any(windows, target_os = "linux")))]
 #[must_use]
 pub fn is_enabled() -> Option<bool> {
     Some(false)
@@ -99,10 +161,21 @@ pub fn enable(exe: &Path, portable: bool) -> Result<()> {
             .map_err(|error| Error::Io(format!("写入启动项失败: {error}")))?;
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let path = desktop_path()
+            .ok_or_else(|| Error::Io("找不到 $XDG_CONFIG_HOME 或 $HOME，无法写自启项".into()))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|error| Error::Io(format!("创建 {} 失败: {error}", dir.display())))?;
+        }
+        std::fs::write(&path, desktop_entry(exe, portable))
+            .map_err(|error| Error::Io(format!("写入 {} 失败: {error}", path.display())))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (exe, portable);
-        Err(Error::Io("开机自启仅支持 Windows".into()))
+        Err(Error::Io("开机自启仅支持 Windows 与 Linux".into()))
     }
 }
 
@@ -124,7 +197,19 @@ pub fn disable() -> Result<()> {
             Err(error) => Err(Error::Io(format!("删除启动项失败: {error}"))),
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        // 文件本来就不存在时视为成功（幂等），与 Windows 的 delete_value 同口径
+        let Some(path) = desktop_path() else {
+            return Ok(());
+        };
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(Error::Io(format!("删除 {} 失败: {error}", path.display()))),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Ok(())
     }
@@ -188,5 +273,30 @@ mod tests {
                 .expect_err("开发构建必须拒绝");
             assert!(error.to_string().contains("开发构建"), "{error}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn desktop_entry_points_at_the_daemon_with_autostart_flag() {
+        let text = desktop_entry(Path::new("/opt/NUT108 Driver/nut108d"), false);
+        // 带空格的路径必须带引号，否则 Exec 按空白切参数会切坏
+        assert!(
+            text.contains("Exec=\"/opt/NUT108 Driver/nut108d\" --autostart"),
+            "{text}"
+        );
+        assert!(text.contains("Type=Application"), "{text}");
+        assert!(text.contains("Terminal=false"), "{text}");
+        // is_enabled 只看这一条：条目里没有 --autostart 就等于没开
+        assert!(text.contains(AUTOSTART_ARG), "{text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn desktop_entry_keeps_portable_flag() {
+        let text = desktop_entry(Path::new("/usr/bin/nut108d"), true);
+        assert!(
+            text.contains("Exec=/usr/bin/nut108d --portable --autostart"),
+            "{text}"
+        );
     }
 }
