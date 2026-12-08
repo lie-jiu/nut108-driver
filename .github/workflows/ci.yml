@@ -5,6 +5,9 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # 手动触发：用来**只验出包**而不发版（tag 才发布）。
+  # `release-linux` 会在这个事件下跑 deb/rpm/AppImage，产物进 artifact 不进 Release。
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -244,7 +247,9 @@ jobs:
   release-linux:
     name: release-linux
     needs: [rust, web, fixtures]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # tag 以外的入口只有手动触发：这条路只出包、不发布（发布在 `release` job，
+    # 它仍然只认 tag），用来在不发版的前提下验证 rpm / AppImage 打包链路。
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     # Linux 出包失败**不能**拖垮 Windows 发版（"Windows 发布线不能退步"）。
     # 但也不能静默：job 会以失败态显示在 run 里，只是不阻断下游；
     # 缺失的资产由 `fail_on_unmatched_files: false` 放行，人工补发或重跑即可。
@@ -300,6 +305,15 @@ jobs:
       - name: 解析并校验版本
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" != v* ]]; then
+            # 手动触发（workflow_dispatch）没有 tag：按 Cargo.toml 的版本出包，
+            # 不做三方一致性校验（那是发版前的守门人）。
+            VERSION=$(awk '/^\[workspace.package\]/{p=1;next} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+            echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+            echo "BASE=$VERSION" >> "$GITHUB_ENV"
+            echo "手动触发：按 Cargo.toml 的 $VERSION 出包（不校验 tag，不发布）"
+            exit 0
+          fi
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           BASE="${VERSION%%-*}"
@@ -408,6 +422,15 @@ jobs:
       - name: 解析并校验版本
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" != v* ]]; then
+            # 手动触发（workflow_dispatch）没有 tag：按 Cargo.toml 的版本出包，
+            # 不做三方一致性校验（那是发版前的守门人）。
+            VERSION=$(awk '/^\[workspace.package\]/{p=1;next} p && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)
+            echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+            echo "BASE=$VERSION" >> "$GITHUB_ENV"
+            echo "手动触发：按 Cargo.toml 的 $VERSION 出包（不校验 tag，不发布）"
+            exit 0
+          fi
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           BASE="${VERSION%%-*}"
