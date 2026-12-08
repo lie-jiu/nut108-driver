@@ -22,6 +22,10 @@ tokio = { version = "1", features = ["time", "sync", "macros"], optional = true 
 
 # Tauri 只在显式开 feature 时编译：本机工具链未就绪时仍能构建其余 crate。
 # 不再需要 `tray-icon` / `image-png`：托盘已归后台服务（nut108d）。
+# feature 留空是刻意的：tauri 2.13 的 default 已含 `wry` / `x11` / `dbus`，
+# 而 **`wayland` 根本不是 tauri 2.13 的 feature**（tao 0.38 的 wayland 后端
+# 在 Linux 上无条件编译，由运行期 `GDK_BACKEND` 选）。写 `features = ["wayland"]`
+# 会直接报「tauri 没有这个 feature」，计划 §4.1 那条要按这里改。
 tauri = { version = "2.13", optional = true , features = [] }
 # 方案导入/导出/恢复用系统原生文件对话框（M5 取代「手填路径」）。
 # 关掉默认的 gtk3 后端：v0.1 只发 Windows，开着会让 rfd 拉 gtk-sys 0.18，
@@ -29,6 +33,15 @@ tauri = { version = "2.13", optional = true , features = [] }
 tauri-plugin-dialog = { version = "2", default-features = false, optional = true }
 
 # M7 开机自启只写 HKCU Run 项；winreg 已在依赖树里，显式声明避免靠传递依赖。
+
+# Linux 必须在同一个依赖上追加 `xdg-portal`：rfd 走 XDG Desktop Portal 弹对话框，
+# 完全不碰 GTK（gtk3 后端会和 tauri 的 gtk 0.19 撞 links="gtk-3"）。
+# 写成 target 表而不是直接改上面那行，是为了让 **Windows 的 feature 图逐字节不变**——
+# Cargo 会把两张表的 feature 按平台合并，`dep:tauri-plugin-dialog` 依旧由 `tauri`
+# feature 打开，两处都要 `optional = true`。
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"], optional = true }
+
 [build-dependencies]
 # build script 只在开启 tauri feature 时调用它；否则整个 GUI 不参与编译。
 # 设为 optional 并并入 tauri feature：默认构建不编译它，也不会触发 unused 误报。
