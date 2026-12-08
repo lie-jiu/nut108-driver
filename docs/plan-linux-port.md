@@ -1,7 +1,8 @@
 # Linux 适配实施计划（v0.4.0）
 
 > 拟定日期：2026-12-08 · 状态：**实施中** —— S0 已通过（**D0 = A**，见 `docs/baseline/linux-s0-results.md`）；
-> S1 骨架与 S4 后端已落地；S2 权限与 IPC 端点进行中
+> S1 骨架、S2（权限/端点）、S3（生命周期/自启/平台字段）、S4 后端均已落地；
+> 待真机复验：S2 的读写回环、S3 的 `systemctl --user stop`、S4 的 fps
 > 依据：`docs/linux-port-research.md`（静态审计 + 方案比选）
 > 一句话：**先花 1 天证伪「hidraw 33 字节写」，再按「能编译 → 能连键盘 → 能干净退出 → 能听声 → 能装包」推进。**
 > 每个阶段独立可交付、独立可回退；Windows 发布线一行都不能退步。
@@ -381,6 +382,14 @@ park_until_shutdown(&daemon);                       // 不再无条件 park_fore
 - `web/src/types`（或 `store/app.ts` 里 `Bootstrap` 类型定义）补字段；`web/src/api/mock.ts:442` 的 `get_bootstrap` **必须同步补** `platform`，否则 `tools/ui-smoke.mjs` 的 59 项冒烟会因字段缺失走错分支；
 - `web/src` 在 bootstrap 响应里读 `platform`，`SettingsDrawer.tsx` 的 `:256` / `:329` / `:334` 三处文案按 `platform === "windows"` 切；
 - 权限说明块 Linux 版改写为"规则文件路径 + 重新加载命令"。
+
+> **落地记录（2026-12-08）**：`service::lifecycle::shutdown` 已抽出并接管四个入口
+> （托盘 / RPC / `--stop` / 信号），带 `AtomicBool` 幂等与 3 s 看门狗；Linux 的
+> `park_forever` 换成 `park_until_shutdown`，信号在 `serve()` 里用
+> `tokio::signal::unix` 注册。`bootstrap` 增加 `platform` 字段，前端只有设置抽屉的
+> 自启说明按平台切。systemd unit 见 `packaging/linux/nut108d.service`。
+> **本机实测**：`timeout -s TERM/-s INT` 均走完清理，退出后
+> `$XDG_RUNTIME_DIR/nut108/` 无残留 socket。
 
 ### 6.5 验收
 
