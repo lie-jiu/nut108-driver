@@ -84,6 +84,8 @@ export function DfuPanel() {
   const info = useApp((state) => state.dfuInfo);
   const progress = useApp((state) => state.dfuProgress);
   const busy = useApp((state) => state.busy);
+  // 只在"进 DFU 提示"那一句里用：Linux 不需要 Zadig，别让用户去找 WinUSB。
+  const onLinux = useApp((state) => state.platform) === "linux";
   const catalog = useApp((state) => state.firmwareCatalog);
   const latestFirmware = useApp((state) => state.firmwareLatest);
   const firmwareLatestError = useApp((state) => state.firmwareLatestError);
@@ -390,7 +392,9 @@ export function DfuPanel() {
         >
           进 DFU：USB 有线连着，直接按 <span className="num">Fn + 右 Shift + Esc</span>，灯全灭即成功
           <span className="text-faint">
-            （不用拔线、不用断电；Windows 认不出这台 DFU 键盘是正常的，见右侧 ②）。
+            {onLinux
+              ? "（不用拔线、不用断电；Linux 免驱动，只要 udev 规则在，见右侧 ②）。"
+              : "（不用拔线、不用断电；Windows 认不出这台 DFU 键盘是正常的，见右侧 ②）。"}
           </span>
         </p>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 
+import { useApp } from "../../store/app";
 import { DfuPanel } from "./DfuPanel";
 
 /** 引导里的一条：标题 + 正文（正文可含强调）。 */
@@ -32,10 +33,16 @@ function Step({
  * 挤在配置坞里既放不下引导，也容易和日常的休眠/灯色写入混在一起。
  *
  * 左列是操作面板（一键更新 / 一键还原 / 高级选项），右列「准备清单」写清楚
- * 三件最常卡住人的事：进 DFU 的按键、**Windows 认不出 DFU 键盘是正常的**、
+ * 三件最常卡住人的事：进 DFU 的按键、**第二件按平台分叉**（Windows 认不出 DFU
+ * 键盘是正常的、要 Zadig 绑 WinUSB；Linux 免驱动、只要 udev 规则在）、
  * 以及怎么退出与刷完怎么自检。
  */
 export function DfuPage() {
+  // DFU 的"要不要绑驱动"是唯一分平台的一步：Windows 要 Zadig 绑 WinUSB，
+  // Linux 免驱动（只要 udev 规则里的 usb 那条在）。拿 platform 切这一段，
+  // 旧后端没有该字段时按 Windows 呈现，与 0.3.x 一致。
+  const onLinux = useApp((state) => state.platform) === "linux";
+
   // 配置坞在这一页是卸载状态，`--toast-offset` 会停在上一页的坞高上，Toast 会飘在半空；
   // 进页面时压到底部，离开时交回（Dock 重新挂载后会自己再写一次）。
   useEffect(() => {
@@ -100,6 +107,27 @@ export function DfuPage() {
               </ol>
             </section>
 
+            {onLinux ? (
+              <section className="flex flex-col gap-1.5" data-testid="dfu-guide-linux">
+                <h3 className="text-xs text-ink">② Linux 免驱动，但需要 udev 规则</h3>
+                <p className="text-xs leading-relaxed text-faint">
+                  DFU 模式下键盘是 <span className="num">342D:DFA0</span>，走纯 usbfs，
+                  <span className="text-ink-2">不需要 Zadig、不需要绑 WinUSB</span>
+                  ——那是 Windows 独有的麻烦。用 <code>lsusb | grep 342d</code> 能看到
+                  <span className="num"> 342d:dfa0 </span>就说明进对了。
+                </p>
+                <p className="text-xs leading-relaxed text-faint">
+                  唯一的前提是 udev 规则里的 usb 那一条（
+                  <code>/usr/lib/udev/rules.d/70-nut108.rules</code>）：deb / rpm 装包时已随包
+                  安装，AppImage 或源码运行需要自己装一次。
+                </p>
+                <p className="text-xs leading-relaxed text-faint">
+                  状态一直是「未检测到」而不是报权限错误，多半是规则装完没生效：跑一次
+                  <code> sudo udevadm control --reload &amp;&amp; sudo udevadm trigger --subsystem-match=usb</code>
+                  ，再拔插一次键盘。
+                </p>
+              </section>
+            ) : (
             <section className="flex flex-col gap-1.5" data-testid="dfu-guide-win">
               <h3 className="text-xs text-ink">② Windows 不会自动认这台 DFU 键盘</h3>
               <p className="text-xs leading-relaxed text-faint">
@@ -119,9 +147,10 @@ export function DfuPage() {
               </p>
               <p className="text-xs leading-relaxed text-faint">
                 必须核对 PID：绑成 <span className="num">342D:E554</span>（键盘本体）会让应用模式失效。
-                绑定按设备实例记录，换 USB 口或换机器可能要重绑；Linux 侧免驱动。
+                绑定按设备实例记录，换 USB 口或换机器可能要重绑。
               </p>
             </section>
+            )}
 
             <section className="flex flex-col gap-1.5" data-testid="dfu-guide-exit">
               <h3 className="text-xs text-ink">③ 退出与收尾</h3>
