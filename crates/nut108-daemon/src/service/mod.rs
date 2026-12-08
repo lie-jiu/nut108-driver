@@ -10,6 +10,7 @@ pub mod device;
 pub mod dfu;
 pub mod firmware;
 pub mod keymap;
+pub mod lifecycle;
 pub mod lighting;
 pub mod macros;
 pub mod profile;

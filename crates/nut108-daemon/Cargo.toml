@@ -23,7 +23,9 @@ nut108-audio = { path = "../nut108-audio" }
 nut108-dfu = { path = "../nut108-dfu" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+# `signal` 是 Linux 退出路径的硬需求：不接 SIGTERM，`systemctl stop` 会直接杀进程，
+# 律动线程不 join、`0x26` 发不出去，键盘停在最后一帧。
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal"] }
 
 # 托盘只在 Windows 上编。tao 只用来跑一个消息循环，永不创建窗口；
 # 关掉 tray-icon 的默认特性，避免把 Linux 的 libappindicator 拉进来。

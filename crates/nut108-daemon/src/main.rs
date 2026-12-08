@@ -127,9 +127,19 @@ fn main() -> ExitCode {
 
 /// 常驻路径。永不返回。
 fn run(args: Args) -> ! {
+    // Windows 的 "tray" 是真实的托盘图标；Linux 上根本没有托盘，
+    // 打 `tray=true` 只会让排障的人去找一个不存在的图标。
+    #[cfg(windows)]
     diag::info(format!(
         "nut108d {VERSION} 启动（portable={}，autostart={}，tray={}）",
         args.portable, args.autostart, !args.no_tray
+    ));
+    #[cfg(not(windows))]
+    diag::info(format!(
+        "nut108d {VERSION} 启动（portable={}，autostart={}，platform={}，tray=none）",
+        args.portable,
+        args.autostart,
+        std::env::consts::OS
     ));
 
     let endpoint = transport::endpoint(args.portable);
@@ -163,13 +173,11 @@ fn run(args: Args) -> ! {
     #[cfg(not(windows))]
     {
         let _ = args.no_tray;
-        let daemon = build_daemon(
-            args.portable,
-            endpoint_text,
-            Box::new(|| std::process::exit(0)),
-        );
-        spawn_runtime(daemon, endpoint, args.autostart);
-        park_forever()
+        // 回调留空：Linux 上没有托盘循环要唤醒，退出由 `service::lifecycle` 自己
+        // 跑完清理后 `exit(0)`。给 `process::exit` 会绕过清理，正是这次要修的 bug。
+        let daemon = build_daemon(args.portable, endpoint_text, Box::new(|| {}));
+        spawn_runtime(daemon.clone(), endpoint, args.autostart);
+        park_until_shutdown(&daemon)
     }
 }
 
@@ -202,7 +210,22 @@ fn build_daemon(
     }
 }
 
+#[cfg(windows)]
 fn park_forever() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
+/// Linux 的主线程：等信号，等不到就一直睡。
+///
+/// 实际收信号的是 tokio 侧（`serve()` 里注册了 SIGTERM/SIGINT），这里只需要
+/// 别让主线程返回——`run()` 是 `-> !`，主线程一退出进程就没了，而清理可能还在跑。
+/// **不要**把 `park_forever` 直接改成这个：Windows 的 `--no-tray` 路径依赖
+/// `park_forever` 的语义（它只等待，不参与退出决策）。
+#[cfg(not(windows))]
+fn park_until_shutdown(daemon: &Arc<Daemon>) -> ! {
+    let _ = daemon;
     loop {
         std::thread::park();
     }
@@ -244,6 +267,10 @@ async fn serve(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool) -> Resu
     let mut server = Server::bind_endpoint(endpoint).await?;
     diag::info(format!("IPC 就绪：{}", server.endpoint()));
     spawn_heartbeat(daemon.clone());
+    // 信号入口必须在这里注册：`tokio::signal` 要运行在运行时上下文里，
+    // 而主线程已经留给 park 了。
+    #[cfg(unix)]
+    spawn_signal_watch(daemon.clone());
     // 常驻进程自己把设备连上：登录后不需要开窗口就该是「设备就绪」。
     // 失败只试一次——界面/CLI 占着设备时反复重试只会刷日志，用户点连接会再触发。
     let connect_target = daemon.clone();
@@ -324,6 +351,50 @@ fn spawn_heartbeat(daemon: Arc<Daemon>) {
             ticker.tick().await;
             daemon.publish(event::HEARTBEAT, &daemon.info());
         }
+    });
+}
+
+/// 接住 `SIGTERM` / `SIGINT`，走统一退出序列。
+///
+/// 不接的话 `systemctl stop` 的默认动作是直接杀进程：律动采集线程不会被 join，
+/// `0x26` 也发不出去，键盘就停在最后一帧上亮着——这是 Linux 上**必现**的问题，
+/// 也是 `TimeoutStopSec=5` 存在的理由。
+///
+/// `SIGHUP` 不接：终端断开不代表用户要停键盘，交给默认行为（进程退出）反而更省心。
+#[cfg(unix)]
+fn spawn_signal_watch(daemon: Arc<Daemon>) {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    tokio::spawn(async move {
+        let mut terminate = match signal(SignalKind::terminate()) {
+            Ok(stream) => stream,
+            Err(error) => {
+                diag::warn(format!(
+                    "注册 SIGTERM 失败，systemctl stop 可能卡帧：{error}"
+                ));
+                return;
+            }
+        };
+        let mut interrupt = match signal(SignalKind::interrupt()) {
+            Ok(stream) => stream,
+            Err(error) => {
+                diag::warn(format!("注册 SIGINT 失败：{error}"));
+                return;
+            }
+        };
+
+        let reason = tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        };
+        diag::info(format!("收到 {reason}"));
+
+        // 清理会 join 采集线程（阻塞），不能占死 tokio worker。
+        let target = daemon.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::service::lifecycle::shutdown(&target, reason);
+        })
+        .await;
     });
 }
 

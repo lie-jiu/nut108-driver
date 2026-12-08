@@ -189,15 +189,14 @@ fn spawn_ui(portable: bool) {
 /// 退出。P3 起在这之前插入：停律动 → 发 `0x26` → 关监听 → 放租约，
 /// 并挂 3 s 看门狗兜底（actor 卡在阻塞式 HID 读时主线程的清理可能走不完）。
 fn shutdown_and_exit(daemon: &Arc<Daemon>, code: i32) -> ! {
-    // 先告诉界面一起退：它关着的话会在 500 ms 后重连并把守护进程重新拉起，
-    // 用户看到的就是「点了退出，托盘又回来了」。
-    daemon.announce_quit();
-    // 律动在跑时必须先 join 采集线程并补发 `0x26` 交还灯效，否则键盘会停在
-    // 最后一帧上亮着——用户点了「退出」，键盘却还在闪，是最难解释的那种 bug。
-    crate::service::rhythm::stop(daemon);
-    crate::service::rhythm::stop_led_preview(daemon);
-    diag::info(format!("退出，code={code}"));
-    std::process::exit(code);
+    // 清理序列只有一份，见 `service::lifecycle`：announce_quit → rhythm::stop
+    // → stop_led_preview → request_shutdown → exit。托盘以前自己抄了一遍，
+    // 两份迟早会走偏（漏一次 `0x26` 就是「退出后键盘还亮着」）。
+    //
+    // `code` 保留在签名里是因为调用点按事件来源传了不同值；现在统一由
+    // lifecycle 决定退出码（0），异常退出走 `process::exit(1)` 的初始化失败路径。
+    let _ = code;
+    crate::service::lifecycle::shutdown(daemon, "tray");
 }
 
 /// 生成 32×32 托盘图标：圆角方块 + 三根键位横条。
