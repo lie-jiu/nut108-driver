@@ -583,6 +583,11 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
   `continue-on-error`：Linux 出包失败**不阻断** Windows 发版（缺的资产由
   `fail_on_unmatched_files: false` 放行），但失败态在 run 里看得见。
 
+> **踩过的坑**：`cargo check --all-targets` 会把 **examples** 也拉到目标平台上编译。
+> `examples/linux_probe.rs` 里直接写了 `std::os::unix::fs::PermissionsExt`，
+> Windows job 因此报 E0433（2026-12-08 PR #1 首跑）。平台专属的 example 必须两端都能编：
+> 把 unix 调用收进 `#[cfg(target_os = "linux")]` 的小函数，`main` 在别的平台上打一行提示就返回。
+
 本地（有 GTK dev 头的机器）等价命令：
 
 ```bash
