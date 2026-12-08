@@ -26,6 +26,17 @@ use serde::Serialize;
 
 use crate::app::Daemon;
 
+#[cfg(target_os = "linux")]
+use nut108_audio::pulse::PulseLoopback as Backend;
+/// 采集后端。
+///
+/// 两个平台的接口面**同名同形**（`open` / `list_render_devices` /
+/// `default_render_device_id` / `device_id` / `Capture`），所以下面整条采集循环
+/// 只认这个别名，一行平台判断都不用写。macOS 没有后端（`Backend` 未定义），
+/// 与 v0.3 的现状一致：律动只在 Windows / Linux 可用。
+#[cfg(windows)]
+use nut108_audio::wasapi::WasapiLoopback as Backend;
+
 /// 律动状态（前端 `RhythmStatus` 的逐字段契约）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RhythmStatus {
@@ -348,11 +359,11 @@ pub fn rhythm_running(daemon: &Daemon) -> bool {
     lock_rhythm(daemon).is_some()
 }
 
-/// 枚举可选的输出回环设备。非 Windows 返回错误，由 UI 禁用选择器。
+/// 枚举可选的输出回环设备。没有采集后端的平台返回 `audio` 错误，由 UI 禁用选择器。
 pub fn devices() -> Result<Vec<RhythmDeviceInfo>, ApiError> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        let devices = nut108_audio::wasapi::WasapiLoopback::list_render_devices()
+        let devices = Backend::list_render_devices()
             .map_err(|error| ApiError::new("audio", error.to_string()))?;
         Ok(devices
             .into_iter()
@@ -363,9 +374,9 @@ pub fn devices() -> Result<Vec<RhythmDeviceInfo>, ApiError> {
             })
             .collect())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
-        Err(ApiError::new("audio", "音乐律动仅支持 Windows WASAPI"))
+        Err(ApiError::new("audio", "音乐律动仅支持 Windows 与 Linux"))
     }
 }
 
@@ -408,7 +419,7 @@ fn publish(daemon: &Daemon, status: &RhythmStatus) {
 }
 
 /// 发一帧全黑，清掉键盘与 21 段前灯；失败留给下一帧正常错误路径处理。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn send_blank(
     client: &nut108_runtime::actor::RuntimeClient,
     plan: nut108_runtime::stream::StreamPlan,
@@ -615,9 +626,8 @@ fn rhythm_loop(args: LoopArgs) {
         }
     };
 
-    let open = || -> Result<(nut108_audio::wasapi::WasapiLoopback, nut108_audio::Processor), String> {
-        let capture = nut108_audio::wasapi::WasapiLoopback::open(device_name.as_deref())
-            .map_err(|error| error.to_string())?;
+    let open = || -> Result<(Backend, nut108_audio::Processor), String> {
+        let capture = Backend::open(device_name.as_deref()).map_err(|error| error.to_string())?;
         let processor =
             nut108_audio::Processor::new(capture.sample_rate(), capture.channels(), config)
                 .map_err(|error| error.to_string())?;
@@ -647,7 +657,7 @@ fn rhythm_loop(args: LoopArgs) {
         // 显式选了设备就锁定它；只有「跟随默认输出」才在切换端点时自动重开。
         if device_name.is_none() && last_device_check.elapsed() >= Duration::from_millis(500) {
             last_device_check = Instant::now();
-            if let Ok(current) = nut108_audio::wasapi::WasapiLoopback::default_render_device_id()
+            if let Ok(current) = Backend::default_render_device_id()
                 && current != device_id
             {
                 // 先清屏，避免旧端点最后一帧留在前灯；再换到新默认输出。
