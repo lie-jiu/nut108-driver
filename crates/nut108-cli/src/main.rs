@@ -6,18 +6,26 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// 律动子命令暂无 Linux 版本（S4 收尾时放开），这几个符号在 Linux 上先不引入，
+// 否则 `clippy -D warnings` 会因为 unused import 直接红。
+#[cfg(windows)]
+use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 
 mod dfu;
 
-use nut108_audio::{AudioConfig, Capture, Processor, full_colors};
+use nut108_audio::AudioConfig;
+#[cfg(windows)]
+use nut108_audio::{Capture, Processor, full_colors};
 use nut108_core::error::{Error, Result};
 use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};

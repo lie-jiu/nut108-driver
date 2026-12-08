@@ -18,9 +18,13 @@ nut108-core = { workspace = true }
 nut108-dfu = { path = "../nut108-dfu" }
 nut108-runtime = { workspace = true }
 clap = { workspace = true }
-ctrlc = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# 只有 Windows 版 `rhythm` 子命令用它收 Ctrl-C；Linux 侧由 SIGINT 默认行为负责，
+# 声明成平台依赖可以让 Linux 构建少一个 crate，也免掉 unused-dependency 警告。
+[target.'cfg(windows)'.dependencies]
+ctrlc = "3"
 
 [lints]
 workspace = true
