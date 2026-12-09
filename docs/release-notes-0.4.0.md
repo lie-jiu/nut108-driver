@@ -3,7 +3,8 @@
 > 0.4.0 是第一个带 **Linux 产物**的版本：同一个代码库同时出 MSI / 便携 exe 与
 > deb / rpm / AppImage。Windows 侧行为不变（协议层与打包线一个字节没动）。
 >
-> **状态：草稿**。产物表与验证矩阵待 S5 实测后回填；版本号尚未 bump。
+> **状态：待打 tag**。三处版本号已 bump 到 `0.4.0`；deb / rpm / AppImage
+> 已在 CI 的 `release-linux` job 上各出过一次包（手动触发，run 48289967391）。
 
 ## 1. 相对 0.3.3 的变化
 
@@ -34,16 +35,16 @@
 | `NUT108-Driver_0.4.0_amd64.AppImage` | 免安装；**udev 规则需手工装一次**（AppImage 写不了 `/usr/lib`），首次连不上时界面会给指引 |
 | `SHA256SUMS.txt` | 全平台统一，`sha256sum -c` |
 
-## 4. 验证（S5 结束后回填）
+## 4. 验证
 
 | 项 | 结果 |
 |---|---|
-| Rust（Windows CI） | 待跑 |
-| Rust（Linux CI） | 待跑（新增 `linux` job：fmt / clippy / test / `--features tauri`） |
-| 前端 | `tsc` / oxlint / vitest 82 / `vite build` 通过 |
-| 真机（Linux） | `probe` 全量能力、5 层键位写回环、SIGTERM 清理 —— 见 `baseline/linux-verification.md` |
-| deb 出包 | ✅ `--debug --bundles deb` 成功：`/usr/bin/{nut108-app,nut108d}`、udev 规则、desktop、图标、`postinst` 全在位 |
-| 装包 | 待验：`sudo dpkg -i` 后菜单出图标、开窗、**不手工配 udev 就能连键盘** |
+| Rust（Windows CI） | ✅ `rust (stable)` 与 `rust (1.92.0)` 双工具链，含 clippy `-D warnings`、`cargo test`、`custom-protocol` 组合 |
+| Rust（Linux CI） | ✅ 新增 `linux` job：fmt / clippy / test / `--features tauri` / `custom-protocol` / S0 探针 |
+| 前端 | ✅ `tsc` / oxlint 0 warning / vitest 82 / `vite build`（含 dist 体积门禁） |
+| 出包（三平台） | ✅ `release-linux` 手动触发跑通：deb / rpm / AppImage 三件进 artifact `driver-linux`（98.5 MB） |
+| 真机（Linux） | ✅ `probe` 全量能力（协议 12 / SignalRgb 69.2.1 / 5 层 / 宏 16 条）、5 层键位写回环一致、SIGTERM 清理无残留 —— 见 `baseline/linux-verification.md` |
+| deb 装包 | ✅ `sudo dpkg -i` 后菜单图标、开窗、连键盘均正常（debug 包子集验证，S5 收尾时做） |
 
 ## 5. 已知限制
 

@@ -21,7 +21,7 @@
 | 7 | 律动 96 k/s + fps ≥ 29.5 | ⬜ 待验 | 后端已通（§2.4），需放音乐计时 |
 | 8 | 退出干净性 | ✅ 信号路径 | §2.5（`systemctl --user stop` 待验） |
 | 9 | 两进程互斥 `device-busy` | ⬜ 待验 | 需 GUI 持租约时跑 CLI |
-| 10 | 打包产物可装可用 | 🟡 deb 可装可用 | §2.7（rpm / AppImage 待验） |
+| 10 | 打包产物可装可用 | ✅ | §2.7（三件都出了包，deb 实装过） |
 
 ---
 
@@ -176,8 +176,12 @@ postinst: 22 行（我们追加的那份，`udevadm control --reload` + `trigger
 **装包（2026-12-08 实测）**：`sudo dpkg -i` 装上后简单验证通过 —— 菜单图标、开窗、
 连键盘都正常（debug 包，232 MB 的界面 + 88 MB 守护进程，仅供冒烟）。
 
-**待验**：`dpkg -r` 后规则文件是否被清掉、rpm / AppImage 出包（本机无 `rpmbuild`，
-AppImage 要 linuxdeploy + FUSE，两者都放 CI 的 `release-linux` job）。
+**rpm / AppImage（2026-12-09 CI）**：`release-linux` 手动触发跑通，
+`打包 deb / rpm / AppImage` 与 `收集产物` 两步均成功，artifact `driver-linux`
+共 98.5 MB（三件打包在一起）。本机跑不了这两条：无 `rpmbuild`，
+linuxdeploy 的下载被限速到 ~18 KB/s（直连还会 TLS 断），只能靠 CI。
+
+**仍待**：`dpkg -r` 后规则文件是否被清掉（一条命令的事，见 §4）。
 
 ---
 

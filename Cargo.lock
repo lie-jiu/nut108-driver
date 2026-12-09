@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-app"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "nut108-ipc",
  "serde",
@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-audio"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "realfft",
  "rubato",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-cli"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-core"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-daemon"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "nut108-audio",
  "nut108-core",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-dfu"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "nusb",
  "serde",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-ipc"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "nut108-core",
  "serde",
@@ -2294,7 +2294,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-runtime"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "hidapi",
  "nut108-core",

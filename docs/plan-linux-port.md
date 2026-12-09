@@ -1,8 +1,8 @@
 # Linux 适配实施计划（v0.4.0）
 
 > 拟定日期：2026-12-08 · 状态：**实施中** —— S0 已通过（**D0 = A**，见 `docs/baseline/linux-s0-results.md`）；
-> S1 骨架、S2（权限/端点）、S3（生命周期/自启/平台字段）、S4 后端均已落地；
-> 待真机复验：S2 的读写回环、S3 的 `systemctl --user stop`、S4 的 fps
+> S0–S5 全部落地并过了 CI（含三平台出包）；S6 按计划砍掉。
+> 仍待真机复验：律动 fps、`0x2D` 回读、2.4G、DFU claim、GUI 3D 与中文字体
 > 依据：`docs/linux-port-research.md`（静态审计 + 方案比选）
 > 一句话：**先花 1 天证伪「hidraw 33 字节写」，再按「能编译 → 能连键盘 → 能干净退出 → 能听声 → 能装包」推进。**
 > 每个阶段独立可交付、独立可回退；Windows 发布线一行都不能退步。
@@ -660,4 +660,5 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
    由 Windows 的 `release` job 取回后并入同一个 Release（一个 tag 只能有一个发布者）。
    标了 `continue-on-error` + `fail_on_unmatched_files: false`：Linux 出包失败不阻断
    Windows 发版，与"Windows 发布线不能退步"一致。
-6. ⬜ 三处版本号 → `0.4.0`，**只在 rpm/AppImage 至少各出过一次包之后**做（做一次就够）。
+6. ✅ 三处版本号 → `0.4.0`（rpm / AppImage 已在 CI 各出过一次包之后才做，`3757072` 之后第一轮）。
+   连带 `Cargo.lock` 里 8 个 workspace crate 的版本一起刷新（`--locked` 才不会红）。
