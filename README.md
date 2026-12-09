@@ -81,6 +81,12 @@ uaccess 只对 seat 上的登录会话生效。想让常驻进程跟着桌面会
 systemd 用户单元：`install -Dm644 packaging/linux/nut108d.service ~/.config/systemd/user/`
 然后 `systemctl --user enable --now nut108d`（与界面里的「开机自启」二选一）。
 
+**托盘**：`nut108d` 用 StatusNotifierItem（KDE / freedesktop 规范）注册图标，
+KDE、Xfce、Cinnamon、MATE 等原生支持；**GNOME 需要装 AppIndicator 扩展**才显示。
+左键开窗口，右键菜单里的「退出」会停律动、发 `0x26` 交还灯效后再释放设备。
+托盘不显示（无桌面会话、扩展没装）时守护进程照常工作，退出用
+`nut108d --stop` 或 `systemctl --user stop nut108d`。
+
 ### 2. 连接键盘
 
 1. **USB 有线接键盘**；2.4G 也可以，但回读只有 1 Hz
@@ -90,7 +96,8 @@ systemd 用户单元：`install -Dm644 packaging/linux/nut108d.service ~/.config
 
 > [!WARNING]
 > **关窗只退出界面进程**（2026-12-06 双进程改造后）：设备会话、音乐律动与配置都在
-> `nut108d.exe` 里继续，托盘也归它。要彻底释放设备（做 DFU、跑 CLI）必须从托盘点「退出」。
+> `nut108d.exe`（Linux 为 `nut108d`）里继续，托盘也归它。要彻底释放设备（做 DFU、跑 CLI）
+> 必须从托盘菜单点「退出」；Linux 上没有托盘图标时用 `nut108d --stop`。
 >
 > GUI 和 CLI 不能同时操作设备，做 DFU 前先退出守护进程。
 

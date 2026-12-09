@@ -215,6 +215,32 @@
 （`copyFileSync` 拷 `public/draco` 时 EPERM），非代码问题，748 个模块已 transform 完成，CI 会跑。
 已知小噪音：Toast 固定在右下，会短暂盖住引导④（约 4 s 自动消失）。
 
+## 0.10 Linux 托盘（2026-12-09，真机 D-Bus 实跑）
+
+0.4.0 之前 Linux 没有托盘：`tray.rs` 只在 `cfg(windows)` 编译，界面上也没有「退出后台」，
+结果**关窗后 `nut108d` 常驻占着设备，CLI 只能 `device-busy`**，README 却说「从托盘退出」——
+在 Linux 上根本没有托盘可点。
+
+| 层 | 改动 |
+|---|---|
+| 方案 | Linux 走 **StatusNotifierItem + DBusMenu**（`ksni 0.3`，纯 Rust / zbus），**不引 GTK + libappindicator**。理由：`tao` 在 Linux 要先 `gtk::init()` 再跑 GTK 主循环，ssh / `systemd --user` / 无图形会话时直接 panic——托盘失败不该把设备服务一起带走；SNI 只是一组 D-Bus 对象，失败降级即可 |
+| `tray_linux.rs` | `Nut108Tray`：左键 `activate` 拉起界面、菜单「显示主窗口 / 状态行（灰色，Informative）/ 退出」；退出回调**丢给独立线程**跑 `service::lifecycle::shutdown`（D-Bus 任务里不能 join 律动线程再 `exit`） |
+| `tray_icon.rs`（新） | 图标像素唯一来源：`rgba()` 给 Windows `tray-icon`，`argb()` 转 ARGB32 网络字节序给 SNI。32×32 输出与改造前逐字节一致 |
+| `tray_common.rs`（新） | 两平台共用 `spawn_ui()` 与菜单状态行，避免同一个版本两套说法 |
+| `main.rs` | Linux 分支 `spawn_runtime_tray(..., !no_tray)`；托盘在 `serve()` 里 **bind 之后**创建（第二实例已退出，不会两个图标），句柄挂在 `serve` 的局部变量上活到进程结束（`ksni::Handle` 一 drop 图标就没） |
+| 降级 | `assume_sni_available(true)`：登录自启时宿主可能晚于守护进程，先占位等它回来；连不上会话总线就 WARN + 提示 `nut108d --stop`，**不退出进程** |
+
+验证（本机 Arch + 会话总线，`NUT108_IPC` 指到临时 socket，HOME 隔离）：
+- 启动日志 `托盘已创建（StatusNotifierItem）`，总线出现 `org.kde.StatusNotifierItem-<pid>-1`，
+  `RegisteredStatusNotifierItems` 里有它；
+- `dbusmenu.GetLayout` 返回 5 项：`显示主窗口` / separator / `设备：未连接`（enabled=false）/
+  separator / `退出`；
+- `org.kde.StatusNotifierItem.Activate` → 日志 `已拉起界面进程 pid=…`，界面正常握手；
+- `dbusmenu.Event(id=5, clicked)` → `开始退出：tray` → `清理完成，退出`，总线名消失；
+- `cargo test -p nut108-daemon` 62 passed（新增 8 条：图标 RGBA→ARGB、状态行、菜单结构与 id）。
+- **未验**：GNOME 需 AppIndicator 扩展（本机没有）、KDE Plasma 面板视觉、HiDPI 缩放、
+  Wayland 下左键唤起窗口的 `xdg_activation_token`（当前没传 token，KWin 可能只闪任务栏）。
+
 ## 1. 现状一句话
 
 **M0 / M1a / M1b / M2 / M3 / M4 全部完成**；M4 真机 GUI 点击写入 **5/5 通过**（改键 / 灯效 / 逐键 RGB / 宏 / 方案应用），修复轮三项 P0 真机复核通过。宏页「+ 动作」黑屏已定位并修复，用户真机复测宏可用。

@@ -60,10 +60,19 @@ M8 DFU（2026-12-02 引入）：
 | `nusb` | 0.2.9 | Apache-2.0 OR MIT | 纯 Rust USB 传输（WinUSB / usbfs / IOKit），不引入 libusb 运行时 |
 | `sha2` | 0.11.2 | Apache-2.0 OR MIT | 固件与备份的 SHA-256 校验 |
 
+Linux 托盘（2026-12-09 引入）：
+
+| crate | 版本 | 许可 | 用途 |
+|---|---:|---|---|
+| `ksni` | 0.3.8 | Unlicense | StatusNotifierItem + DBusMenu 的纯 Rust 实现：在会话 D-Bus 上注册托盘图标与菜单。**不依赖 GTK / libappindicator**，守护进程在无图形会话时也能启动 |
+| `zbus` | 5.19 | MIT | `ksni` 的 D-Bus 传输（传递依赖），走 Unix socket，不引入 libdbus C 库 |
+
 曾在计划中列出、**实际未引入**的依赖（登记以免误读为已使用）：
 `atomicwrites`（MIT）、`directories`（MIT OR Apache-2.0）、`tracing`（MIT）、
 `ts-rs`（MIT）、`insta` / `proptest`（Apache-2.0 / MIT）。前端类型目前手写在
 `web/src/api/types.ts`，与 Rust serde 输出靠 code review 对齐（见 `docs/plan.md` §12）。
+其中 `tracing` 自 2026-12-09 起会作为 `zbus` 的传递依赖出现在构建图里，但本仓库代码
+**不直接使用**它（日志仍是自己的 `diag`）。
 
 ## 3. 前端依赖（`web/`）
 

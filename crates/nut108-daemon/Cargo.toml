@@ -35,5 +35,12 @@ tray-icon = { version = "0.27", default-features = false }
 # 只读 Run 项：让界面显示的「开机自启」开关与注册表一致。
 winreg = "0.56"
 
+# Linux 托盘走 StatusNotifierItem（会话 D-Bus），不引 GTK / libappindicator：
+# 守护进程是登录即起的常驻服务，在 ssh、systemd --user、无图形会话时
+# GTK 初始化会失败，而托盘失败不该把设备服务一起带走（见 tray_linux.rs）。
+# ksni 是纯 Rust 实现（zbus），只需要运行期有会话总线。
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["tokio"] }
+
 [lints]
 workspace = true

@@ -548,6 +548,18 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
 
 ## 9. S6 托盘（可选，1.5 人天）
 
+> **已落地（2026-12-09）**，见 [HANDOFF §0.10](HANDOFF.md)。与计划的差异：
+>
+> - `ksni` 用 `tokio` feature（守护进程本来就是 tokio 运行时），不需要 `blocking`；
+> - 菜单按 **Windows 托盘对齐**：显示主窗口 / 状态行 / 退出。计划的「暂停律动」没做——
+>   两个平台的菜单必须一致，律动开关留在界面里；
+> - 状态行用 `Disposition::Informative` + `enabled=false`，与 Windows 的灰项同义；
+> - `--no-tray` 现在真的生效（`spawn_runtime_tray(..., !args.no_tray)`）；
+> - 托盘在 IPC **bind 之后**创建，第二实例不会留下第二个图标；`ksni::Handle` 挂在
+>   `serve()` 的局部变量上，活到进程结束；
+> - 见不到 `StatusNotifierWatcher` 时 `assume_sni_available(true)` 先占位等宿主回来，
+>   连不上会话总线才 WARN 并提示 `nut108d --stop`，**不退出进程**。
+
 - crate：`ksni`（纯 Rust、同步、DBus `org.kde.StatusNotifierItem` + dbusmenu、不拉 GTK/tokio）。
 - 菜单三项：打开界面 / 暂停律动 / 退出（退出调 `lifecycle::shutdown`）。
 - `--no-tray` 在 Linux 上要真的禁用（现有代码 `let _ = args.no_tray;` 是丢弃）。

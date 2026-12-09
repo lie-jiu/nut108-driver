@@ -21,6 +21,13 @@ mod rpc;
 mod service;
 #[cfg(windows)]
 mod tray;
+/// 两套托盘共用的图标 / 状态行 / 拉起界面。
+#[cfg(any(windows, target_os = "linux"))]
+mod tray_common;
+#[cfg(any(windows, target_os = "linux"))]
+mod tray_icon;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -127,14 +134,13 @@ fn main() -> ExitCode {
 
 /// 常驻路径。永不返回。
 fn run(args: Args) -> ! {
-    // Windows 的 "tray" 是真实的托盘图标；Linux 上根本没有托盘，
-    // 打 `tray=true` 只会让排障的人去找一个不存在的图标。
-    #[cfg(windows)]
+    // Windows 与 Linux 都有真实的托盘图标（实现不同：tao / StatusNotifierItem）。
+    #[cfg(any(windows, target_os = "linux"))]
     diag::info(format!(
         "nut108d {VERSION} 启动（portable={}，autostart={}，tray={}）",
         args.portable, args.autostart, !args.no_tray
     ));
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     diag::info(format!(
         "nut108d {VERSION} 启动（portable={}，autostart={}，platform={}，tray=none）",
         args.portable,
@@ -170,10 +176,21 @@ fn run(args: Args) -> ! {
         }
     }
 
-    #[cfg(not(windows))]
+    // Linux 的托盘不占主线程：图标是 tokio 侧注册的一组 D-Bus 对象。主线程照旧
+    // park 等信号，托盘创建失败也只降级成「没有图标」，不影响设备服务。
+    #[cfg(target_os = "linux")]
+    {
+        // 回调留空：没有跨线程的事件循环要唤醒，退出由托盘线程直接调
+        // `service::lifecycle`，清理后 `exit(0)`。
+        let daemon = build_daemon(args.portable, endpoint_text, Box::new(|| {}));
+        spawn_runtime_tray(daemon.clone(), endpoint, args.autostart, !args.no_tray);
+        park_until_shutdown(&daemon)
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = args.no_tray;
-        // 回调留空：Linux 上没有托盘循环要唤醒，退出由 `service::lifecycle` 自己
+        // 回调留空：没有托盘循环要唤醒，退出由 `service::lifecycle` 自己
         // 跑完清理后 `exit(0)`。给 `process::exit` 会绕过清理，正是这次要修的 bug。
         let daemon = build_daemon(args.portable, endpoint_text, Box::new(|| {}));
         spawn_runtime(daemon.clone(), endpoint, args.autostart);
@@ -232,7 +249,18 @@ fn park_until_shutdown(daemon: &Arc<Daemon>) -> ! {
 }
 
 /// 起 tokio 运行时线程并开始监听。主线程留给 tao 的消息循环。
+#[cfg(not(target_os = "linux"))]
 fn spawn_runtime(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool) {
+    spawn_runtime_with(daemon, endpoint, autostart, false);
+}
+
+/// Linux：托盘由 tokio 侧注册（StatusNotifierItem），主线程仍旧 park。
+#[cfg(target_os = "linux")]
+fn spawn_runtime_tray(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool, tray: bool) {
+    spawn_runtime_with(daemon, endpoint, autostart, tray);
+}
+
+fn spawn_runtime_with(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool, tray: bool) {
     let spawned = std::thread::Builder::new()
         .name("nut108d-ipc".into())
         .spawn(move || {
@@ -248,7 +276,7 @@ fn spawn_runtime(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool) {
                 }
             };
             runtime.block_on(async move {
-                if let Err(error) = serve(daemon, endpoint, autostart).await {
+                if let Err(error) = serve(daemon, endpoint, autostart, tray).await {
                     // 监听失败最常见的原因是「已有守护进程占着端点」。
                     // 那不是错误，第二实例直接安静退出即可。
                     diag::warn(format!("IPC 监听失败，按已有实例处理：{error}"));
@@ -263,9 +291,31 @@ fn spawn_runtime(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool) {
     }
 }
 
-async fn serve(daemon: Arc<Daemon>, endpoint: Endpoint, autostart: bool) -> Result<(), IpcError> {
+async fn serve(
+    daemon: Arc<Daemon>,
+    endpoint: Endpoint,
+    autostart: bool,
+    tray: bool,
+) -> Result<(), IpcError> {
     let mut server = Server::bind_endpoint(endpoint).await?;
     diag::info(format!("IPC 就绪：{}", server.endpoint()));
+
+    // 托盘放在 bind 之后：已有实例占着端点时上面已经退出了，不会留下两个图标。
+    // 建图标可能要等 D-Bus（宿主没起来时最长到调用超时），所以丢进任务里，
+    // 不让它拖慢 accept 循环；句柄活在任务里、任务永远 pending——
+    // `ksni::Handle` 一 drop 图标就消失，进程退出时随运行时一起回收。
+    // 创建失败只降级成「没有托盘」，日志里给 `--stop` 的退出方式，不 `exit`。
+    #[cfg(target_os = "linux")]
+    if tray {
+        let daemon = daemon.clone();
+        tokio::spawn(async move {
+            let _tray = crate::tray_linux::start(daemon.clone(), daemon.portable()).await;
+            std::future::pending::<()>().await;
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = tray;
+
     spawn_heartbeat(daemon.clone());
     // 信号入口必须在这里注册：`tokio::signal` 要运行在运行时上下文里，
     // 而主线程已经留给 park 了。
