@@ -236,201 +236,40 @@ VIA 的 KLE 定义里有一项 `3,12\n\n\n0,1`：ISO Enter 布局的备用键，
 
 拾音灯的主机侧预览依赖 v0.2 的音频推流（`nut108-audio` 目前只有常量），本轮不做。
 
-## 9. 2026-12-02 单页工作台重构
+## 9. 结构演进
 
-启动即渲染 3D 键盘，设备连接与画布解耦；未连接时用构建期打包的 `FALLBACK_LAYOUT`
-照常显示模型与灯效预览，顶栏保留「连接键盘」，没有连接向导或阻断弹窗。全部功能叠加在
-同一个主视图上，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除。
+单页工作台的形态没变：3D 键盘常驻、不做页面跳转、所有写操作统一走
+「本地草稿 → 差异摘要 → 确认 → 进度 → 结果」。变的是外壳，前后两轮；当前结构以 §10 为准。
 
-### 9.1 结构
-
-```
-App
-├── WorkspaceBar        品牌 · 设备状态（连接徽章）· 连接/断开 · 设置入口
-├── main.workspace
-│   ├── KeyboardStage   3D 常驻（懒加载 + WebGL 失败回退 2D）
-│   ├── KeyInspector    选中键功能列表（右侧滑入）
-│   └── LightingBar     底部常驻灯效栏
-├── MacroDrawer         默认折叠为 36px 细栏，展开覆盖灯效栏
-├── SettingsDrawer      五个分区：通用 / 配置管理 / 开机自启 / 关于 / 开源说明
-├── ConfirmDialog       写设备确认 + WriteWarning（官方页面占用提示，默认折叠）
-└── Toast
-```
-
-- `store/workspace.ts`（`useWorkspace`）只管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，
-  与设备数据的 `store/app.ts` 分离；偏好写 `localStorage["nut108.workspace"]`。
-- 灯效统一口径：`LightingModeKey = effect:<n> | "rhythm" | "paint"`；
-  `lib/lightingModes.ts` 的 `allLightingModes()` 只供底部灯效栏使用，
-  设备当前效果不在官方 16 项里时自动补一项「设备效果 N」。
-- 写设备仍全部走 `useConfirm`；官方页面占用提示由 `ConfirmDialog` 统一渲染成可折叠的
-  `WriteWarning`（默认一行「写入前请关闭官方网页驱动」，展开才是全文），
-  各调用点只写本次改动范围。取消路径零写命令。
-
-### 9.2 交互约定
-
-- **灯效模式互斥**：底栏只渲染当前模式的一份配置。单色常量只有颜色/亮度；
-  音乐律动只有音频参数与频谱；单键上色只有画笔与逐键面板；动态效果才显示速度。
-  切模式时旧配置整块卸载，不置灰、不残留。
-- **律动入口**：底栏「常用」分组的「音乐律动」标签（`rhythm`），不再是导航页或跳转入口。
-  `?mode=rhythm` 可直达，模式本身持久化在 `localStorage["nut108.workspace"].lightingMode`；
-  回环设备枚举只在切到该模式时触发，避免拖慢首屏 3D。启停/暂停/保存参数与
-  21 段频谱都在底栏就地操作；开机自启与启动模式在设置抽屉「开机自启」分区。
-- **动态灯效折叠**：底栏「动态」分组默认收起，点分组按钮展开/收起，偏好写
-  `nut108.workspace.effectsExpanded`；`?effects=0|1` 可强制折叠状态，便于截图与冒烟。
-  当前模式本身是动态效果时，折叠态按钮直接显示该效果名，不会让人找不到当前模式。
-- **方向键装饰灯**：画布上不放快捷入口；切档与调亮度只在底栏「装饰灯」弹层里操作，
-  避免热区遮挡键帽与聚焦视角。这两组灯由 D2 外部灯控芯片驱动、不在 130 颗逻辑灯里，
-  3D 预览默认示意青色，可从弹层切到青/红/绿/蓝/紫/白/关（仅本地示意、不写设备），
-  不跟随 RGB 记录（否则「填充全部」会让人误以为把装饰灯也上色了）。
-- **连接徽章（固件 69.1.0+）**：顶栏按 `0x2E` 显示 `USB 有线` / `2.4G · 78%` /
-  `蓝牙（不支持）`，2 s 轮询一次、失败静默；USB 有线不显示电量（无线模块不在线，
-  固件值是初值 100），电量只在无线已连接时可信。
-- **读取灯色（固件 69.1.0+）**：底栏顶部「灯色」弹层里的「读取灯色」走 `0x2D` 读 130 颗
-  当前实际颜色，渲染成只读色条；不写设备、不进 Profile。律动推流中按钮禁用——
-  15 包查询会把推流拉出明显空档。
-- **选中键**：3D 由 `CameraRig` 每帧跟随 `nut-key-<keyIndex>` 的世界坐标平滑拉近；
-  注视点按右侧检查器宽度（358px + 16px 边距）沿屏幕右方向偏移半个面板宽，键帽因此落在
-  左侧剩余区域的中心，不会被面板遮住。`autoFocus` 关闭时只打开右侧列表。面板标题直接显示
-  当前功能名（去掉 `KC_` 前缀），副标题标注「键位 N · 第 L 层 · 矩阵 M」；「默认键码」行保留
-  十六进制值与一键恢复。层标签统一 **0 基**，第 0 层即基础层。
-- **宏抽屉**：折叠条始终在最底部；展开时面板从底部升起并盖住灯效栏，灯效栏不卸载、
-  状态不变。宏编辑状态与灯效草稿互不影响。
-- **设置**：右侧统一抽屉，左侧分区导航 + 右侧就地编辑行；配置管理复用方案、导入导出、
-  备份恢复、休眠与重置；开机自启含当前用户 Run 项的权限说明；关于与开源说明含版本、
-  作者、致谢、GPL-3.0-or-later、源码地址与使用条款。
-
-### 9.3 验收
-
-`tools/ui-smoke.mjs` 在 mock 设备上跑 **59 项**断言，覆盖：启动自动连接且只读一次数据、
-单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与动态折叠、画布无快捷灯效按钮、宏抽屉覆盖关系、
-设置五分区、开机自启保存、律动 21 段频谱与启停/暂停（包/s 归零）、断开后主视图不空白、未连接 3D 全景、
-读色 130 颗、实时预览徽章（律动镜像 / 固件回读两源）、装饰灯预览色板、确认框官方页面提示。
-命令（dev server + headless Chrome + 冒烟；冒烟在仓库根目录执行，`tools/ui-smoke.mjs` 不在 `web/` 下）：
-
-```bash
-cd web && pnpm dev &       # vite 监听 1420
-"/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu \
-  --remote-debugging-port=9224 --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
-CHROME_PID=$!
-node tools/ui-smoke.mjs 9224 .workbuddy    # 59/59
-kill $CHROME_PID                           # 按 PID 收尾，别用 taskkill /IM chrome.exe
-```
-
-### 9.4 2026-12-03 UI 修整
-
-一轮面向「看得清、读得懂、不误导」的整理，不改协议与业务逻辑。
-
-**显示错误**
-- 方案列表时间：`updated_at` 是 UTC，原实现直接删 `T`/`Z` 显示，比北京时间慢 8 小时；
-  改为 `toLocaleString("zh-CN")`。
-- 层号 0 基 / 1 基混用：层按钮 0–4、确认框「第 layer+1 层」、默认键码「第 0 层」三处不一致，
-  统一为 0 基。
-- 宏抽屉硬编码「编辑 16 条宏」，改为 `macros.count`。
-- 画布提示还写着「方向键上方的灯点可快速切换灯效」，该热区早已移除，改为指向底栏。
-- 灯效栏徽章只显示「设备效果 43」裸数字，改为映射 `LIGHTING_EFFECTS` 的中文名。
-- 未连接时顶栏「未连接 · 未连接也可预览 3D 模型」重复。
-
-**可读性**
-- `--faint` 从 `#6f6e76` 提到 `#8a8992`：原色在面板底色上仅约 3.3:1，却大量配 8–9.5px 字号；
-  现约 4.6:1（AA 正文）。
-- 灯效栏小字整体上调 1px；`spectrum-index` 6.5px → 9px。
-- `@media (max-height: 700px)` 不再隐藏 `.lb-stats`（律动 fps/包/s 是运行反馈），只隐藏静态说明。
-
-**布局**
-- `.lb-effect` 固定 4 列，但单色常亮不渲染速度块 → 第 4 列空置；新增 `.is-three-col` 三列均分，
-  并在 1180 / 700 断点回落 2 / 1 列。
-- 律动栏 248px 高装不下 4 个滑条（desat 贴底被裁）：`--lighting-h` 提到 288px，
-  并把 desat 从「音频响应」移到「频谱塑形」（3+4 分布）。
-- 频谱柱加淡色轨道，停止时不再像一条虚线；compact 频谱改为撑满块高。
-
-**颜色控件**
-- 色相 / 饱和度 / 亮度滑条原为纯灰轨道，只能盲调；改为色相彩虹、饱和度灰→当前色相、亮度暗→亮。
-- **Mantine 9 的坑**：Slider 轨道底色画在 `.mantine-Slider-track::before` 上，
-  `styles={{ track: { background } }}` 会被伪元素盖住（computed style 显示渐变、渲染仍是纯色），
-  只能写 CSS 覆盖 `::before` 并把 `bar` 设透明。见 `styles.css` 的 `.is-hue` / `.is-sat` / `.is-bright`。
-
-**输入控件**
-- Mantine 暗色默认输入框边框 `rgba(255,255,255,0.14)`，在 `#202126` 面板上约 1.3:1，看不出是输入框。
-  改为「背景比面板更深 + 0.22 描边」，悬停 0.34，聚焦用 accent + 柔光；禁用态单独降一档。
-  下拉面板与开关轨道同步提亮。搜索框原先的局部覆盖（0.08）已删除。
-
-**文案**
-- 去掉开发口吻：「切换模式不会残留旧控件」「索引与推流一致（0–129）」「50 ms / 100 ms 脉冲」等。
-- 「去白 desat」→「去饱和 desat」（固件 `saturation = 0.97 - 0.70*desat*value`，确实是降饱和）。
-- 「恢复默认应用设置」→「重置律动与自启」，避免与律动栏的「恢复默认」混淆。
-- 休眠输入加「分钟」后缀；「键 42」统一为「键位 42」，「矩阵」统一为「矩阵槽位」。
-
-**清理**
-- 删除 `pages/*`（5 个文件）、`components/Shell.tsx`、`components/PaneShell.tsx`：三者构成
-  完整死代码闭环，`App` 不引用，删后 `tsc` 直接通过。
-- 新增 `components/WriteWarning.tsx`，把每个确认框重复的整段官方页面提示收成一行可展开。
-  冒烟断言读 `textContent`，`<details>` 收起时仍在 DOM，故不受影响（**不要改成 `innerText`**）。
-
-### 9.5 视觉规范（2026-12-03）
-
-界面外观的一次整体规范，不动协议与业务逻辑。改造计划、逐项验收与偏差见
-[design-refresh-plan.md](design-refresh-plan.md) §10。
-
-**主题**
-- 两套暗色：**石墨冷光**（默认，冷灰铝壳 + 青绿高光）、**琥珀终端**（暖棕底 + 琥珀高光）。
-  明色「白纸」本轮没做，token 位置已预留。
-- 单一数据源 `web/src/lib/theme.ts`：两套 palette + 对比度/混色/accent 派生。
-  `styles.css` 的 `:root`（石墨）与 `[data-theme="amber"]` 必须与它逐条一致，
-  `theme.test.ts` 会读 CSS 校验 —— **改色必须两边一起改**，否则单测失败。
-- 入口：设置 → 通用 → 界面主题（4 色小卡预览）；偏好存
-  `localStorage["nut108.workspace"].themeId`，非法值回退 `graphite`。
-  `main.tsx` 在 React 挂载前写 `document.documentElement.dataset.theme`，首屏不闪。
-  `?theme=amber` 强制主题，只用于截图/排障，不写回偏好。
-- 不随主题变化（硬件事实，见 plan §2.1）：`--success/--warning/--error/--live`
-  这些设备状态语义色、方向键装饰灯默认青色、键帽中性灰。
-
-**token 分层**（都定义在 `:root`，琥珀块只覆盖颜色段）
-
-| 层 | 变量 | 约定 |
+| 时间 | 外壳 | 关键变化 |
 |---|---|---|
-| 颜色 | `--bg/--panel/--text/--accent/--selection/--case-*/--light-*/--bar-idle-*` | 选中语义（`--selection`）独立于品牌色（`--accent`） |
-| 字号 | `--fs-1..8` = 12/13/14/16/18/20/24/32，`--fs-eyebrow` = 11 | 正文 ≥12px；11px 只给全大写 eyebrow，字距 ≥0.14em |
-| 间距 | `--sp-1..6` = 4/8/12/16/24/48 | 4/8 节奏 |
-| z 轴 | `--z-key/hint/toolbar/inspector/chip/bar/topbar/macro/drawer/dialog/toast` | 焦点控件不得被上层遮挡 |
-| 动效 | `--dur-fast/base/enter/exit` + `--ease-out/standard` | exit ≈ enter 的 60–70%，只动 transform/opacity |
+| 2026-12-02 | 顶栏 + 底栏灯效条 + 右侧检查器 | 单页化，选中键面板从右侧滑入，宏是底部抽屉 |
+| 2026-12-03 ~ 08 | 顶栏 + 模式导航 + 底部配置坞 | 拆成 8 个一级上下文，宏抽屉并入「宏」上下文，刷机独立成页 |
+| 2026-12-09 | 同上 + 统一容器与坞高 | 内容居中容器（`--shell-max: 1360px`）、坞高全上下文统一 `--dock-h: 224px`、改键面板并入配置坞、3D 特写居中 |
 
-**字体**
-- 本地打包（`@fontsource`），构建后零外部字体请求：Fira Sans（正文拉丁）、
-  Fira Code（品牌 / 数值 / 等宽）、Noto Sans SC（中文，unicode-range 分片，400/500 两档）。
-- 数值统一 `font-variant-numeric: tabular-nums`；中文正文 `line-height 1.6`。
+2026-12-02 那版目录树里的 `WorkspaceBar` / `LightingBar` / `KeyInspector` / `MacroDrawer`
+已经全部消失（检查器并入 `features/remap/DockRemap.tsx`，抽屉并入对应上下文），
+源码里不要再按旧名字找文件。
 
-**布局**
-- 底栏高度**按内容自适应**：`.lighting-bar` 回到正常流（`flex: 0 0 auto`），
-  上限 `max-height: min(58vh, 520px)`，`.stage-zone` 用 `flex: 1` 自动让位；
-  只有超过上限才在 `.lb-body` 里滚动。改之前是固定 `--lighting-h` + 栏内滚动，
-  内容一多就看不清配置。
-- 底栏三块非等栅格：调节窄、选择居中、提交块最宽最重，是每屏唯一主 CTA；
-  ≤1180 两列时提交块拉通整行，≤700 单列 + 模式条独占一行横向滑动、顶栏收起状态徽章。
-- 常驻元素不用 `backdrop-filter`；blur 只留给可关闭浮层（按键检查器 / 宏抽屉 / 设置遮罩）。
+仍然成立的交互约定：
 
-**可访问性**
-- 正文 ≥4.5:1、控件 ≥3:1，两套主题分别实测（最低 5.07:1），由 `theme.test.ts` 计算锁住。
-- 选中态先靠结构成立：2D 抬升 + 外环，3D 抬升 2.4 + 微光（发光过强会盖掉键帽字符）。
-- 画布可聚焦，方向键按几何邻接移动选中键 —— 3D 键帽是 WebGL 网格，DOM 里没有对应控件。
-- 图标统一描边 SVG（`components/icons.tsx`），装饰图标 `aria-hidden`；不再用字符当图标。
+- **上下文互斥**：配置坞只渲染当前上下文的一份配置，切上下文整块卸载，不置灰、不残留；
+  离开律动前先确认停止（`useModeSwitch()`），老固件（< 69.2.0）进上色前先关实时预览。
+- **灯效参数**：效果 / 亮度 / 速度 / 颜色在「灯效」上下文，只有动态效果才显示速度项；
+  设备当前效果不在官方 16 项里时，下拉里补一项「设备效果 N」。
+- **律动**：启停、暂停、回环设备、帧率与频谱塑形都在「律动」上下文就地操作；参数只在
+  启动律动时读取，运行中改完点「保存并重启」生效。回环设备枚举等切到该上下文才做。
+- **装饰灯**：切档与调亮度在「设备」上下文；这两组灯由外部灯控芯片驱动、不在 130 颗
+  逻辑灯里，3D 预览只做本地示意（青/红/绿/蓝/紫/白/关），不写设备、不跟随 RGB 记录。
+- **连接状态（固件 69.1.0+）**：顶栏一个胶囊显示 `已连接 · USB 有线 · 充电中` 这类组合，
+  2 s 轮询一次、失败静默；USB 有线不显示电量（无线模块不在线，固件值是初值 100）。
+  产品名、VID:PID、固件版本收在同旁的 ⓘ 弹层里，不再常显。
+- **读取灯色（固件 69.1.0+）**：`0x2D` 读 130 颗当前实际颜色，在「设备」上下文渲染成
+  只读色条；不写设备、不进方案。律动推流中按钮禁用——15 包查询会把推流拉出明显空档。
+- **宏**：槽位、动作编辑器、编码说明都在「宏」上下文；写入按设备实读容量校验。
+- **设置**：右侧抽屉，四个分区（通用 / 开机自启 / 关于 / 许可），方案管理在「方案」上下文。
 
-**验收**
-
-```bash
-cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
-
-# 截图（先让页面带调试端口跑起来，例如
-#   chrome --headless=new --remote-debugging-port=9223 http://127.0.0.1:5178/）
-node tools/ui-shot.mjs 1440x900 out/1440.png
-node tools/ui-shot.mjs 375x820  out/375.png            # 真·窄视口，CDP 设备模拟
-```
-
-> Windows 上 Chrome 窗口最小宽度约 500，`--window-size=375` 会按 500 布局再裁图，
-> 看着像「按钮被裁 / 横向溢出」。窄视口一律用 `tools/ui-shot.mjs`（CDP 设备模拟）。
-
----
-
-## 10. 2026-12-05 工作台 2.0（全面重构）
+## 10. 2026-12-05 工作台 2.0（全面重构；2026-12-09 补充对齐与改键页）
 
 按 `.trae/documents/ui-rebuild-plan.md` 重写：UI 库从 Mantine 换成 **Tailwind v4 + Radix UI**，
 布局从「底栏承载一切」换成「顶栏 + 模式导航 + 3D 舞台 + 底部配置坞」。§9 描述的单页工作台
@@ -441,12 +280,12 @@ node tools/ui-shot.mjs 375x820  out/375.png            # 真·窄视口，CDP �
 ```
 AppShell
 ├── TopBar        品牌 · 设备胶囊 · 3D/2D · 连接/断开 · 设置入口（48px）
-├── ModeRail      改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机（44px，8 个一级上下文）
+├── ModeRail      改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机（48px，8 个一级上下文）
 ├── main
 │   ├── Stage     3D 常驻（懒加载 + WebGL 失败回退 2D）+ 启动提示 / 实时预览徽章 / 操作提示
-│   │             └── KeyInspector  仅「改键」上下文且选中键时从右侧滑出（320px）
-│   ├── Dock      当前上下文配置（min 168px / max 34vh）+ 右侧动作区（唯一主 CTA）
-│   └── DfuPage   「刷机」上下文专用页：顶掉 Stage + Dock，左侧操作面板 + 右侧准备清单
+│   ├── Dock      当前上下文配置（固定 224px，内容垂直居中）+ 右侧动作区（唯一主 CTA）
+│   │             └── 改键四列：编辑层 / 选中键特写 / 键码库 / 应用本层
+│   └── DfuPage   「刷机」上下文专用页：顶掉 Stage + Dock，左侧教程 + 右侧操作面板
 ├── SettingsDrawer  通用 / 开机自启 / 关于 / 许可（方案管理已移出）
 ├── ConfirmDialog   写设备确认 + WriteWarning
 └── ToastHost       停在配置坞之上（`--toast-offset` 由 Dock 高度驱动）
@@ -463,14 +302,28 @@ AppShell
 - **上色层常驻**：`usePaintLayerSync()` 挂在 AppShell 上，动态灯效/律动下也保持锁定键颜色；
   预览只叠「固件确认过」的内容（`applied`），失败不替真机说谎。上色页的点选/删除交互见 §10.5。
 - **切上下文守卫**：`useModeSwitch()` 在离开律动时先确认停止；老固件（< 69.2.0）进上色前关实时预览。
-- **改键草稿**独立 store（`features/remap/remapDraft.ts`），不落盘；层选择与「应用本层」在配置坞，
-  检查器只负责选功能。
+- **改键草稿**独立 store（`features/remap/remapDraft.ts`），不落盘；层选择、「选中键特写」、键码库
+  （搜索 + 分类下拉）与「应用本层」都在配置坞，舞台上不再挂右侧检查器浮层。
 - **DFU（刷机）独立页**（2026-12-08 从「设备」上下文拆出）：`mode === "dfu"` 时 `AppShell` 用
-  `DfuPage` 顶掉 `Stage` + `Dock`，左列是 `DfuPanel`（一键更新 / 一键还原 / 高级选项），
-  右列「准备清单」写清四件事：进 DFU 的 `Fn + 右 Shift + Esc`（热键，**不用拔线/断电**）、
+  `DfuPage` 顶掉 `Stage` + `Dock`：**左列是文字教程**（⓪ 前置备份 + ①~④ 步骤），
+  **右列是操作面板** `DfuPanel`（一键更新 / 一键还原 / 高级选项，`xl` 下 sticky）。
+  教程写清四件事：进 DFU 的 `Fn + 右 Shift + Esc`（热键，**不用拔线/断电**）、
   **Windows 认不出 `342D:DFA0` 是正常的**（无 HID 接口、无标准 DFU 描述符，需 Zadig 绑 WinUSB）、
   退出与断电恢复、刷完自检（键位 diff + layer 1 row 2 col 8）。危险操作仍需解锁 + 二次确认；
   命令在 `crates/nut108-app/src/dfu.rs`（`dfu_status/info/backup/flash/restore/reset`，进度事件 `dfu://progress`）。
+- **统一对齐（2026-12-09）**：顶栏 / 模式导航 / 配置坞 / 刷机页共用一个居中容器
+  `--shell-max: 1360px`（`mx-auto` + `--gutter-x`，外壳背景仍满幅）；`--shell-inset` 是内容真实左边界，
+  舞台浮层与 Toast 对齐它。容器不能照抄刷机页早先的 1180 —— 上色上下文那一排（四列 + 动作列）
+  实测要 1260px，再窄就换行。
+- **坞高统一（2026-12-09）**：`--dock-h: 224px` 对 8 个上下文一致，画布高度不再随上下文变化，
+  3D 键盘也就不存在缩放（实测各页包围盒一致）。内容在坞内垂直居中（`self-center` + `my-auto`），
+  动作列用 `sticky bottom-0` 兜住窄窗口下的溢出。律动用 `Field dense` + 读数行 `leading-tight`
+  压到 196px，设备把长说明收进 ⓘ。
+- **导航状态**：`workspace.dirtyModes`（由 `lib/useDirtyMarker.ts` 注册）驱动模式导航上的脏点与
+  「未保存 N 项」；`Ctrl/⌘ + 1…8` 切上下文（输入框内不抢键）。
+- **顶栏**：设备状态与连接方式合并成一个胶囊（`device-state` / `device-status-badge` 两个测试钩子
+  都在）；产品名 / VID:PID / 固件进 ⓘ 弹层（`ui/Popover.tsx`）；固件更新是顶栏 chip，点进刷机页，
+  不再弹 Toast。
 - **持久化**：`localStorage["nut108.workspace.v2"]`（`mode` + `effect` + 上色层），自动从 v1 的
   `lightingMode` 迁移；URL 覆盖 `?theme=` `?view=` `?ctx=` `?mode=<n>` `?effects=`（不写回偏好）。
 
@@ -488,7 +341,7 @@ AppShell
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 cargo clippy -p nut108-app --features tauri --all-targets
 
-# 冒烟（56 项；安全断言：写前确认 + 取消零写）
+# 冒烟（73 项；安全断言：写前确认 + 取消零写）
 cd web && pnpm dev &
 chrome --headless=new --disable-gpu --remote-debugging-port=9224 about:blank &
 node tools/ui-smoke.mjs 9224 .workbuddy
