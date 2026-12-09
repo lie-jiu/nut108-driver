@@ -9,6 +9,7 @@ export { Field } from "./Field";
 export { HueSlider, type ColorSliderKind } from "./HueSlider";
 export { IconButton } from "./IconButton";
 export { NumberInput } from "./NumberInput";
+export { Popover } from "./Popover";
 export { PromptDialog } from "./PromptDialog";
 export { ScrollArea } from "./ScrollArea";
 export { SearchableSelect } from "./SearchableSelect";

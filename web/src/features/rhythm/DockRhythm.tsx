@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { RHYTHM_RANGES, type AppSettings } from "../../api/types";
+import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import { DockRow } from "../../layout/Dock";
 import { useApp, useConfirm } from "../../store/app";
 import { Button } from "../../ui/Button";
@@ -47,6 +48,8 @@ export function DockRhythm() {
     [devices],
   );
 
+  useDirtyMarker("rhythm", dirty);
+
   function changeRhythm(patch: Partial<AppSettings["rhythm"]>): void {
     setDraft((current) => ({
       ...current,
@@ -84,12 +87,13 @@ export function DockRhythm() {
 
   return (
     <DockRow
+      center
       actions={
         <>
           <div className="flex flex-col items-end gap-1">
             <span className="text-xs text-ink-2">{dirty ? "有未保存的改动" : "参数已同步"}</span>
             <span className="text-xs text-faint">
-              参数只在启动律动时读取；运行中改完点「保存并重启」立即生效。
+              {rhythmRunning ? "改完点「保存并重启」生效" : "启动律动时读取参数"}
             </span>
           </div>
           <Button
@@ -131,7 +135,13 @@ export function DockRhythm() {
     >
       <RhythmLivePanel busy={busy !== null} deviceReady={deviceReady} />
 
-      <Field label="音频响应" className="w-56" testId="rhythm-response">
+      <Field
+        label="音频响应"
+        className="w-56"
+        testId="rhythm-response"
+        dense
+        help="回环设备决定频谱来源；目标帧率是每秒钟推送多少次，灵敏度把输入电平放大，越高越容易亮满。运行中改完要点「保存并重启」才生效。"
+      >
         <Select
           value={draft.rhythm.device ?? "__default__"}
           options={deviceOptions}
@@ -151,7 +161,10 @@ export function DockRhythm() {
             changeRhythm({ fps: value });
           }}
         />
-        <span className="num text-xs text-faint">目标帧率 {draft.rhythm.fps}</span>
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">目标帧率</span>
+          <span className="num text-ink-2">{draft.rhythm.fps} fps</span>
+        </span>
         <Slider
           value={draft.rhythm.gain}
           {...RHYTHM_RANGES.gain}
@@ -161,10 +174,19 @@ export function DockRhythm() {
             changeRhythm({ gain: value });
           }}
         />
-        <span className="num text-xs text-faint">灵敏度 gain {draft.rhythm.gain.toFixed(2)}</span>
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">灵敏度</span>
+          <span className="num text-ink-2">{draft.rhythm.gain.toFixed(2)}</span>
+        </span>
       </Field>
 
-      <Field label="频谱塑形" className="w-64" testId="rhythm-shaping">
+      <Field
+        label="频谱塑形"
+        className="w-64"
+        testId="rhythm-shaping"
+        dense
+        help="低频补偿 tilt：低音增益（dB）；噪声下限 floor：低于它的电平按静音处理；发光缩放 peak：整体亮度系数；去饱和 desat：高频段越亮越偏白。"
+      >
         <Slider
           value={draft.rhythm.tilt_db}
           {...RHYTHM_RANGES.tilt_db}
@@ -174,8 +196,9 @@ export function DockRhythm() {
             changeRhythm({ tilt_db: value });
           }}
         />
-        <span className="num text-xs text-faint">
-          低频补偿 tilt {draft.rhythm.tilt_db.toFixed(0)} dB
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">低频补偿</span>
+          <span className="num text-ink-2">{draft.rhythm.tilt_db.toFixed(0)} dB</span>
         </span>
         <Slider
           value={draft.rhythm.floor}
@@ -186,7 +209,10 @@ export function DockRhythm() {
             changeRhythm({ floor: value });
           }}
         />
-        <span className="num text-xs text-faint">噪声下限 floor {draft.rhythm.floor.toFixed(2)}</span>
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">噪声下限</span>
+          <span className="num text-ink-2">{draft.rhythm.floor.toFixed(2)}</span>
+        </span>
         <Slider
           value={draft.rhythm.peak}
           {...RHYTHM_RANGES.peak}
@@ -196,7 +222,10 @@ export function DockRhythm() {
             changeRhythm({ peak: value });
           }}
         />
-        <span className="num text-xs text-faint">发光缩放 peak {draft.rhythm.peak.toFixed(2)}</span>
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">发光缩放</span>
+          <span className="num text-ink-2">{draft.rhythm.peak.toFixed(2)}</span>
+        </span>
         <Slider
           value={draft.rhythm.desat}
           {...RHYTHM_RANGES.desat}
@@ -206,7 +235,10 @@ export function DockRhythm() {
             changeRhythm({ desat: value });
           }}
         />
-        <span className="num text-xs text-faint">去饱和 desat {draft.rhythm.desat.toFixed(2)}</span>
+        <span className="flex items-baseline justify-between gap-2 text-xs leading-tight">
+          <span className="text-faint">去饱和</span>
+          <span className="num text-ink-2">{draft.rhythm.desat.toFixed(2)}</span>
+        </span>
       </Field>
     </DockRow>
   );

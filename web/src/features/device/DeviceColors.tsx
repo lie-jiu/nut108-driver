@@ -31,12 +31,11 @@ export function DeviceColors({ disabled, rhythmRunning }: Props) {
       label="设备当前灯色"
       className="w-72"
       testId="device-colors"
-      hint={
-        rhythmRunning
-          ? "律动运行中不能读，先停止律动"
-          : readbackSupported
-            ? "只读预览，不写设备；覆盖 109 颗按键灯 + 21 个灯条锚点"
-            : "需要固件 69.1.0+"
+      hint={rhythmRunning ? "律动运行中不能读，先停止律动" : undefined}
+      help={
+        readbackSupported
+          ? "只读预览，不写设备；覆盖 109 颗按键灯 + 21 个灯条锚点。"
+          : "灯色回读需要固件 69.1.0+。"
       }
       value={
         <Button
@@ -83,7 +82,7 @@ export function DeviceColors({ disabled, rhythmRunning }: Props) {
         onChange={setPreviewGain}
       />
       <span className="num text-xs text-faint">
-        预览增益（仅显示） {previewGain.toFixed(1)}× · 暗色灯效下预览会偏暗，只影响显示，不写设备
+        预览增益 {previewGain.toFixed(1)}×（仅显示，不写设备）
       </span>
 
       {deviceColors ? (

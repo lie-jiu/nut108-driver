@@ -121,10 +121,46 @@
     background-size: 100% 100%, 32px 32px, 32px 32px;
   }
 
+  /* 高度全上下文统一，不随内容跳动；内容超出在坞内滚动 */
   .dock-surface {
+    height: min(var(--dock-h), 42vh);
     background: var(--panel);
     border-top: 1px solid var(--line);
     box-shadow: var(--elev-2);
+  }
+
+  /* 切上下文时整块重挂载，给一次短入场；位移只有 6px，不抢舞台焦点 */
+  .dock-pane {
+    animation: dock-pane-in var(--dur-enter) var(--ease-out-curve) both;
+  }
+
+  @keyframes dock-pane-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* 舞台操作提示：从下方浮入；8 秒后由组件撤掉 */
+  .stage-hint-bar {
+    animation: hint-in var(--dur-enter) var(--ease-out-curve) both;
+  }
+
+  @keyframes hint-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
   }
 
   .rail-surface {
@@ -161,4 +197,20 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  .dock-pane,
+  .stage-hint-bar {
+    animation: none;
+  }
+}
+
+/*
+ * 窗口不可见（最小化 / 切到别的应用）时暂停所有常驻动画。
+ * WebView2 在最小化后仍会合成 CSS 动画；桌面应用不该为此占 GPU。
+ * 类由 AppShell 按 Page Visibility 切换。
+ */
+.animations-paused *,
+.animations-paused *::before,
+.animations-paused *::after {
+  animation-play-state: paused !important;
 }

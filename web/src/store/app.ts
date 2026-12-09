@@ -34,7 +34,6 @@ import type {
   WriteFailed,
 } from "../api/types";
 import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, type LedFrame } from "../api/types";
-import { firmwareUpdateMessage, resolveFirmwareUpdateState } from "../lib/firmwareVersion";
 import { clearLiveFrame, setLiveFrame } from "./liveFrame";
 
 /** 前端使用的键位布局（camelCase）。 */
@@ -301,8 +300,6 @@ let autostartPending = false;
 let autostartAttempted = false;
 /** 版本检测一次会话只发一轮网络请求；用户点「重新检测」才 force 重取。 */
 let firmwareChecked = false;
-/** 同一个「设备版本 → 目标版本」只提示一次，避免每次重连都弹 toast。 */
-let firmwarePromptedFor: string | null = null;
 
 async function guard<T>(
   set: (partial: Partial<AppStore>) => void,
@@ -491,24 +488,9 @@ export const useApp = create<AppStore>((set, get) => {
         return;
       }
 
-      const device = get().snapshot.device;
-      const state = resolveFirmwareUpdateState({
-        deviceVersion: device?.firmware_version ?? null,
-        deviceKind: device?.firmware_kind ?? null,
-        bundledVersion:
-          get().firmwareCatalog?.entries.find((entry) => entry.id === "update")?.version ?? null,
-        remoteVersion: get().firmwareLatest?.version ?? null,
-      });
-      const message = firmwareUpdateMessage(state);
-      if (!message) {
-        return;
-      }
-      const key = `${state.deviceVersion}->${state.targetVersion}`;
-      if (firmwarePromptedFor === key) {
-        return;
-      }
-      firmwarePromptedFor = key;
-      notify("info", message);
+      // 版本提示改由顶栏胶囊承担（点一下直达刷机页），这里不再弹 Toast：
+      // 同一件事弹一次再留个常显胶囊，只会让舞台下方多一个占位几秒的横幅。
+      // 检测结果已经落在 firmwareLatest / firmwareCatalog，胶囊自己算「是否有新版」。
     },
     dfuBackup: async (path, size) => {
       try {

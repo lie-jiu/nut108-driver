@@ -1,7 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { KeyboardStage } from "../components/KeyboardStage";
-import { KeyInspector } from "../features/remap/KeyInspector";
 import { FALLBACK_LAYOUT } from "../lib/fallbackLayout";
 import { keycapTone } from "../lib/keycapTheme";
 import { hsToCss, hsToHsl, shortKeyName } from "../lib/layout";
@@ -13,6 +12,41 @@ const IDLE_KEY_COLOR = "#30333a";
 const IDLE_KEY_HSL: [number, number, number] = [0.58, 0.05, 0.18];
 const ANCHOR_START = 126;
 const ANCHOR_COUNT = 21;
+/** 舞台提示 8 秒后自动退场：常驻会让舞台一直有个抢焦点的胶囊。 */
+const HINT_MS = 8000;
+
+/**
+ * 取景比例按窗口算，而不是按画布算。
+ *
+ * 配置坞换档（188 / 244 / 320）只该改画布高度，键盘大小必须保持不变；
+ * 否则每次切上下文相机都重新取景，视觉上像键盘在缩放。
+ */
+function measureStageFit(): { width: number; height: number } {
+  const styles = window.getComputedStyle(document.documentElement);
+  const topbar = Number.parseFloat(styles.getPropertyValue("--topbar-h")) || 48;
+  const rail = Number.parseFloat(styles.getPropertyValue("--moderail-h")) || 48;
+  // 坞高全上下文统一，画布高度只随窗口变，键盘像素尺寸因此恒定。
+  const dock = Number.parseFloat(styles.getPropertyValue("--dock-h")) || 252;
+  return {
+    width: window.innerWidth,
+    height: Math.max(320, window.innerHeight - topbar - rail - dock),
+  };
+}
+
+/** 舞台取景基准：跟窗口走，不跟配置坞档位走。 */
+function useStageFit(): { width: number; height: number } {
+  const [fit, setFit] = useState(measureStageFit);
+  useEffect(() => {
+    const onResize = () => {
+      setFit(measureStageFit());
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+  return fit;
+}
 
 function anchorColorsOf(
   cells: Array<{ h: number; s: number }> | null,
@@ -61,7 +95,7 @@ function LivePreviewBadge() {
    */
   return (
     <div
-      className="live-preview-badge absolute top-4 right-4 z-[var(--z-stage-overlay)] flex items-center gap-2 rounded-pill border border-[var(--live-line)] bg-[var(--live-bg)] px-2.5 py-1 text-xs text-live"
+      className="live-preview-badge absolute top-4 right-[var(--shell-inset)] z-[var(--z-stage-overlay)] flex items-center gap-2 rounded-pill border border-[var(--live-line)] bg-[var(--live-bg)] px-2.5 py-1 text-xs text-live"
       data-testid="live-preview-badge"
     >
       <span role="status" aria-atomic="true" className="sr-only">
@@ -73,6 +107,45 @@ function LivePreviewBadge() {
         {livePreview.fps} fps
       </span>
     </div>
+  );
+}
+
+/**
+ * 舞台操作提示：出 8 秒后自己退场，左下角留一个「显示操作提示」的小胶囊。
+ *
+ * 由外层用 `key={mode + 连接状态}` 重挂载来重放，而不是监听变化：
+ * 选键也会改提示文案，但每点一颗键都闪一次提示会很吵。
+ */
+function StageHint({ text }: { text: string }) {
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+    }, HINT_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  if (visible) {
+    return (
+      <div className="stage-hint-bar absolute bottom-4 left-1/2 z-[var(--z-stage-overlay)] max-w-[min(680px,90%)] -translate-x-1/2 rounded-pill border border-stroke bg-surface-1/90 px-3 py-1 text-xs text-ink-2">
+        {text}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="absolute bottom-4 left-[var(--shell-inset)] z-[var(--z-stage-overlay)] rounded-pill border border-stroke bg-surface-1/80 px-2.5 py-0.5 text-xs text-faint transition-colors duration-[var(--dur-fast)] hover:text-ink"
+      onClick={() => {
+        setVisible(true);
+      }}
+    >
+      显示操作提示
+    </button>
   );
 }
 
@@ -99,6 +172,7 @@ export function Stage() {
   const paintEnabled = useWorkspace((state) => state.paintEnabled);
   const paintColor = useWorkspace((state) => state.paintColor);
   const arrowLightColor = useWorkspace((state) => state.arrowLightColor);
+  const stageFit = useStageFit();
 
   const layout = connectedLayout ?? FALLBACK_LAYOUT;
   const painting = mode === "paint";
@@ -106,6 +180,9 @@ export function Stage() {
   // 实时预览 / 律动推流期间后端停在 servicing，但设备仍然连着，不能按未连接提示。
   const deviceConnected =
     snapshot.state === "ready" || snapshot.state === "servicing";
+  // 提示的「重放键」：只随上下文与连接状态变，选键不改它。
+  const hintKey = `${mode}:${deviceConnected ? "on" : "off"}`;
+
 
   const nameByRaw = useMemo(
     () => new Map(keycodes.map((entry) => [entry.raw, entry.name])),
@@ -249,7 +326,7 @@ export function Stage() {
         ? "音乐律动由系统输出回环驱动；底部配置坞可启停、暂停和调参。"
         : selectedKey === null
           ? "点键帽选中，或用方向键在画布上移动；上下文在顶部切换，配置在底部。"
-          : `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；右侧可改功能，Esc 回到全景。`;
+          : `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；底部可选功能，Esc 回到全景。`;
 
   return (
     <div className="stage-zone stage-backdrop relative min-h-0 flex-1">
@@ -270,11 +347,12 @@ export function Stage() {
         autoFocus={autoFocus && !painting}
         showSelection={!painting}
         reducedMotion={reduceMotion}
+        fitViewport={stageFit}
       />
 
       {!ready ? (
         <div
-          className="boot-pill absolute bottom-4 left-4 z-[var(--z-stage-overlay)] rounded-pill border border-stroke bg-surface-1/90 px-3 py-1 text-xs text-ink-2"
+          className="absolute bottom-4 left-[var(--shell-inset)] z-[var(--z-stage-overlay)] rounded-pill border border-stroke bg-surface-1/90 px-3 py-1 text-xs text-ink-2"
           role="status"
         >
           正在读取设备数据… 3D 模型可先预览
@@ -283,13 +361,8 @@ export function Stage() {
 
       {liveActive ? <LivePreviewBadge /> : null}
 
-      {showHints ? (
-        <div className="stage-hint-bar absolute bottom-4 left-1/2 z-[var(--z-stage-overlay)] max-w-[min(680px,90%)] -translate-x-1/2 rounded-pill border border-stroke bg-surface-1/90 px-3 py-1 text-xs text-ink-2">
-          {hint}
-        </div>
-      ) : null}
+      {showHints ? <StageHint key={hintKey} text={hint} /> : null}
 
-      {mode === "remap" ? <KeyInspector /> : null}
     </div>
   );
 }

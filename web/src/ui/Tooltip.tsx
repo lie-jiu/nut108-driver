@@ -11,7 +11,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
 }
 
 interface Props {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
 }

@@ -393,20 +393,20 @@ export function DfuPanel() {
           进 DFU：USB 有线连着，直接按 <span className="num">Fn + 右 Shift + Esc</span>，灯全灭即成功
           <span className="text-faint">
             {onLinux
-              ? "（不用拔线、不用断电；Linux 免驱动，只要 udev 规则在，见右侧 ②）。"
-              : "（不用拔线、不用断电；Windows 认不出这台 DFU 键盘是正常的，见右侧 ②）。"}
+              ? "（不用拔线、不用断电；Linux 免驱动，只要 udev 规则在，见左侧 ②）。"
+              : "（不用拔线、不用断电；Windows 认不出这台 DFU 键盘是正常的，见左侧 ②）。"}
           </span>
         </p>
       )}
 
-      <div className="grid gap-2 md:grid-cols-2">
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-1">
         <div
-          className="flex items-center gap-2.5 rounded-sm border border-stroke bg-surface-1 px-2.5 py-1.5"
+          className="flex flex-col gap-2 rounded-sm border border-stroke bg-surface-1 px-2.5 py-2"
           data-testid="dfu-update-card"
         >
           <Button
             variant="primary"
-            className="shrink-0"
+            className="w-full"
             disabled={updateBlock !== null}
             data-testid="dfu-update-run"
             onClick={() => {
@@ -436,12 +436,12 @@ export function DfuPanel() {
         </div>
 
         <div
-          className="flex items-center gap-2.5 rounded-sm border border-stroke bg-surface-1 px-2.5 py-1.5"
+          className="flex flex-col gap-2 rounded-sm border border-stroke bg-surface-1 px-2.5 py-2"
           data-testid="dfu-stock-card"
         >
           <Button
             variant="danger"
-            className="shrink-0"
+            className="w-full"
             disabled={stockBlock !== null}
             data-testid="dfu-stock-run"
             onClick={() => {

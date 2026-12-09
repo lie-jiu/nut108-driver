@@ -226,6 +226,15 @@ function savedRgbDraft(): HsColor[] | null {
 
 interface WorkspaceStore extends UiPreferences {
   mode: WorkspaceMode;
+  /**
+   * 每个一级上下文有没有未写入设备的草稿。
+   *
+   * 由各上下文的 Dock 用 `useDirtyMarker` 注册：改键草稿、灯效参数、上色层、律动参数都
+   * 只在内存里，导航上看不出来就会以为「已经保存过了」。不持久化 —— 重启后草稿本来就没了。
+   */
+  dirtyModes: Record<WorkspaceMode, boolean>;
+  setDirty: (mode: WorkspaceMode, dirty: boolean) => void;
+
   /** 灯效上下文里选中的固件效果号；只有点「应用并保存」才写设备。 */
   effect: number;
   /** `?mode=<n>` 强制的效果号：此时不被设备读回覆盖（截图与冒烟用）。 */
@@ -276,6 +285,22 @@ const initialEffectState = initialEffect();
 export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...initialPrefs,
   mode: initialMode(),
+  dirtyModes: {
+    remap: false,
+    lighting: false,
+    paint: false,
+    rhythm: false,
+    macros: false,
+    profiles: false,
+    device: false,
+    dfu: false,
+  },
+  setDirty: (mode, dirty) => {
+    if (get().dirtyModes[mode] === dirty) {
+      return;
+    }
+    set((state) => ({ dirtyModes: { ...state.dirtyModes, [mode]: dirty } }));
+  },
   effect: initialEffectState.effect,
   effectForced: initialEffectState.forced,
   selectedKey: null,

@@ -26,6 +26,8 @@ interface Props {
   reducedMotion?: boolean;
   /** 选中键后镜头平滑拉近。 */
   autoFocus?: boolean;
+  /** 取景基准视口（窗口宽 × 常规坞高时的舞台高），避免坞高变化导致键盘缩放。 */
+  fitViewport?: { width: number; height: number };
   /** WebGL 上下文丢失时通知外层回退 2D。 */
   onContextLost?: (reason: string) => void;
 }
@@ -47,6 +49,7 @@ export function Keyboard3D({
   arrowLightColor,
   reducedMotion = false,
   autoFocus = true,
+  fitViewport,
   onContextLost,
 }: Props) {
   // 只有 toneOf 变了才重建：它是 Board.entries 的依赖，每次 render 新闭包会让
@@ -80,6 +83,7 @@ export function Keyboard3D({
       {...(arrowLightColor ? { arrowLightColor } : {})}
       reducedMotion={reducedMotion}
       autoFocus={autoFocus}
+      {...(fitViewport !== undefined ? { fitViewport } : {})}
       {...(onContextLost ? { onContextLost } : {})}
     />
   );

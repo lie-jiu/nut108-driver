@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { DfuPage } from "../features/device/DfuPage";
+import { useModeSwitch } from "../features/lighting/useModeSwitch";
 import { usePaintLayerSync } from "../features/paint/usePaintLayerSync";
 import { SettingsDrawer } from "../features/settings/SettingsDrawer";
 import { useApp } from "../store/app";
-import { useWorkspace } from "../store/workspace";
+import { useWorkspace, WORKSPACE_MODES } from "../store/workspace";
 import { hasWebgl } from "../lib/webgl";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ToastHost } from "../ui/Toast";
@@ -27,6 +28,7 @@ export function AppShell() {
   const setSelectedKey = useWorkspace((state) => state.setSelectedKey);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const webglAvailable = hasWebgl();
+  const switchMode = useModeSwitch();
 
   // 上色层是独立图层，必须常驻：动态灯效/律动下也要保持锁定键颜色。
   usePaintLayerSync();
@@ -34,6 +36,47 @@ export function AppShell() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // Ctrl/⌘ + 1…8 切一级上下文；输入框里不抢键。
+  useEffect(() => {
+    function onKey(event: KeyboardEvent): void {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
+        return;
+      }
+      if (!/^[1-8]$/.test(event.key)) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      const next = WORKSPACE_MODES[Number(event.key) - 1];
+      if (!next) {
+        return;
+      }
+      event.preventDefault();
+      void switchMode(next);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [switchMode]);
+
+  // 窗口最小化/被遮住时暂停常驻 CSS 动画：WebView2 在后台仍会继续合成。
+  useEffect(() => {
+    const apply = () => {
+      document.documentElement.classList.toggle("animations-paused", document.hidden);
+    };
+    apply();
+    document.addEventListener("visibilitychange", apply);
+    return () => {
+      document.removeEventListener("visibilitychange", apply);
+    };
+  }, []);
 
   // Esc：先关设置抽屉，再取消选中键。
   useEffect(() => {

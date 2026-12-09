@@ -204,3 +204,12 @@ export function DownloadIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function InfoIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M12 11v5.2M12 8.1v.05" />
+    </Svg>
+  );
+}

@@ -34,7 +34,7 @@ export function ToastHost() {
   }
   return (
     <div
-      className={`toast overlay fixed right-4 z-[var(--z-toast)] flex max-w-[420px] items-start gap-3 border-l-2 px-3 py-2 text-sm ${TONE[toast.kind]}`}
+      className={`toast overlay fixed right-[var(--shell-inset)] z-[var(--z-toast)] flex max-w-[420px] items-start gap-3 border-l-2 px-3 py-2 text-sm ${TONE[toast.kind]}`}
       style={{ bottom: "var(--toast-offset, 24px)" }}
       role="status"
     >

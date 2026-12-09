@@ -57,6 +57,8 @@ interface Props {
   /** 是否在画布上渲染选中态；上色模式传 false（键帽颜色本身就是反馈）。 */
   showSelection?: boolean;
   reducedMotion?: boolean;
+  /** 取景基准视口（窗口宽 × 常规坞高时的舞台高）；不传时 3D 按画布自身尺寸取景。 */
+  fitViewport?: { width: number; height: number };
 }
 
 /**
@@ -80,6 +82,7 @@ export function KeyboardStage({
   autoFocus = true,
   showSelection = true,
   reducedMotion = false,
+  fitViewport,
 }: Props) {
   const webgl = hasWebgl();
   // 渲染失败（运行时）与能力探测分开：失败后仍允许重试 3D。
@@ -199,6 +202,7 @@ export function KeyboardStage({
                 {...(arrowLightColor ? { arrowLightColor } : {})}
                 reducedMotion={reducedMotion}
                 autoFocus={autoFocus}
+                {...(fitViewport !== undefined ? { fitViewport } : {})}
                 onContextLost={fallBack}
               />
             </Suspense>
@@ -221,7 +225,7 @@ export function KeyboardStage({
       </div>
 
       {fallbackReason ? (
-        <div className="absolute top-4 left-4 z-[var(--z-stage-overlay)] flex items-center gap-2">
+        <div className="absolute top-4 left-[var(--shell-inset)] z-[var(--z-stage-overlay)] flex items-center gap-2">
           <span className="text-xs text-warning">{fallbackReason}</span>
           {webgl && view === "3d" ? (
             <Button

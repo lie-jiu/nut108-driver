@@ -4,6 +4,7 @@ import type { HsColor } from "../../api/types";
 import { DockRow } from "../../layout/Dock";
 import { hsToCss } from "../../lib/layout";
 import { buildPaintLayer } from "../../lib/paintLayer";
+import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import { findKeyByIndex, useApp, useConfirm } from "../../store/app";
 import { useWorkspace } from "../../store/workspace";
 import { Badge } from "../../ui/Badge";
@@ -23,6 +24,7 @@ const RECORD_OPTIONS = [
 
 /** 上色上下文：画笔、上色层开关、快捷颜色、记录读写。 */
 export function DockPaint() {
+  const rgb = useApp((state) => state.rgb);
   const rgbReadOnly = useApp((state) => state.rgbReadOnly);
   const layout = useApp((state) => state.layout);
   const snapshot = useApp((state) => state.snapshot);
@@ -54,6 +56,28 @@ export function DockPaint() {
   const recordIsWritable = rgbRecord === 0;
   const supportsPaintLayer = capabilities?.supports_paint_layer === true;
   const selected = findKeyByIndex(layout, selectedKey);
+
+  // 「已锁定且与设备记录 0 不同」才算未保存：未锁定的格子不参与下推，不算脏。
+  const paintUnsaved = useMemo(() => {
+    if (!rgbDraft) {
+      return false;
+    }
+    return paintLocked.some((locked, cell) => {
+      if (!locked) {
+        return false;
+      }
+      const draftColor = rgbDraft[cell];
+      if (!draftColor) {
+        return false;
+      }
+      const savedColor = rgb?.[cell];
+      if (!savedColor) {
+        return true;
+      }
+      return draftColor.h !== savedColor.h || draftColor.s !== savedColor.s;
+    });
+  }, [rgbDraft, paintLocked, rgb]);
+  useDirtyMarker("paint", paintUnsaved);
 
   const paintWire = useMemo(
     () => (rgbDraft && layout ? buildPaintLayer(layout, paintLocked, rgbDraft) : null),
@@ -196,6 +220,11 @@ export function DockPaint() {
         label="上色层"
         className="w-64"
         testId="paint-layer"
+        help={
+          supportsPaintLayer
+            ? "固件会在每帧效果之后覆写锁定键与前灯条，所以切换灯效或律动都不会改掉已上色的位置。"
+            : "当前固件没有上色层，切到动态效果或律动会覆盖已上色键。"
+        }
         value={
           <Badge tone={supportsPaintLayer ? "success" : "neutral"}>
             {supportsPaintLayer
@@ -211,11 +240,6 @@ export function DockPaint() {
           disabled={!supportsPaintLayer}
           testId="paint-layer-switch"
         />
-        <span className="text-xs text-faint">
-          {supportsPaintLayer
-            ? "固件在每帧效果之后覆写锁定键与前灯条；切换灯效或律动都不会改掉它们。"
-            : "当前固件没有上色层，切到动态效果或律动会覆盖已上色键。"}
-        </span>
       </Field>
 
       <Field label="快捷颜色" className="w-72" testId="paint-presets">

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LIGHTING_RANGES, type LightingState } from "../../api/types";
 import { DockRow } from "../../layout/Dock";
 import { hsToCss } from "../../lib/layout";
+import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import {
   allLightingModes,
   lightingModeFromEffect,
@@ -72,6 +73,8 @@ export function DockLighting() {
       draft.color.s !== lighting.color.s ||
       effect !== lighting.effect);
 
+  useDirtyMarker("lighting", dirty);
+
   async function writeLighting(): Promise<void> {
     if (!draft) {
       return;
@@ -113,7 +116,7 @@ export function DockLighting() {
                   : "未连接 · 预览"}
             </Badge>
             <span className="text-xs text-faint">
-              {deviceReady ? "模型可预览；写入前先关官方网页驱动" : "模型可预览；连接设备后才能写入"}
+              {deviceReady ? "写入前先关官方网页驱动" : "连接设备后才能写入"}
             </span>
           </div>
           <Button
@@ -155,7 +158,7 @@ export function DockLighting() {
       <Field
         label="亮度"
         value={draft?.brightness ?? "—"}
-        hint="固件量化亮度；读回允许 ±4 容差"
+        help="固件会量化亮度，读回允许 ±4 容差；保存到 EEPROM 有磨损寿命，别频繁写。"
         className="w-56"
         testId="lighting-brightness"
       >
@@ -178,7 +181,7 @@ export function DockLighting() {
         <Field
           label="速度"
           value={draft?.speed ?? "—"}
-          hint="速度只对动态效果有效；单色常亮没有速度项"
+          help="速度只对动态效果有效；单色常亮没有速度项。"
           className="w-56"
           testId="lighting-speed"
         >

@@ -1361,7 +1361,6 @@ function Board({
 }
 
 /** 右侧按键检查器占位：面板 358px + 右边距 16px。 */
-const INSPECTOR_RESERVED_PX = 336;
 
 /**
  * 相机：空闲时按画布尺寸取全景；选中键后平滑拉近并放到画布左侧。
@@ -1378,12 +1377,20 @@ function CameraRig({
   selected,
   autoFocus,
   reducedMotion,
+  fitViewport,
 }: {
   width: number;
   height: number;
   selected: number | null;
   autoFocus: boolean;
   reducedMotion: boolean;
+  /**
+   * 取景基准视口（窗口宽 × 常规坞高时的舞台高）。
+   *
+   * 按它算宽高比与距离，再按「实际画布高 / 基准高」补偿距离：配置坞换档时画布变矮，
+   * 但键盘在屏上的像素尺寸不变。不给就按画布自身尺寸取景。
+   */
+  fitViewport?: { width: number; height: number };
 }) {
   const { camera, size, scene } = useThree();
   const currentTarget = useRef(new THREE.Vector3(0, -10, 0));
@@ -1391,7 +1398,6 @@ function CameraRig({
   const desiredTarget = useRef(new THREE.Vector3());
   const focusPoint = useRef(new THREE.Vector3());
   const viewDirection = useRef(new THREE.Vector3());
-  const screenRight = useRef(new THREE.Vector3());
   const initialized = useRef(false);
   // 选中键的 mesh 缓存：`scene.getObjectByName` 是整棵场景树递归，选中期间每帧都查
   // 一次没必要。选中变了、还没解析到、或旧对象已被卸载（parent 为空）时才重查。
@@ -1402,18 +1408,38 @@ function CameraRig({
 
   const framing = useMemo(() => {
     const perspective = camera as THREE.PerspectiveCamera;
-    const aspect = size.width / Math.max(size.height, 1);
     const vertical = (perspective.fov * Math.PI) / 180;
+    const tanHalf = Math.tan(vertical / 2);
     const projectedHeight = height * 0.56;
-    const distanceForHeight = projectedHeight / 2 / Math.tan(vertical / 2);
-    const distanceForWidth = width / 2 / (Math.tan(vertical / 2) * aspect);
-    const distance = Math.max(distanceForHeight, distanceForWidth) * 1.08;
+    const distanceForHeight = projectedHeight / 2 / tanHalf;
+
+    /*
+     * 透视投影下「每世界单位占几像素」= 画布高 / (2·d·tan(fov/2))：配置坞换档会让
+     * 画布高从 656 掉到 524，即使相机不动，键盘的像素尺寸也会缩一圈，切上下文像在变焦。
+     * 这里先按基准视口求距离，再按画布高差补偿，于是坞变高只是上下多露出一点背景。
+     */
+    const aspect = fitViewport
+      ? fitViewport.width / Math.max(fitViewport.height, 1)
+      : size.width / Math.max(size.height, 1);
+    const distanceForWidth = width / 2 / (tanHalf * aspect);
+    const referenceHeight = fitViewport ? fitViewport.height : size.height;
+    const compensation = Math.min(
+      1.6,
+      Math.max(0.6, size.height / Math.max(referenceHeight, 1)),
+    );
+    /*
+     * 舞台特别矮（矮窗口 + 律动面板占了 42vh）时，固定像素尺寸会让键盘顶到坞边：
+     * 从 460px 起等比缩一点，宁可小也不裁。宽屏正常尺寸下这一项恒为 1。
+     */
+    const shortStageGuard = Math.max(1, 460 / Math.max(size.height, 1));
+    const distance =
+      Math.max(distanceForHeight, distanceForWidth) * 1.08 * compensation * shortStageGuard;
     return {
       position: new THREE.Vector3(0, distance * 1.08, distance * 0.78),
       target: new THREE.Vector3(0, -10, 0),
       distance,
     };
-  }, [camera, size.width, size.height, width, height]);
+  }, [camera, size.width, size.height, width, height, fitViewport]);
 
   useEffect(() => {
     if (initialized.current) {
@@ -1445,21 +1471,12 @@ function CameraRig({
       // 大约一屏能放下 4–5 颗键，既看清键帽又不至于贴着镜头。
       const focusDistance = Math.min(180, framing.distance * 0.38);
 
-      // 把半个面板宽度换算成聚焦平面上的世界距离：视角越窄，偏移越大。
-      const perspective = camera as THREE.PerspectiveCamera;
-      const visibleHeight = 2 * focusDistance * Math.tan((perspective.fov * Math.PI) / 360);
-      const canvasWidth = Math.max(size.width, 1);
-      const visibleWidth = visibleHeight * (canvasWidth / Math.max(size.height, 1));
-      const shiftPixels = Math.min(canvasWidth * 0.28, INSPECTOR_RESERVED_PX / 2);
-      const shift = (shiftPixels / canvasWidth) * visibleWidth;
-
-      // forward = -direction；right = forward × up = -(direction × up)。
-      screenRight.current.crossVectors(direction, camera.up).normalize().negate();
-      desiredTarget.current.copy(focusPoint.current).addScaledVector(screenRight.current, shift);
-      desiredPosition.current
-        .copy(focusPoint.current)
-        .addScaledVector(direction, focusDistance)
-        .addScaledVector(screenRight.current, shift);
+      /*
+       * 特写直接对准键帽中心：改键面板已经移到配置坞，右侧不再有浮层遮挡，
+       * 相机也就不需要往左让出半个面板宽，选中键永远落在舞台正中。
+       */
+      desiredTarget.current.copy(focusPoint.current);
+      desiredPosition.current.copy(focusPoint.current).addScaledVector(direction, focusDistance);
     } else {
       desiredPosition.current.copy(framing.position);
       desiredTarget.current.copy(framing.target);
@@ -1491,6 +1508,8 @@ interface Props {
   reducedMotion?: boolean;
   /** 选中键后镜头平滑聚焦；关掉只保留选中高亮。 */
   autoFocus?: boolean;
+  /** 取景基准视口（窗口宽 × 常规坞高时的舞台高），保证坞高变化时键盘不缩放。 */
+  fitViewport?: { width: number; height: number };
   /**
    * WebGL 上下文丢失/创建失败时通知外层退回 2D。
    * 回调里不要尝试恢复上下文：外层会卸载本组件再重挂载，比原地恢复更可靠。
@@ -1511,6 +1530,7 @@ export function ViaKeyboard({
   arrowLightColor = ARROW_LIGHT_FALLBACK,
   reducedMotion = false,
   autoFocus = true,
+  fitViewport,
   onContextLost,
 }: Props) {
   const width = layout.width * UNIT + BEZEL_X * 2;
@@ -1574,6 +1594,7 @@ export function ViaKeyboard({
         selected={selected}
         autoFocus={autoFocus}
         reducedMotion={reducedMotion}
+        {...(fitViewport !== undefined ? { fitViewport } : {})}
       />
       <PresentationControls
         global

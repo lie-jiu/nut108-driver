@@ -344,7 +344,12 @@ export function DockProfiles() {
           )}
         </Field>
 
-        <Field label="备份与恢复" className="w-64" testId="profile-backup">
+        <Field
+          label="备份与恢复"
+          className="w-64"
+          testId="profile-backup"
+          help={`每次应用前自动备份到 backups/；数据目录 ${dataDir || "—"}。`}
+        >
           <Button
             size="sm"
             variant="ghost"
@@ -355,10 +360,6 @@ export function DockProfiles() {
           >
             从备份文件恢复…
           </Button>
-          <span className="text-xs text-faint">
-            每次应用前自动备份到 <code className="text-ink-2">backups/</code>；数据目录{" "}
-            <code className="text-ink-2">{dataDir || "—"}</code>
-          </span>
         </Field>
       </DockRow>
 

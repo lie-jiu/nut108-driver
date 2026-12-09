@@ -4,6 +4,7 @@ import type { MacroAction } from "../../api/types";
 import { DockRow } from "../../layout/Dock";
 import { toKeycodeOptions } from "../../lib/keycodes";
 import { encodedLength } from "../../lib/macros";
+import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import { useApp, useConfirm } from "../../store/app";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
@@ -38,6 +39,14 @@ export function DockMacros() {
   const used = useMemo(() => encodedLength(draft), [draft]);
   const capacity = macros?.capacity ?? 0;
   const nonEmpty = draft.filter((macro) => macro.length > 0).length;
+  const macroDirty = useMemo(
+    () =>
+      macros !== null &&
+      JSON.stringify(draft) !== JSON.stringify(padToCount(macros.macros, macros.count)),
+    [draft, macros],
+  );
+  useDirtyMarker("macros", macroDirty);
+
   const disabled = snapshot.state !== "ready" || busy !== null || !macros;
   const canWrite = !disabled && used <= capacity;
 
