@@ -261,15 +261,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Linux 产物由 `release-linux` 造好并上传，这里只负责并进同一个 Release。
-      # 一个 tag 只能有一个发布者：两个 job 同时往同一个 Release 传资产会互相覆盖，
-      # 所以"造"与"发"拆开，发只在 Windows 这条线上做。
-      - name: 取回 Linux 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: driver-linux
-          path: out
-
       - name: 安装工具链
         uses: dtolnay/rust-toolchain@master
         with:
