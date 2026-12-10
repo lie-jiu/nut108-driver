@@ -223,6 +223,10 @@ command!(DEFAULT_TIMEOUT;
     stop_led_preview {},
     led_preview_status {},
     rhythm_devices {},
+    // 贪吃蛇：start 只起线程，stop 要 join，10 s 足够。
+    start_snake { fps: u8, hue: u8, saturation: u8 },
+    stop_snake {},
+    snake_status {},
 );
 
 // ---- 写：147 格 RGB / 5 层键位，几十秒是常态，用写事务上限 ----

@@ -17,6 +17,7 @@ pub mod profile;
 pub mod rhythm;
 pub mod settings;
 pub mod sleep;
+pub mod snake;
 
 use nut108_ipc::ApiError;
 

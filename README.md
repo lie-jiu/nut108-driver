@@ -38,6 +38,7 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 | 逐键上色 | 147 格 RGB 记录 0（固件渲染实际读取的记录） | 原厂即可 |
 | 休眠与配置方案 | 方案存本机，应用时键位 → 宏 → 灯效 → RGB → 休眠单事务写入、逐阶段读回 | 原厂即可 |
 | 音乐律动 | 系统回环 → 2048 FFT → 21 段频谱，compact 30 fps / full 10 fps | 69.0.2+ |
+| 贪吃蛇灯效 | 主机侧 AI 在 109 键图上自动玩；全量 130 灯推流，默认 4 fps（上限 10）；启动时暂停上色层，停止后自动恢复 | SignalRGB 固件 |
 | 方向键装饰灯 | 「⊐」导光条切档 / 加亮度（外部芯片无读回，不能选第 N 档） | 69.0.3+ |
 | 实时灯色预览 | `0x2D` 回读 130 颗逻辑灯（USB 实测 30 fps）+ 键下光晕 / 前灯条 | 69.1.0+ |
 | 连接状态与电量 | `0x2E`；USB 不显示电量（无线模块不在线），蓝牙不可连 | 69.1.0+ |
@@ -103,7 +104,7 @@ KDE、Xfce、Cinnamon、MATE 等原生支持；**GNOME 需要装 AppIndicator �
 
 ### 3. 使用
 
-GUI 是单页工作台：顶部模式导航（改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机）+ 3D 键盘常驻 + 底部配置坞；**「刷机」是唯一独立成页的上下文**（进入后顶掉 3D 舞台与配置坞，整屏放操作面板与准备清单）。WebGL 不可用或上下文丢失会自动回退 2D。未连接时也能用打包布局预览。
+GUI 是单页工作台：顶部模式导航（改键 / 灯效 / 上色 / 律动 / 贪吃蛇 / 宏 / 方案 / 设备 / 刷机，`Ctrl/⌘+1…9`）+ 3D 键盘常驻 + 底部配置坞；**「刷机」是唯一独立成页的上下文**（进入后顶掉 3D 舞台与配置坞，整屏放操作面板与准备清单）。WebGL 不可用或上下文丢失会自动回退 2D。未连接时也能用打包布局预览。
 
 CLI 示例：
 
@@ -113,6 +114,7 @@ nut108 keymap dump --out keymap.json      # 备份 5 层键位
 nut108 status                             # 连接方式 / 电量 / 接管状态
 nut108 light set --effect 2 --brightness 180 --save
 nut108 rgb fill --hue 200 --sat 255 --save # 逐键上色（记录 0）
+nut108 snake --seconds 30                 # 主机侧贪吃蛇，AI 自动玩
 nut108 profile save "日常工作"             # 保存当前整机配置为本机方案
 nut108 profile apply "日常工作" --dry-run  # 先预演，确认后去掉 --dry-run
 ```
@@ -121,7 +123,8 @@ nut108 profile apply "日常工作" --dry-run  # 先预演，确认后去掉 --d
 
 ## 固件版本要求
 
-改键、宏、灯效、逐键上色、休眠与方案**直接用原厂固件即可**。音乐律动与扩展状态需要刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件；能力位由 `probe` 自动识别，老固件对应功能在 GUI 中置灰并提示升级。
+改键、宏、灯效、逐键上色、休眠与方案**直接用原厂固件即可**。音乐律动、贪吃蛇灯效与扩展状态需要刷 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 固件；能力位由 `probe` 自动识别，老固件对应功能在 GUI 中置灰并提示升级。
+贪吃蛇走全量 130 灯推流（固件 v0.1.0+）；启动时会清空 `0x2F` 上色层，GUI 停止后会用本地草稿重新推回。
 
 **不需要自己去仓库下 bin**：界面「设备 → 刷机（DFU）」的 **一键更新** 把内置的最新固件写进去，**一键还原官方固件** 刷回原厂。两份固件随程序发布，离线可用；来源与同步方式见 [固件更新](docs/firmware-update.md)。
 
@@ -159,8 +162,9 @@ nut108 profile list | show <方案> | save "<名字>" | apply <方案> [--dry-ru
 nut108 profile rename <方案> "<新名>" | copy <方案> "<新名>" | delete <方案> --yes
 nut108 profile export <方案> <文件> | import <文件> | restore <备份> [--dry-run] | backups
 
-# 音频与刷机
+# 音频、灯效与刷机
 nut108 rhythm [--seconds N] [--device 名称] [--fps 30] [--peak 0.3]  # Ctrl-C 交还灯效
+nut108 snake [--fps 4] [--hue 100] [--sat 255] [--seconds N] [--seed N]  # 主机侧贪吃蛇；全量模式上限 10 fps
 nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --yes | reset | keyboot | restore-esc
 nut108 dfu catalog                      # 内置固件清单（一键更新 / 一键还原用的那两份）
 nut108 dfu install update --yes         # 一键更新（SignalRGB 固件）

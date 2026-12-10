@@ -10,9 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::thread;
-use std::time::Duration;
-#[cfg(any(windows, target_os = "linux"))]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -33,6 +31,7 @@ use nut108_core::keycode::Keycode;
 use nut108_core::keymap::{self, KeyDiff};
 use nut108_core::macros::{MacroAction, MacroSet};
 use nut108_core::protocol::{LOGICAL_LED_COUNT, MATRIX_COLS, MATRIX_ROWS, MAX_LEDS_PER_PACKET};
+use nut108_core::snake::{SnakeConfig, SnakeEffect};
 use nut108_core::types::{ArrowLightAction, HsColor, LightingState, MacroBuffer};
 use nut108_runtime::apply::{ApplyPlan, StageStatus, capture_profile};
 use nut108_runtime::connect::{connect, connect_reconnecting, data_dir};
@@ -141,6 +140,24 @@ enum Command {
         /// 强制全量 130 灯推流（上限 10 fps）
         #[arg(long)]
         full: bool,
+    },
+    /// 主机侧 2D 贪吃蛇：AI 自动玩，全量 130 灯推流
+    Snake {
+        /// 目标帧率；全量模式上限 10
+        #[arg(long, default_value_t = 4)]
+        fps: u8,
+        /// 身体色相 0–255
+        #[arg(long, default_value_t = 100)]
+        hue: u8,
+        /// 饱和度 0–255
+        #[arg(long, default_value_t = 255)]
+        sat: u8,
+        /// 运行秒数；省略则一直运行到 Ctrl-C
+        #[arg(long)]
+        seconds: Option<f32>,
+        /// 随机种子；省略用当前时间
+        #[arg(long)]
+        seed: Option<u64>,
     },
     /// WB32 DFU 刷机、备份与回滚（M8）
     Dfu {
@@ -468,7 +485,7 @@ fn webhid_warning(command: &Command) -> Option<&'static str> {
             action: ProfileAction::Apply { dry_run, .. } | ProfileAction::Restore { dry_run, .. },
         } => (!*dry_run).then_some(WRITE),
         // 无法从载荷判断读写，一律按可能写入处理。
-        Command::Raw { .. } | Command::Rhythm { .. } => Some(RAW),
+        Command::Raw { .. } | Command::Rhythm { .. } | Command::Snake { .. } => Some(RAW),
         // DFU 里的 keyboot / restore-esc 走的是同一条 VIA 写路径，也会和官方页面互相覆盖。
         // 刷写/备份/复位在 DFU 模式下没有 HID 接口，提示 WebHID 风险只会误导。
         Command::Dfu { action } => match action {
@@ -526,6 +543,13 @@ fn run(command: Command, portable: bool) -> Result<()> {
             },
             full,
         ),
+        Command::Snake {
+            fps,
+            hue,
+            sat,
+            seconds,
+            seed,
+        } => snake(fps, hue, sat, seconds, seed),
         Command::Profile { action } => profile(action, portable),
         Command::Dfu { action } => dfu::run(action),
         Command::Status { json } => status(json),
@@ -717,6 +741,105 @@ fn rhythm(
     _force_full: bool,
 ) -> Result<()> {
     Err(Error::Audio("律动仅支持 Windows 与 Linux".into()))
+}
+
+/// 主机侧 2D 贪吃蛇：AI 自动玩，全量 130 灯推流。
+///
+/// 全量模式上限 10 fps；退出时一定发 `0x26` 交还固件灯效。
+fn snake(fps: u8, hue: u8, sat: u8, seconds: Option<f32>, seed: Option<u64>) -> Result<()> {
+    use nut108_runtime::stream::StreamMode;
+
+    let max_fps = StreamMode::Full.max_fps();
+    if !(1..=max_fps).contains(&fps) {
+        return Err(Error::Protocol(format!(
+            "fps 必须在 1..={max_fps}，收到 {fps}"
+        )));
+    }
+    let parsed = nut108_core::layout::Nut108Layout::from_json(include_str!(
+        "../../../fixtures/layout/nut108-layout.json"
+    ))?;
+    let layout = parsed.key_layout()?;
+
+    let connection = connect()?;
+    let handshake = connection.client.probe()?;
+    if handshake.capabilities.firmware_kind != nut108_core::types::FirmwareKind::SignalRgb {
+        connection.close();
+        return Err(Error::Protocol(
+            "当前固件不是 SignalRGB 分支，不能推流".into(),
+        ));
+    }
+    // 上色层会盖住蛇身。CLI 没有本地草稿可恢复，只能清掉并提示。
+    if handshake.capabilities.supports_paint_layer {
+        connection.client.clear_paint_layer(false)?;
+        eprintln!(
+            "已清空固件上色层（0x2F）；CLI 不保存上色内容，退出后不会恢复。GUI 启动会自动恢复。"
+        );
+    }
+    let plan = connection.client.start_stream(false)?;
+    if plan.mode != StreamMode::Full {
+        let _ = connection.client.stop_stream();
+        connection.close();
+        return Err(Error::Protocol("贪吃蛇需要全量 130 灯模式".into()));
+    }
+
+    let config = SnakeConfig {
+        hue,
+        saturation: sat,
+        initial_len: 3,
+        seed: seed.unwrap_or_else(time_seed),
+    };
+    let mut engine = SnakeEffect::new(&layout, config);
+
+    let result = (|| -> Result<()> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let _ = ctrlc::set_handler(move || flag.store(true, Ordering::Release));
+
+        let period = Duration::from_millis(1000 / u64::from(fps));
+        let started = Instant::now();
+        let mut next = Instant::now();
+        let mut frames = 0u64;
+        let mut packets = 0u64;
+        while !stop.load(Ordering::Acquire) {
+            if seconds.is_some_and(|limit| started.elapsed().as_secs_f32() >= limit) {
+                break;
+            }
+            engine.step();
+            packets += connection
+                .client
+                .stream_frame(engine.render().to_vec(), None)? as u64;
+            frames += 1;
+
+            next += period;
+            let now = Instant::now();
+            if next > now {
+                thread::sleep(next - now);
+            } else {
+                next = now;
+            }
+        }
+
+        let elapsed = started.elapsed().as_secs_f32().max(0.001);
+        println!(
+            "结束：{frames} 帧 / {packets} 个 HID 帧，{:.1} fps，蛇长 {}",
+            frames as f32 / elapsed,
+            engine.length()
+        );
+        Ok(())
+    })();
+
+    let stopped = connection.client.stop_stream();
+    connection.close();
+    result?;
+    stopped
+}
+
+/// 非零随机种子；和时间相关的调用只留在 I/O 层。
+fn time_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
 }
 
 /// 长驻监视：验证「拔线 → Disconnected → 插回 → 自动 Ready」。

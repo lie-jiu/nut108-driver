@@ -42,6 +42,8 @@ pub mod event {
     pub const RGB_UPDATED: &str = "rgb-updated";
     /// 律动状态变化。
     pub const RHYTHM_STATUS: &str = "rhythm-status-changed";
+    /// 贪吃蛇状态变化。
+    pub const SNAKE_STATUS: &str = "snake-status-changed";
     /// 灯色镜像帧（同时走二进制 `Led` tag）。
     pub const LED_FRAME: &str = "led-frame";
     /// DFU 进度。

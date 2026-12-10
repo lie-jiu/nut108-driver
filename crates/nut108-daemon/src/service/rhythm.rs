@@ -155,6 +155,9 @@ pub fn status(daemon: &Daemon) -> RhythmStatus {
 
 /// 开始音乐律动。已暂停的会话再次调用视为恢复，不会重复开一路采集。
 pub fn start(daemon: &Arc<Daemon>) -> Result<RhythmStatus, ApiError> {
+    if super::snake::running(daemon) {
+        return Err(ApiError::new("device-busy", "贪吃蛇运行中不能启动律动"));
+    }
     let settings = daemon.settings();
     settings.validate().map_err(ApiError::from)?;
     let config = nut108_audio::AudioConfig {
@@ -320,6 +323,9 @@ pub fn start_led_preview(daemon: &Arc<Daemon>) -> Result<(), ApiError> {
     if rhythm_running(daemon) {
         return Err(ApiError::new("device-busy", "律动运行中不能回读灯色"));
     }
+    if super::snake::running(daemon) {
+        return Err(ApiError::new("device-busy", "贪吃蛇运行中不能回读灯色"));
+    }
     let client = daemon.client()?;
     stop_led_preview(daemon);
 
@@ -443,7 +449,7 @@ fn now_ms() -> u64 {
 }
 
 /// 发一帧灯色镜像。窗口不可见时由 `publish_led` 丢弃。
-fn emit_led(
+pub(crate) fn emit_led(
     daemon: &Daemon,
     source: LedSource,
     colors: &[[u8; 3]],
@@ -463,7 +469,7 @@ fn emit_led(
 }
 
 /// 停止/断连时清掉预览，避免旧帧留在画布上。
-fn publish_clear_frame(daemon: &Daemon) {
+pub(crate) fn publish_clear_frame(daemon: &Daemon) {
     emit_led(
         daemon,
         LedSource::Stream,

@@ -47,6 +47,34 @@ export interface RhythmStatus {
 /** 21 段频谱段数；与固件 `0x2B` 电平长度一致。 */
 export const RHYTHM_BAND_COUNT = 21;
 
+/** 主机侧贪吃蛇状态（后端 `snake-status-changed` 事件）。 */
+export interface SnakeStatus {
+  running: boolean;
+  /** 固定 `full`：贪吃蛇需要全量 130 灯。 */
+  mode: string;
+  target_fps: number;
+  fps: number;
+  /** 当前蛇身长度。 */
+  length: number;
+  steps_total: number;
+  frames_total: number;
+  packets_total: number;
+  error: string | null;
+}
+
+/** GUI 可调范围；全量模式硬上限 10 fps。 */
+export const SNAKE_RANGES = {
+  fps: { min: 3, max: 10, step: 1 },
+  hue: { min: 0, max: 255, step: 1 },
+  saturation: { min: 0, max: 255, step: 1 },
+} as const;
+
+export const SNAKE_DEFAULTS = {
+  fps: 4,
+  hue: 100,
+  saturation: 255,
+} as const;
+
 /** 实时灯效预览帧（后端 `led-frame` 事件）。 */
 export interface LedFrame {
   source: "stream" | "readback";

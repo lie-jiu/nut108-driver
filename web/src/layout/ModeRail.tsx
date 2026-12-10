@@ -14,6 +14,7 @@ import {
   LayersIcon,
   MusicIcon,
   PaletteIcon,
+  SnakeIcon,
   SparkIcon,
 } from "../ui/icons";
 
@@ -22,6 +23,7 @@ const ITEMS: Array<{ value: WorkspaceMode; label: string; icon: ReactNode }> = [
   { value: "lighting", label: "灯效", icon: <SparkIcon size={16} /> },
   { value: "paint", label: "上色", icon: <PaletteIcon size={16} /> },
   { value: "rhythm", label: "律动", icon: <MusicIcon size={16} /> },
+  { value: "snake", label: "贪吃蛇", icon: <SnakeIcon size={16} /> },
   { value: "macros", label: "宏", icon: <LayersIcon size={16} /> },
   { value: "profiles", label: "方案", icon: <FolderIcon size={16} /> },
   { value: "device", label: "设备", icon: <ChipIcon size={16} /> },
@@ -99,7 +101,7 @@ export function ModeRail() {
           </Tooltip>
         ) : (
           <span className="hidden text-xs text-faint lg:inline">
-            {onMac ? "⌘1–8" : "Ctrl+1–8"} 切换上下文
+            {onMac ? "⌘1–9" : "Ctrl+1–9"} 切换上下文
           </span>
         )}
       </div>

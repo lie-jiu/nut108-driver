@@ -30,10 +30,11 @@ import type {
   ProfileSummary,
   RhythmDeviceInfo,
   RhythmStatus,
+  SnakeStatus,
   Snapshot,
   WriteFailed,
 } from "../api/types";
-import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, type LedFrame } from "../api/types";
+import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, SNAKE_DEFAULTS, type LedFrame } from "../api/types";
 import { clearLiveFrame, setLiveFrame } from "./liveFrame";
 
 /** 前端使用的键位布局（camelCase）。 */
@@ -158,6 +159,13 @@ interface AppStore {
   macros: MacroView | null;
   sleep: number | null;
   rhythm: RhythmStatus;
+  /** 主机侧贪吃蛇（全量 130 灯推流）。 */
+  snake: SnakeStatus;
+  /**
+   * 贪吃蛇运行期间暂停上色层：`0x2F` 会盖在推流帧上，锁定的键会挡住蛇。
+   * 停止后置回 false，`usePaintLayerSync` 会自动把本地草稿重新推回固件。
+   */
+  paintSuppressed: boolean;
   /** M7 设置：律动调参、开机自启、启动模式。 */
   settings: AppSettings;
   /** 可选的输出回环设备（Windows WASAPI）。 */
@@ -210,6 +218,8 @@ interface AppStore {
   writeMacros: (macros: MacroAction[][]) => Promise<void>;
   writeSleep: (minutes: number) => Promise<void>;
   setRhythm: (running: boolean) => Promise<void>;
+  /** 开/停贪吃蛇；启动参数只在开始时读取。 */
+  setSnake: (running: boolean, params?: SnakeParams) => Promise<void>;
   /** 开/关固件效果回读预览（`0x2D` 只读）。 */
   setLedPreview: (enabled: boolean) => Promise<void>;
   pauseRhythm: () => Promise<void>;
@@ -254,6 +264,27 @@ interface AppStore {
 }
 
 const initialSnapshot: Snapshot = { device: null, state: "disconnected", revision: 0 };
+
+/** 贪吃蛇启动参数；与后端 `start_snake` 的字段名一致。 */
+export interface SnakeParams {
+  fps: number;
+  hue: number;
+  saturation: number;
+}
+
+function idleSnake(targetFps = SNAKE_DEFAULTS.fps): SnakeStatus {
+  return {
+    running: false,
+    mode: "full",
+    target_fps: targetFps,
+    fps: 0,
+    length: 0,
+    steps_total: 0,
+    frames_total: 0,
+    packets_total: 0,
+    error: null,
+  };
+}
 
 function idleRhythm(targetFps = RHYTHM_DEFAULTS.fps): RhythmStatus {
   return {
@@ -380,6 +411,8 @@ export const useApp = create<AppStore>((set, get) => {
     macros: null,
     sleep: null,
     rhythm: idleRhythm(),
+    snake: idleSnake(),
+    paintSuppressed: false,
     settings: {
       rhythm: { ...RHYTHM_DEFAULTS },
       autostart: false,
@@ -611,6 +644,13 @@ export const useApp = create<AppStore>((set, get) => {
         } catch {
           // 老后端没有预览命令：保持关闭
         }
+        try {
+          const snake = await call<SnakeStatus>("snake_status");
+          // 重开窗口时贪吃蛇可能还在跑：先压住上色层，别把锁定键推回去。
+          set({ snake, paintSuppressed: snake.running });
+        } catch {
+          // 旧后端没有贪吃蛇命令：保持停止
+        }
         // 回环设备枚举推迟到律动页挂载时再做；WASAPI COM 初始化不该挡启动连接。
         if (!subscribed && !subscribing) {
           subscribing = true;
@@ -658,6 +698,13 @@ export const useApp = create<AppStore>((set, get) => {
                   clearLiveFrame();
                 }
                 set({ rhythm });
+              }),
+              await subscribe<SnakeStatus>("snake-status-changed", (snake) => {
+                if (!snake.running) {
+                  clearLiveFrame();
+                }
+                // 运行中压住上色层；停止/断连/线程出错后解除，让上色层重新下发。
+                set({ snake, paintSuppressed: snake.running });
               }),
               await subscribe<LedFrame>("led-frame", (frame) => {
                 setLiveFrame(frame);
@@ -737,6 +784,8 @@ export const useApp = create<AppStore>((set, get) => {
           macros: null,
           sleep: null,
           rhythm: idleRhythm(get().settings.rhythm.fps),
+          snake: idleSnake(),
+          paintSuppressed: false,
         });
       } catch (error) {
         failure(error);
@@ -965,6 +1014,50 @@ export const useApp = create<AppStore>((set, get) => {
           notify("success", running ? "音乐律动已启动" : "已停止，灯效交还固件");
         }
       } catch (error) {
+        failure(error);
+      }
+    },
+
+    setSnake: async (running, params) => {
+      if (!running) {
+        try {
+          const status = await guard(set, "正在停止贪吃蛇…", () =>
+            call<SnakeStatus>("stop_snake"),
+          );
+          // 停止后恢复上色层：usePaintLayerSync 会把本地草稿重新推回固件。
+          set({ snake: status, paintSuppressed: false });
+          notify("success", "已停止，灯效交还固件");
+        } catch (error) {
+          set({ paintSuppressed: false });
+          failure(error);
+        }
+        return;
+      }
+
+      // 先压住上色层并清空固件里的锁定键，再开始推流；否则 0x2F 会盖住蛇身。
+      set({ paintSuppressed: true });
+      try {
+        // 与 `0x2D` 回读互斥：先关预览，再让守护进程接管推流。
+        if (get().ledPreview) {
+          await call("stop_led_preview");
+          set({ ledPreview: false });
+        }
+        if (get().capabilities?.supports_paint_layer) {
+          await call("clear_paint_layer", { enabled: false });
+        }
+        const args: Record<string, unknown> = params ? { ...params } : {};
+        const status = await guard(set, "正在启动贪吃蛇…", () =>
+          call<SnakeStatus>("start_snake", args),
+        );
+        set({ snake: status });
+        if (status.error) {
+          set({ paintSuppressed: false });
+          notify("error", status.error);
+        } else {
+          notify("success", "贪吃蛇已启动（上色层已暂停）");
+        }
+      } catch (error) {
+        set({ paintSuppressed: false });
         failure(error);
       }
     },

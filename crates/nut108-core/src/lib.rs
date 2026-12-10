@@ -17,6 +17,7 @@ pub mod macros;
 pub mod preview;
 pub mod protocol;
 pub mod rgb;
+pub mod snake;
 pub mod transport;
 pub mod types;
 

@@ -7,6 +7,7 @@ import { DockPaint } from "../features/paint/DockPaint";
 import { DockProfiles } from "../features/profiles/DockProfiles";
 import { DockRemap } from "../features/remap/DockRemap";
 import { DockRhythm } from "../features/rhythm/DockRhythm";
+import { DockSnake } from "../features/snake/DockSnake";
 import { useWorkspace } from "../store/workspace";
 
 interface RowProps {
@@ -96,6 +97,7 @@ export function Dock() {
           {mode === "lighting" ? <DockLighting /> : null}
           {mode === "paint" ? <DockPaint /> : null}
           {mode === "rhythm" ? <DockRhythm /> : null}
+          {mode === "snake" ? <DockSnake /> : null}
           {mode === "macros" ? <DockMacros /> : null}
           {mode === "profiles" ? <DockProfiles /> : null}
           {mode === "device" ? <DockDevice /> : null}

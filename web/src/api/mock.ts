@@ -26,9 +26,10 @@ import type {
   ProfileSummary,
   RhythmDeviceInfo,
   RhythmStatus,
+  SnakeStatus,
   Snapshot,
 } from "./types";
-import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS } from "./types";
+import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, SNAKE_DEFAULTS } from "./types";
 import { VIA_CUSTOM_KEYCODES } from "../lib/keycodes";
 
 type Listener = (payload: unknown) => void;
@@ -52,6 +53,20 @@ export function mockListen(event: string, handler: (payload: unknown) => void): 
 
 const MATRIX_CELLS = 147;
 const LAYERS = 5;
+
+function idleSnake(): SnakeStatus {
+  return {
+    running: false,
+    mode: "full",
+    target_fps: SNAKE_DEFAULTS.fps,
+    fps: 0,
+    length: 0,
+    steps_total: 0,
+    frames_total: 0,
+    packets_total: 0,
+    error: null,
+  };
+}
 
 function idleRhythm(): RhythmStatus {
   return {
@@ -115,6 +130,7 @@ const state = {
   ] as MacroAction[][],
   sleep: 7,
   rhythm: idleRhythm(),
+  snake: idleSnake(),
   settings: {
     rhythm: { ...RHYTHM_DEFAULTS },
     autostart: false,
@@ -131,6 +147,11 @@ const state = {
 
 let rhythmTimer: ReturnType<typeof setInterval> | null = null;
 let ledPreviewTimer: ReturnType<typeof setInterval> | null = null;
+let snakeTimer: ReturnType<typeof setInterval> | null = null;
+let snakeHead = 0;
+let snakeLength = 3;
+let snakeHue: number = SNAKE_DEFAULTS.hue;
+let snakeSaturation: number = SNAKE_DEFAULTS.saturation;
 let ledSeq = 0;
 
 /** 浏览器预览用的最小 HSV→RGB；只为了 mock 帧有颜色，不追求与固件一致。 */
@@ -246,6 +267,104 @@ function stopLedPreviewTimer(): void {
   if (ledPreviewTimer !== null) {
     clearInterval(ledPreviewTimer);
     ledPreviewTimer = null;
+  }
+}
+
+/** 贪吃蛇用的简化 HSV→RGB；hue/saturation 是 0–255。 */
+function mockSnakeColor(hue: number, saturation: number, value: number): [number, number, number] {
+  const h = (hue / 255) * 6;
+  const sector = Math.floor(h) % 6;
+  const f = h - Math.floor(h);
+  const s = saturation / 255;
+  const p = value * (1 - s);
+  const q = value * (1 - s * f);
+  const t = value * (1 - s * (1 - f));
+  const table: Array<[number, number, number]> = [
+    [value, t, p],
+    [q, value, p],
+    [p, value, t],
+    [p, q, value],
+    [t, p, value],
+    [value, p, q],
+  ];
+  const [red, green, blue] = table[sector] ?? [value, p, p];
+  return [red, green, blue].map((channel) => Math.round(channel * 255)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+/** 浏览器预览用的贪吃蛇帧：身体沿逻辑灯 0–108 前进，食物固定在前方。 */
+function mockSnakeFrame(
+  head: number,
+  length: number,
+  food: number,
+  hue: number,
+  saturation: number,
+): LedFrame {
+  const colors = new Array<number>(130 * 3).fill(0);
+  for (let index = 0; index < length; index += 1) {
+    const node = (head - index + 1090) % 109;
+    const [red, green, blue] = mockSnakeColor(
+      (hue + (index === 0 ? 20 : 0)) & 255,
+      saturation,
+      index === 0 ? 1 : 0.72,
+    );
+    colors[node * 3] = red;
+    colors[node * 3 + 1] = green;
+    colors[node * 3 + 2] = blue;
+  }
+  colors[food * 3] = 255;
+  colors[food * 3 + 1] = 0;
+  colors[food * 3 + 2] = 0;
+
+  const filled = Math.ceil((length * 21) / 109);
+  const [barRed, barGreen, barBlue] = mockSnakeColor(hue, saturation, 0.8);
+  for (let anchor = 0; anchor < filled && anchor < 21; anchor += 1) {
+    const base = (109 + anchor) * 3;
+    colors[base] = barRed;
+    colors[base + 1] = barGreen;
+    colors[base + 2] = barBlue;
+  }
+
+  ledSeq += 1;
+  return {
+    source: "stream",
+    seq: ledSeq,
+    colors,
+    levels: null,
+    mode: "full",
+    at_ms: Date.now(),
+  };
+}
+
+function startSnakeTimer(): void {
+  stopSnakeTimer();
+  snakeTimer = setInterval(() => {
+    if (!state.snake.running) {
+      return;
+    }
+    snakeHead = (snakeHead + 1) % 109;
+    if (snakeHead % 8 === 0 && snakeLength < 40) {
+      snakeLength += 1;
+    }
+    state.snake.length = snakeLength;
+    state.snake.fps = state.snake.target_fps;
+    state.snake.frames_total += 1;
+    state.snake.packets_total += 15;
+    emit("snake-status-changed", { ...state.snake });
+    emit(
+      "led-frame",
+      mockSnakeFrame(snakeHead, snakeLength, (snakeHead + 6) % 109, snakeHue, snakeSaturation),
+    );
+  }, Math.max(100, Math.round(1000 / state.snake.target_fps)));
+}
+
+function stopSnakeTimer(): void {
+  if (snakeTimer !== null) {
+    clearInterval(snakeTimer);
+    snakeTimer = null;
   }
 }
 
@@ -471,7 +590,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       state.connected = false;
       stopRhythmTimer();
       stopLedPreviewTimer();
+      stopSnakeTimer();
       state.rhythm = idleRhythm();
+      state.snake = idleSnake();
       state.revision += 1;
       const next = snapshot();
       emit("device-state-changed", next);
@@ -507,6 +628,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       stopLedPreviewTimer();
       if (!state.connected) {
         fail("disconnected", "未连接设备");
+      }
+      if (state.snake.running) {
+        fail("device-busy", "贪吃蛇运行中不能启动律动");
       }
       if (state.rhythm.running && state.rhythm.paused) {
         state.rhythm.paused = false;
@@ -553,8 +677,63 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       if (state.rhythm.running) {
         fail("device-busy", "律动运行中不能回读灯色");
       }
+      if (state.snake.running) {
+        fail("device-busy", "贪吃蛇运行中不能回读灯色");
+      }
       startLedPreviewTimer();
       return null as T;
+    }
+    case "snake_status":
+      return { ...state.snake } as T;
+    case "start_snake": {
+      if (!state.connected) {
+        fail("disconnected", "未连接设备");
+      }
+      if (state.rhythm.running) {
+        fail("device-busy", "律动运行中不能启动贪吃蛇");
+      }
+      if (state.snake.running) {
+        return { ...state.snake } as T;
+      }
+      stopLedPreviewTimer();
+      // 上色层会盖住蛇身；真实固件也会在 start_snake 里清空。
+      state.paintMask = new Array<number>(17).fill(0) as number[];
+      state.paintColors = Array.from({ length: 130 }, () => ({ h: 0, s: 0 })) as HsColor[];
+      const fps = Number(args?.["fps"] ?? SNAKE_DEFAULTS.fps);
+      snakeHue = Number(args?.["hue"] ?? SNAKE_DEFAULTS.hue);
+      snakeSaturation = Number(args?.["saturation"] ?? SNAKE_DEFAULTS.saturation);
+      snakeHead = 0;
+      snakeLength = 3;
+      state.snake = {
+        ...idleSnake(),
+        running: true,
+        target_fps: fps,
+        fps,
+        length: snakeLength,
+      };
+      startSnakeTimer();
+      emit("snake-status-changed", { ...state.snake });
+      emit(
+        "led-frame",
+        mockSnakeFrame(snakeHead, snakeLength, (snakeHead + 6) % 109, snakeHue, snakeSaturation),
+      );
+      return { ...state.snake } as T;
+    }
+    case "stop_snake": {
+      stopSnakeTimer();
+      state.snake = idleSnake();
+      emit("snake-status-changed", { ...state.snake });
+      ledSeq += 1;
+      emit("led-frame", {
+        source: "stream",
+        seq: ledSeq,
+        colors: [],
+        levels: null,
+        mode: "effect",
+        at_ms: Date.now(),
+        clear: true,
+      });
+      return { ...state.snake } as T;
     }
     case "stop_led_preview": {
       stopLedPreviewTimer();
@@ -607,7 +786,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         module: "disconnected",
         charging: true,
         full: false,
-        srgb_active: state.rhythm.running,
+        srgb_active: state.rhythm.running || state.snake.running,
         compact: state.rhythm.running,
         levels_valid: state.rhythm.running,
       } as T;

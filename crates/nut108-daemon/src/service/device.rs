@@ -67,6 +67,7 @@ pub async fn disconnect(daemon: &Arc<Daemon>) -> Result<Snapshot, ApiError> {
         // 先停音频侧：律动线程在跑时关 actor 会让它的下一帧直接失败。
         // `stop` 会 join 线程并补发 0x26（此时会话还在，幂等）。
         super::rhythm::stop(&shared);
+        super::snake::stop(&shared);
         super::rhythm::stop_led_preview(&shared);
         if let Some(session) = shared.take_session() {
             session.close();

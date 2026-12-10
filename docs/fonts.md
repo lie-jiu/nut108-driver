@@ -133,10 +133,11 @@ CI 的 `--frozen-lockfile` 仍成立），并新增 `font:chars` / `font:build` 
 
 1. **字形级**：`subset_font.py` 每次生成后回读 cmap，断言字符清单全部命中
    （上次构建：693 字符 / 716 字形，`400: 85.5 KB`、`500: 86.3 KB`）。
-   **2026-12-08 提示**：「刷机」独立页新增文案后 `static-glyphs.txt` 已到 750 字符，
-   但 `web/src/fonts/*.woff2` 还没重跑 `pnpm font:build`——新增的几个字在重跑前会回退到系统雅黑。
+   **2026-12-10 提示**：新增「贪吃蛇」上下文后 `static-glyphs.txt` 已到 783 字符（含「贪 / 吃 / 蛇」），
+   但本机没有 fontTools，`web/src/fonts/*.woff2` 还没重跑 `pnpm font:build`——在补跑之前，
+   这几个新字会回退到系统字体（Windows 雅黑 / Linux Noto Sans CJK），不会出现豆腐块。
 2. **界面级**：`tools/font-coverage.mjs` 起 `vite preview` + headless Chrome，
-   遍历 8 个模式与设置抽屉各页，收集 `document.body.innerText`，
+   遍历 9 个模式与设置抽屉各页，收集 `document.body.innerText`，
    把每个字分成「子集命中 / 运行时数据 / 意外缺失」三类，有第三类即退出码 1。
 
 ```bash

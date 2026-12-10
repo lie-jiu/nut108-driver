@@ -199,6 +199,31 @@ async fn handle(
         "led_preview_status" => ok(id, &service::rhythm::led_preview_running(daemon)),
         "rhythm_devices" => ok(id, &service::blocking(service::rhythm::devices).await?),
 
+        // ---- 主机侧贪吃蛇灯效 ----
+        "snake_status" => ok(id, &service::snake::status(daemon)),
+        "start_snake" => {
+            let params: SnakeParams = request.params()?;
+            let shared = daemon.clone();
+            ok(
+                id,
+                &service::blocking(move || {
+                    service::snake::start(
+                        &shared,
+                        params.fps.unwrap_or(service::snake::DEFAULT_FPS),
+                        params.config(),
+                    )
+                })
+                .await?,
+            )
+        }
+        "stop_snake" => {
+            let shared = daemon.clone();
+            ok(
+                id,
+                &service::blocking(move || Ok(service::snake::stop(&shared))).await?,
+            )
+        }
+
         // ---- DFU（整片擦写，分钟级）----
         "dfu_status" => ok(id, &service::dfu::status().await?),
         "dfu_info" => ok(id, &service::dfu::info().await?),
@@ -549,6 +574,34 @@ struct DfuInstallParams {
 /// serde 的 `bool` 默认值：刷机这类参数缺省应当是「是」。
 fn default_true() -> bool {
     true
+}
+
+/// `start_snake` 的参数；缺省按界面推荐值。
+#[derive(Debug, Deserialize)]
+struct SnakeParams {
+    /// 目标帧率，全量模式下 1..=10。
+    #[serde(default)]
+    fps: Option<u8>,
+    /// 身体色相 0–255。
+    #[serde(default)]
+    hue: Option<u8>,
+    /// 饱和度 0–255。
+    #[serde(default)]
+    saturation: Option<u8>,
+    /// 随机种子；0/缺省用当前时间。
+    #[serde(default)]
+    seed: Option<u64>,
+}
+
+impl SnakeParams {
+    fn config(&self) -> nut108_core::snake::SnakeConfig {
+        nut108_core::snake::SnakeConfig {
+            hue: self.hue.unwrap_or(100),
+            saturation: self.saturation.unwrap_or(255),
+            initial_len: 3,
+            seed: self.seed.unwrap_or(0),
+        }
+    }
 }
 
 /// `update_app_settings` 的参数。

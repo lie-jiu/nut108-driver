@@ -12,6 +12,7 @@ export type WorkspaceMode =
   | "lighting"
   | "paint"
   | "rhythm"
+  | "snake"
   | "macros"
   | "profiles"
   | "device"
@@ -22,6 +23,7 @@ export const WORKSPACE_MODES: WorkspaceMode[] = [
   "lighting",
   "paint",
   "rhythm",
+  "snake",
   "macros",
   "profiles",
   "device",
@@ -290,6 +292,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     lighting: false,
     paint: false,
     rhythm: false,
+    snake: false,
     macros: false,
     profiles: false,
     device: false,

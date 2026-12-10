@@ -12,9 +12,11 @@ import { useWorkspace, type WorkspaceMode } from "../../store/workspace";
  */
 export function useModeSwitch(): (next: WorkspaceMode) => Promise<void> {
   const rhythmRunning = useApp((state) => state.rhythm.running);
+  const snakeRunning = useApp((state) => state.snake.running);
   const ledPreview = useApp((state) => state.ledPreview);
   const capabilities = useApp((state) => state.capabilities);
   const setRhythm = useApp((state) => state.setRhythm);
+  const setSnake = useApp((state) => state.setSnake);
   const setLedPreview = useApp((state) => state.setLedPreview);
   const confirm = useConfirm((state) => state.confirm);
   const setMode = useWorkspace((state) => state.setMode);
@@ -28,7 +30,17 @@ export function useModeSwitch(): (next: WorkspaceMode) => Promise<void> {
         return;
       }
       const enteringLegacyPaint = next === "paint" && !supportsPaintLayer;
-      if (
+      if (snakeRunning && next !== "snake") {
+        const ok = await confirm({
+          title: "停止贪吃蛇并切换？",
+          body: "贪吃蛇正在接管键盘灯，切到其他上下文前需要先停止（会发送 0x26 把灯光交还固件）。停止后原灯效会恢复。",
+          confirmLabel: "停止并切换",
+        });
+        if (!ok) {
+          return;
+        }
+        await setSnake(false);
+      } else if (
         rhythmRunning &&
         next !== "rhythm" &&
         !(next === "paint" && supportsPaintLayer)
@@ -55,6 +67,16 @@ export function useModeSwitch(): (next: WorkspaceMode) => Promise<void> {
       }
       setMode(next);
     },
-    [rhythmRunning, ledPreview, supportsPaintLayer, confirm, setRhythm, setLedPreview, setMode],
+    [
+      rhythmRunning,
+      snakeRunning,
+      ledPreview,
+      supportsPaintLayer,
+      confirm,
+      setRhythm,
+      setSnake,
+      setLedPreview,
+      setMode,
+    ],
   );
 }

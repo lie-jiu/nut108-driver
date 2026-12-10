@@ -71,6 +71,7 @@ pub fn shutdown(daemon: &Arc<Daemon>, reason: &str) -> ! {
     // 律动在跑时直接退，键盘会停在最后一帧上亮着。先 join 采集线程，
     // 再补发 `0x26` 把灯效交还固件——这是本函数存在的主要理由。
     crate::service::rhythm::stop(daemon);
+    crate::service::snake::stop(daemon);
     crate::service::rhythm::stop_led_preview(daemon);
 
     // socket 文件要显式删：`std::process::exit` 不跑析构，`UnixListener` 的 Drop

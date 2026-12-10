@@ -76,6 +76,17 @@ export function MusicIcon(props: IconProps) {
   );
 }
 
+export function SnakeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 18c0-2.6 2.4-3.2 5-3.2s5.4-.6 5.4-3.4S12 8 9.2 8 5 7.2 5 5" />
+      <circle cx="19" cy="5.4" r="1.5" />
+      <path d="M14.6 5.4h2.9" />
+      <path d="M7 20.2h9" opacity="0.45" />
+    </Svg>
+  );
+}
+
 export function LayersIcon(props: IconProps) {
   return (
     <Svg {...props}>

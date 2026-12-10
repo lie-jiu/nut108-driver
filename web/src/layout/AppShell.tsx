@@ -44,7 +44,7 @@ export function AppShell() {
         return;
       }
       // 认物理键位而不是字符：AZERTY 上 Ctrl+1 的 `event.key` 是 `&`，用 key 判会失灵。
-      const match = /^Digit([1-8])$/.exec(event.code);
+      const match = /^Digit([1-9])$/.exec(event.code);
       if (!match) {
         return;
       }

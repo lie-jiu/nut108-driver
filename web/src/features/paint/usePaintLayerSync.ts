@@ -31,6 +31,7 @@ export function usePaintLayerSync(): void {
   const setRgbDraft = useWorkspace((state) => state.setRgbDraft);
   const paintLocked = useWorkspace((state) => state.paintLocked);
   const paintEnabled = useWorkspace((state) => state.paintEnabled);
+  const paintSuppressed = useApp((state) => state.paintSuppressed);
 
   const lastPaintKey = useRef("");
   /** 预览只叠「固件确认过」的内容，不叠草稿——失败时不能让预览替真机说谎。 */
@@ -56,7 +57,7 @@ export function usePaintLayerSync(): void {
     // 律动镜像帧只是基础层；把上色层叠回去，UI 才和真机固件的结果一致。
     // 固件回读帧（readback）已经包含上色层，liveFrame 内部不会重复叠加。
     // 亮度是 VIA 口径（0–255），上色层吃的是 `hsv.v`（0–102），必须换算。
-    if (!supportsPaintLayer || !applied || !applied.enabled || brightness === null) {
+    if (paintSuppressed || !supportsPaintLayer || !applied || !applied.enabled || brightness === null) {
       setLivePaintOverlay(null);
       return;
     }
@@ -68,9 +69,16 @@ export function usePaintLayerSync(): void {
     return () => {
       setLivePaintOverlay(null);
     };
-  }, [supportsPaintLayer, applied, brightness]);
+  }, [paintSuppressed, supportsPaintLayer, applied, brightness]);
 
   useEffect(() => {
+    // 贪吃蛇运行期间不推上色层：0x2F 会盖在 0x24 推流帧上，锁定的键会挡住蛇。
+    // 停止后本效果会自动重跑，把本地草稿重新推回固件。
+    if (paintSuppressed) {
+      lastPaintKey.current = "";
+      setApplied(null);
+      return;
+    }
     // 律动推流期间 actor 处于 servicing；上色层仍可写（actor 串行插在帧间）。
     const writable: boolean =
       snapshot.state === "ready" || snapshot.state === "servicing";
@@ -108,5 +116,12 @@ export function usePaintLayerSync(): void {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [supportsPaintLayer, paintWire, paintEnabled, snapshot.state, applyPaintLayer]);
+  }, [
+    paintSuppressed,
+    supportsPaintLayer,
+    paintWire,
+    paintEnabled,
+    snapshot.state,
+    applyPaintLayer,
+  ]);
 }

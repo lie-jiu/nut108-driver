@@ -29,6 +29,7 @@ use nut108_runtime::{DeviceState, Snapshot};
 
 use crate::diag;
 use crate::service::rhythm::{LedPreviewSession, RhythmSession};
+use crate::service::snake::SnakeSession;
 
 /// 设备状态查询的缓存有效期。`0x2E` 每次要一次往返，界面 1 Hz 刷新没必要。
 pub const STATUS_TTL: Duration = Duration::from_secs(2);
@@ -250,6 +251,8 @@ pub struct Daemon {
     settings_path: std::path::PathBuf,
     /// 当前律动会话；`None` 表示未运行。
     rhythm: Mutex<Option<RhythmSession>>,
+    /// 当前贪吃蛇会话；`None` 表示未运行。
+    snake: Mutex<Option<SnakeSession>>,
     /// 当前固件灯效回读会话。
     led_preview: Mutex<Option<LedPreviewSession>>,
     profiles: ProfileStore,
@@ -319,6 +322,7 @@ impl Daemon {
             settings: Mutex::new(settings),
             settings_path,
             rhythm: Mutex::new(None),
+            snake: Mutex::new(None),
             led_preview: Mutex::new(None),
             profiles,
             shutdown,
@@ -364,6 +368,11 @@ impl Daemon {
     /// 律动会话槽位。**不得**在持锁时做阻塞设备 I/O 以外的长等待。
     pub fn rhythm(&self) -> &Mutex<Option<RhythmSession>> {
         &self.rhythm
+    }
+
+    /// 贪吃蛇会话槽位。
+    pub fn snake(&self) -> &Mutex<Option<SnakeSession>> {
+        &self.snake
     }
 
     /// 固件灯效回读会话槽位。
