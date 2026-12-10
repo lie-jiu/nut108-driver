@@ -77,7 +77,8 @@ export function DockPaint() {
       return draftColor.h !== savedColor.h || draftColor.s !== savedColor.s;
     });
   }, [rgbDraft, paintLocked, rgb]);
-  useDirtyMarker("paint", paintUnsaved);
+  // `rgbDraft` 存在 workspace store（还落盘），切走仍在：脏点留着。
+  useDirtyMarker("paint", paintUnsaved, true);
 
   const paintWire = useMemo(
     () => (rgbDraft && layout ? buildPaintLayer(layout, paintLocked, rgbDraft) : null),

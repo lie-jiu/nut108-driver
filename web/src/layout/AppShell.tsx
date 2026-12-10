@@ -43,7 +43,9 @@ export function AppShell() {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
         return;
       }
-      if (!/^[1-8]$/.test(event.key)) {
+      // 认物理键位而不是字符：AZERTY 上 Ctrl+1 的 `event.key` 是 `&`，用 key 判会失灵。
+      const match = /^Digit([1-8])$/.exec(event.code);
+      if (!match) {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -53,7 +55,12 @@ export function AppShell() {
       ) {
         return;
       }
-      const next = WORKSPACE_MODES[Number(event.key) - 1];
+      // 模态框开着时不切上下文：写设备的确认框不该被快捷键从底下掀掉。
+      // `[data-modal]` 由 `ui/Dialog.tsx` 打在模态内容上（Popover 不标，普通弹层不受影响）。
+      if (document.querySelector("[data-modal]") !== null) {
+        return;
+      }
+      const next = WORKSPACE_MODES[Number(match[1]) - 1];
       if (!next) {
         return;
       }

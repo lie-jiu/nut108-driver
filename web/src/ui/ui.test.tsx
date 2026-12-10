@@ -67,6 +67,16 @@ describe("Dialog", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("模态内容带 data-modal，供全局快捷键判断「确认框开着」", () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="写入设备">
+        <p>正文</p>
+      </Dialog>,
+    );
+    // `Ctrl/⌘+1…8` 靠这个属性避让；Popover 不标，所以普通弹层不会吞掉快捷键。
+    expect(document.querySelectorAll("[data-modal]").length).toBe(1);
+  });
 });
 
 describe("Select", () => {

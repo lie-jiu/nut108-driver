@@ -45,7 +45,7 @@ export function DockRow({ children, actions, center = false }: RowProps) {
         {children}
       </div>
       {actions === undefined ? null : (
-        <div className="dock-actions flex w-[212px] shrink-0 flex-col items-stretch border-l border-stroke pl-4">
+        <div className="flex w-[212px] shrink-0 flex-col items-stretch border-l border-stroke pl-4">
           {/* 竖向同样居中，空档与左侧控件上下对称；内容超高时 sticky 保证主 CTA 不被滚出屏幕 */}
           <div className="sticky bottom-0 my-auto flex flex-col items-stretch gap-2">{actions}</div>
         </div>

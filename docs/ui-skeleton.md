@@ -320,7 +320,10 @@ AppShell
   动作列用 `sticky bottom-0` 兜住窄窗口下的溢出。律动用 `Field dense` + 读数行 `leading-tight`
   压到 196px，设备把长说明收进 ⓘ。
 - **导航状态**：`workspace.dirtyModes`（由 `lib/useDirtyMarker.ts` 注册）驱动模式导航上的脏点与
-  「未保存 N 项」；`Ctrl/⌘ + 1…8` 切上下文（输入框内不抢键）。
+  「未保存 N 项」；`Ctrl/⌘ + 1…8` 切上下文（认 `event.code`，AZERTY 上 Ctrl+1 拿到的是 `&`；
+  输入框内与模态框开着时不抢键）。登记时第三个参数决定「卸载要不要清」——**草稿活过卸载**的
+  上下文（改键 `remapDraft`、上色 `rgbDraft` 都在 store 里）必须传 `true`，否则一切走脏点就没了，
+  正好丢掉这个特性存在的意义；组件局部草稿（灯效 / 律动 / 宏）传 `false`，卸载顺手清掉。
 - **顶栏**：设备状态与连接方式合并成一个胶囊（`device-state` / `device-status-badge` 两个测试钩子
   都在）；产品名 / VID:PID / 固件进 ⓘ 弹层（`ui/Popover.tsx`）；固件更新是顶栏 chip，点进刷机页，
   不再弹 Toast。

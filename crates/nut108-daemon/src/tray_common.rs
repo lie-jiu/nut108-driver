@@ -48,6 +48,15 @@ pub fn spawn_ui(portable: bool) {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         command.creation_flags(DETACHED_PROCESS);
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // 新进程组：终端里按 Ctrl-C、或 `kill -TERM -<pgid>` 打守护进程那一组时，
+        // 界面不会跟着一起死（Windows 侧对应 `DETACHED_PROCESS`）。
+        // 脱离 systemd 的 cgroup 是另一回事，靠 unit 里的 `KillMode=process`——两者缺一不可：
+        // 少了这条，`systemctl --user stop/restart nut108d` 会把用户正开着的窗口一起收掉。
+        command.process_group(0);
+    }
 
     match command.spawn() {
         Ok(child) => diag::info(format!("已拉起界面进程 pid={}", child.id())),

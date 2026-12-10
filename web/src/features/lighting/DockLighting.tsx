@@ -73,7 +73,8 @@ export function DockLighting() {
       draft.color.s !== lighting.color.s ||
       effect !== lighting.effect);
 
-  useDirtyMarker("lighting", dirty);
+  // 草稿是组件局部 state，切走即丢：卸载时把脏点一并清掉。
+  useDirtyMarker("lighting", dirty, false);
 
   async function writeLighting(): Promise<void> {
     if (!draft) {

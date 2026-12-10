@@ -26,7 +26,6 @@ export function DockDevice() {
     }
   }, [sleep]);
 
-  const device = snapshot.device;
   const deviceReady = snapshot.state === "ready";
   const disabled = !deviceReady || busy !== null;
 
@@ -80,17 +79,6 @@ export function DockDevice() {
 
       <DeviceColors disabled={disabled} rhythmRunning={rhythmRunning} />
       <ArrowLight disabled={disabled} />
-
-      <Field label="设备信息" className="w-48" testId="device-identity">
-        <span className="text-sm text-ink">{device?.product_name || "NUT108"}</span>
-        <span className="num text-xs text-faint">
-          {device
-            ? `VID:PID ${device.vendor_id.toString(16).toUpperCase()}:${device.product_id
-                .toString(16)
-                .toUpperCase()} · 固件 ${device.firmware_version ?? "—"}`
-            : "未连接 · 当前为预览模型"}
-        </span>
-      </Field>
 
       <Field label="能力" className="w-56" testId="device-capabilities">
         <div className="flex flex-col gap-1 text-xs text-ink-2">

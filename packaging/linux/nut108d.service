@@ -29,6 +29,10 @@ RestartSec=3
 # 守护进程自己有 3 s 看门狗，5 s 足够且不会出现「stop 卡 90 秒」的观感问题。
 KillSignal=SIGTERM
 TimeoutStopSec=5
+# 只杀主进程，不连坐整个 cgroup：托盘点「显示主窗口」拉起的是 `nut108d` 的子进程，
+# 默认的 `control-group` 会让 `systemctl --user restart nut108d`（升级后重启尤其常见）
+# 把用户正开着的界面窗口一起收掉。界面进程自己会重连，不需要跟着服务一起重启。
+KillMode=process
 
 [Install]
 WantedBy=default.target

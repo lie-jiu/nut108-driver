@@ -121,7 +121,9 @@
     background-size: 100% 100%, 32px 32px, 32px 32px;
   }
 
-  /* 高度全上下文统一，不随内容跳动；内容超出在坞内滚动 */
+  /* 高度全上下文统一，不随内容跳动；内容超出在坞内滚动。
+     `42vh` 只是兜底：窗口最小高 720 → 42vh = 302px > 224，正常尺寸下这档上限永不生效。
+     要改坞高请改 `--dock-h`（`Stage.tsx` 的取景基准读的是同一个 token）。 */
   .dock-surface {
     height: min(var(--dock-h), 42vh);
     background: var(--panel);

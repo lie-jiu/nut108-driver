@@ -45,7 +45,8 @@ export function DockMacros() {
       JSON.stringify(draft) !== JSON.stringify(padToCount(macros.macros, macros.count)),
     [draft, macros],
   );
-  useDirtyMarker("macros", macroDirty);
+  // 草稿是组件局部 state，切走即丢：卸载时把脏点一并清掉。
+  useDirtyMarker("macros", macroDirty, false);
 
   const disabled = snapshot.state !== "ready" || busy !== null || !macros;
   const canWrite = !disabled && used <= capacity;

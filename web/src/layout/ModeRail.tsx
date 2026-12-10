@@ -76,6 +76,7 @@ export function ModeRail() {
               {dirtyModes[item.value] ? (
                 <span
                   aria-label="有未保存的改动"
+                  data-testid={`mode-dirty-${item.value}`}
                   className="ml-0.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
                 />
               ) : null}

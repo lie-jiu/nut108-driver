@@ -48,7 +48,8 @@ export function DockRhythm() {
     [devices],
   );
 
-  useDirtyMarker("rhythm", dirty);
+  // 草稿是组件局部 state，切走即丢：卸载时把脏点一并清掉。
+  useDirtyMarker("rhythm", dirty, false);
 
   function changeRhythm(patch: Partial<AppSettings["rhythm"]>): void {
     setDraft((current) => ({

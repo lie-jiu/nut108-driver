@@ -18,15 +18,16 @@ const HINT_MS = 8000;
 /**
  * 取景比例按窗口算，而不是按画布算。
  *
- * 配置坞换档（188 / 244 / 320）只该改画布高度，键盘大小必须保持不变；
- * 否则每次切上下文相机都重新取景，视觉上像键盘在缩放。
+ * 配置坞对 8 个上下文统一用 `--dock-h`，画布高度只随窗口变；这里按「窗口高减去
+ * 顶栏 / 导航 / 坞」算基准视口，相机才有一个不随内容浮动的参照系——否则每次切
+ * 上下文都重新取景，视觉上像键盘在缩放。
  */
 function measureStageFit(): { width: number; height: number } {
   const styles = window.getComputedStyle(document.documentElement);
   const topbar = Number.parseFloat(styles.getPropertyValue("--topbar-h")) || 48;
   const rail = Number.parseFloat(styles.getPropertyValue("--moderail-h")) || 48;
   // 坞高全上下文统一，画布高度只随窗口变，键盘像素尺寸因此恒定。
-  const dock = Number.parseFloat(styles.getPropertyValue("--dock-h")) || 252;
+  const dock = Number.parseFloat(styles.getPropertyValue("--dock-h")) || 224;
   return {
     width: window.innerWidth,
     height: Math.max(320, window.innerHeight - topbar - rail - dock),
@@ -111,10 +112,13 @@ function LivePreviewBadge() {
 }
 
 /**
- * 舞台操作提示：出 8 秒后自己退场，左下角留一个「显示操作提示」的小胶囊。
+ * 舞台操作提示：出 8 秒后自己退场，原位收成一枚「显示操作提示」的小胶囊。
  *
  * 由外层用 `key={mode + 连接状态}` 重挂载来重放，而不是监听变化：
  * 选键也会改提示文案，但每点一颗键都闪一次提示会很吵。
+ *
+ * 收起后仍留在画布中央下方（与展开时同一位置），不去占左下角——那里是
+ * 「正在读取设备数据…」的位置，两个胶囊叠在一起会互相盖住。
  */
 function StageHint({ text }: { text: string }) {
   const [visible, setVisible] = useState(true);
@@ -139,7 +143,7 @@ function StageHint({ text }: { text: string }) {
   return (
     <button
       type="button"
-      className="absolute bottom-4 left-[var(--shell-inset)] z-[var(--z-stage-overlay)] rounded-pill border border-stroke bg-surface-1/80 px-2.5 py-0.5 text-xs text-faint transition-colors duration-[var(--dur-fast)] hover:text-ink"
+      className="absolute bottom-4 left-1/2 z-[var(--z-stage-overlay)] -translate-x-1/2 rounded-pill border border-stroke bg-surface-1/80 px-2.5 py-0.5 text-xs text-faint transition-colors duration-[var(--dur-fast)] hover:text-ink"
       onClick={() => {
         setVisible(true);
       }}
@@ -151,7 +155,7 @@ function StageHint({ text }: { text: string }) {
 
 /**
  * 中央舞台：3D/2D 键盘 + 画布浮层（启动提示、实时预览徽章、操作提示）。
- * 按键检查器只在「改键」上下文且选中键时出现，涂色时点键帽不上浮面板。
+ * 改键的选中键特写与键码库都在底部配置坞，舞台上不再挂右侧检查器浮层。
  */
 export function Stage() {
   const ready = useApp((state) => state.ready);

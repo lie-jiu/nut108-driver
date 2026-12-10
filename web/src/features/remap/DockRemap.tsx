@@ -56,7 +56,8 @@ export function DockRemap() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
 
-  useDirtyMarker("remap", changed > 0);
+  // 草稿在 `remapDraft` store 里，切走也不消失：脏点必须跟到别的上下文去。
+  useDirtyMarker("remap", changed > 0, true);
 
   const cells = keymap ? keymap.rows * keymap.cols : MATRIX_CELLS;
   const layerCount = keymap?.layers ?? 5;
@@ -101,7 +102,8 @@ export function DockRemap() {
   }, [keycodes]);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toUpperCase();
+    // 占位符承诺可以搜 `0x41`：先把 `0x` 前缀剥掉，否则拿 "0X41" 去比 "41" 永远不中。
+    const needle = query.trim().toUpperCase().replace(/^0X/, "");
     return keycodes.filter((entry) => {
       if (category !== "all" && entry.category !== category) {
         return false;

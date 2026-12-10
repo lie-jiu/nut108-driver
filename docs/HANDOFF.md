@@ -229,6 +229,7 @@
 | `tray_common.rs`（新） | 两平台共用 `spawn_ui()` 与菜单状态行，避免同一个版本两套说法 |
 | `main.rs` | Linux 分支 `spawn_runtime_tray(..., !no_tray)`；托盘在 `serve()` 里 **bind 之后**创建（第二实例已退出，不会两个图标），句柄挂在 `serve` 的局部变量上活到进程结束（`ksni::Handle` 一 drop 图标就没） |
 | 降级 | `assume_sni_available(true)`：登录自启时宿主可能晚于守护进程，先占位等它回来；连不上会话总线就 WARN + 提示 `nut108d --stop`，**不退出进程** |
+| 界面进程 | `tray_common::spawn_ui()` 在 Linux 上 `process_group(0)`（对应 Windows 的 `DETACHED_PROCESS`），`packaging/linux/nut108d.service` 加 `KillMode=process`：少了任一条，`systemctl --user stop/restart nut108d` 都会把用户正开着的窗口一起收掉 |
 
 验证（本机 Arch + 会话总线，`NUT108_IPC` 指到临时 socket，HOME 隔离）：
 - 启动日志 `托盘已创建（StatusNotifierItem）`，总线出现 `org.kde.StatusNotifierItem-<pid>-1`，

@@ -38,6 +38,9 @@ export function Dialog({
         <RadixDialog.Overlay className="fixed inset-0 z-[var(--z-dialog)] bg-black/60" />
         <RadixDialog.Content
           className={`overlay fixed top-1/2 left-1/2 z-[var(--z-dialog)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto p-5 ${SIZE[size]}`}
+          // 标记模态框：全局快捷键（`Ctrl/⌘+1…8`）靠它判断「确认框开着，别换页」。
+          // 不用 `role="dialog"`——Radix 的 Popover 也用那个 role，会把普通弹层当成模态。
+          data-modal=""
           {...(testId ? { "data-testid": testId } : {})}
         >
           <div className="mb-3 flex items-start justify-between gap-3">
