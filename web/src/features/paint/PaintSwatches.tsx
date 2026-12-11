@@ -1,5 +1,6 @@
 import type { HsColor } from "../../api/types";
 import { hsToCss } from "../../lib/layout";
+import { PAINT_MIME, serializePaintDrag } from "../../lib/paintDrag";
 
 export const PAINT_PRESETS: HsColor[] = [
   { h: 0, s: 235 },
@@ -19,6 +20,12 @@ interface Props {
   /** 当前画笔是删除色（橡皮擦）。 */
   eraseActive: boolean;
   disabled?: boolean;
+  /** 底栏色块可拖到键帽上色；浮层里只响应点击，不开启这个开关。 */
+  draggable?: boolean;
+  /** 底栏单行排列，不换行。 */
+  nowrap?: boolean;
+  /** 底栏用更小的色块，避免挤压模式选择器。 */
+  compact?: boolean;
   onPick: (color: HsColor) => void;
   onErase: () => void;
 }
@@ -28,11 +35,21 @@ export function PaintSwatches({
   active,
   eraseActive,
   disabled = false,
+  draggable = false,
+  nowrap = false,
+  compact = false,
   onPick,
   onErase,
 }: Props) {
+  const sizeClass = compact ? "h-5 w-5" : "h-6 w-6";
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="快捷颜色">
+    <div
+      className={`flex items-center ${compact ? "gap-1" : "gap-1.5"} ${
+        nowrap ? "flex-nowrap" : "flex-wrap"
+      }`}
+      role="group"
+      aria-label="快捷颜色"
+    >
       {PAINT_PRESETS.map((color) => {
         const isActive = color.h === active.h && color.s === active.s;
         return (
@@ -42,10 +59,18 @@ export function PaintSwatches({
             aria-label={`选择颜色 H${color.h} S${color.s}`}
             aria-pressed={isActive}
             disabled={disabled}
-            className={`h-6 w-6 rounded-xs border transition-transform duration-[var(--dur-fast)] hover:scale-110 disabled:cursor-not-allowed disabled:opacity-45 ${
+            draggable={draggable && !disabled}
+            className={`${sizeClass} shrink-0 rounded-xs border transition-colors duration-[var(--dur-fast)] disabled:cursor-not-allowed disabled:opacity-45 ${
               isActive ? "border-ink shadow-[0_0_0_2px_var(--selection)]" : "border-stroke-strong"
             }`}
             style={{ background: hsToCss(color) }}
+            onDragStart={(event) => {
+              if (!draggable) {
+                return;
+              }
+              event.dataTransfer.setData(PAINT_MIME, serializePaintDrag(color));
+              event.dataTransfer.effectAllowed = "copy";
+            }}
             onClick={() => {
               onPick(color);
             }}
@@ -57,12 +82,20 @@ export function PaintSwatches({
         aria-label="删除色：点键帽逐个清除上色"
         aria-pressed={eraseActive}
         disabled={disabled}
-        className={`h-6 w-6 rounded-xs border transition-transform duration-[var(--dur-fast)] hover:scale-110 disabled:cursor-not-allowed disabled:opacity-45 ${
+        draggable={draggable && !disabled}
+        className={`${sizeClass} shrink-0 rounded-xs border transition-colors duration-[var(--dur-fast)] disabled:cursor-not-allowed disabled:opacity-45 ${
           eraseActive ? "border-ink shadow-[0_0_0_2px_var(--selection)]" : "border-stroke-strong"
         }`}
         style={{
           background:
             "linear-gradient(135deg, transparent 44%, var(--error) 44%, var(--error) 56%, transparent 56%), var(--surface-0)",
+        }}
+        onDragStart={(event) => {
+          if (!draggable) {
+            return;
+          }
+          event.dataTransfer.setData(PAINT_MIME, serializePaintDrag(null));
+          event.dataTransfer.effectAllowed = "copy";
         }}
         onClick={onErase}
       />

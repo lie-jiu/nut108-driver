@@ -101,32 +101,7 @@ export function DockSnake() {
   }
 
   return (
-    <DockRow
-      center
-      actions={
-        <>
-          <div className="flex flex-col items-end gap-1">
-            <Badge tone={running ? "success" : "neutral"}>
-              {running ? "运行中" : "已停止"}
-            </Badge>
-            <span className="text-xs text-faint">
-              {streamReady ? "全量 130 灯 · 上限 10 fps" : "需要 SignalRGB 固件（69.x）"}
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={running ? busy !== null : disabled}
-            data-testid="snake-toggle"
-            onClick={() => {
-              void toggle(!running);
-            }}
-          >
-            {running ? "停止贪吃蛇" : "启动贪吃蛇"}
-          </Button>
-        </>
-      }
-    >
+    <DockRow center>
       <div className="flex w-60 shrink-0 flex-col gap-2" data-testid="snake-live">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs text-ink-2">实时状态</span>
@@ -141,6 +116,21 @@ export function DockSnake() {
               ? `${snake.fps.toFixed(1)} fps · 累计 ${snake.frames_total.toLocaleString("zh-CN")} 帧`
               : "启动后由主机侧 AI 自动玩；上方键盘会实时同步显示。"}
         </div>
+        <span className="text-xs text-faint">
+          {streamReady ? "全量 130 灯 · 上限 10 fps" : "需要 SignalRGB 固件（69.x）"}
+        </span>
+        <Button
+          variant="primary"
+          size="sm"
+          className="w-fit"
+          disabled={running ? busy !== null : disabled}
+          data-testid="snake-toggle"
+          onClick={() => {
+            void toggle(!running);
+          }}
+        >
+          {running ? "停止贪吃蛇" : "启动贪吃蛇"}
+        </Button>
       </div>
 
       <Field

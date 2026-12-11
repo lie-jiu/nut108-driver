@@ -1,81 +1,64 @@
-/** 单页重构后的「灯效模式」口径。
+/** 灯效效果目录：16 个官方效果分成「单色静态 / 动态效果」两组。
  *
- * 设备效果（QMK effect）与音乐律动是基础层，二者互斥；「单键上色」是独立
- * 上色层，固件 69.2.0+ 下可以和任意基础层共存。UI 仍把上色作为底栏的一个
- * 编辑入口，切到它只渲染画笔控件，但已锁定的键在其它模式下继续生效。
+ * 设备读回但不在官方 16 项内的效果号不丢弃：按实际效果号命名（如「效果 45」），
+ * 追加到动态组尾部，保证能显示也能回写。
  */
 import { LIGHTING_EFFECTS } from "../api/types";
 
-export type LightingModeKey = `effect:${number}` | "rhythm" | "paint";
-
-export interface LightingModeOption {
-  value: LightingModeKey;
+export interface LightingEffectItem {
+  effect: number;
   label: string;
-  /** quick = 底栏最前面的常用模式；effects = 其余固件动态效果。 */
-  group: "quick" | "effects";
 }
 
-const QUICK_LABELS: Partial<Record<number, string>> = {
-  2: "单色常量",
-  5: "单色呼吸",
-};
-
-/** 从设备读回的 effect 推出 UI 模式。 */
-export function lightingModeFromEffect(effect: number): LightingModeKey {
-  return `effect:${effect}`;
+export interface LightingEffectGroup {
+  key: "static" | "dynamic";
+  label: string;
+  items: LightingEffectItem[];
 }
 
-/** 取出模式里的固件效果号；音乐律动/逐键上色返回 null。 */
-export function effectOfMode(mode: LightingModeKey): number | null {
-  if (!mode.startsWith("effect:")) {
-    return null;
-  }
-  const effect = Number(mode.slice("effect:".length));
-  return Number.isFinite(effect) ? effect : null;
+const STATIC_EFFECTS = new Set([2, 5]);
+
+/** 单色静态：单色常亮 / 单色呼吸。 */
+export const STATIC_LIGHTING_EFFECTS: LightingEffectItem[] = [
+  { effect: 2, label: "单色常亮" },
+  { effect: 5, label: "单色呼吸" },
+];
+
+/** 动态效果：其余 14 个官方效果，顺序沿用固件效果表。 */
+export const DYNAMIC_LIGHTING_EFFECTS: LightingEffectItem[] = LIGHTING_EFFECTS.filter(
+  (item) => !STATIC_EFFECTS.has(item.effect),
+).map((item) => ({ effect: item.effect, label: item.label }));
+
+export function isOfficialLightingEffect(effect: number): boolean {
+  return LIGHTING_EFFECTS.some((item) => item.effect === effect);
 }
 
-/** 全部模式：常用四项置顶，其余按固件效果表顺序。 */
-export function allLightingModes(extraEffects: Array<number | null | undefined> = []): LightingModeOption[] {
-  const quick: LightingModeOption[] = [
-    { value: "effect:2", label: "单色常量", group: "quick" },
-    { value: "effect:5", label: "单色呼吸", group: "quick" },
-    { value: "rhythm", label: "音乐律动", group: "quick" },
-    { value: "paint", label: "单键上色", group: "quick" },
-  ];
+/**
+ * 两级菜单的数据源。`extraEffects` 里是设备读回的效果号；不在官方 16 项内的
+ * 追加到动态组尾部，命名口径固定为「效果 N」。
+ */
+export function lightingEffectGroups(
+  extraEffects: Array<number | null | undefined> = [],
+): LightingEffectGroup[] {
   const known = new Set(LIGHTING_EFFECTS.map((item) => item.effect));
-  const options = LIGHTING_EFFECTS.filter((item) => item.effect !== 2 && item.effect !== 5).map(
-    (item): LightingModeOption => ({
-      value: `effect:${item.effect}`,
-      label: item.label,
-      group: "effects",
-    }),
-  );
-  // 设备当前效果不在官方 16 项里（例如 mock 的 45）也要能显示、能回写。
+  const dynamic = [...DYNAMIC_LIGHTING_EFFECTS];
   for (const effect of extraEffects) {
-    if (typeof effect !== "number" || known.has(effect)) {
+    if (typeof effect !== "number" || !Number.isInteger(effect) || effect < 0 || known.has(effect)) {
       continue;
     }
     known.add(effect);
-    options.push({
-      value: `effect:${effect}`,
-      label: `设备效果 ${effect}`,
-      group: "effects",
-    });
+    dynamic.push({ effect, label: `效果 ${effect}` });
   }
-  return [...quick, ...options];
+  return [
+    { key: "static", label: "单色静态", items: STATIC_LIGHTING_EFFECTS },
+    { key: "dynamic", label: "动态效果", items: dynamic },
+  ];
 }
 
-export function lightingModeLabel(
-  mode: LightingModeKey,
-  options: LightingModeOption[] = allLightingModes(),
-): string {
-  const found = options.find((item) => item.value === mode);
-  if (found) {
-    return found.label;
-  }
-  const effect = effectOfMode(mode);
-  if (effect !== null) {
-    return QUICK_LABELS[effect] ?? `效果 ${effect}`;
-  }
-  return mode === "rhythm" ? "音乐律动" : "单键上色";
+/** 效果号 → UI 名称；未知效果号按「效果 N」显示。 */
+export function lightingEffectLabel(effect: number): string {
+  return (
+    LIGHTING_EFFECTS.find((item) => item.effect === effect)?.label ??
+    `效果 ${effect}`
+  );
 }

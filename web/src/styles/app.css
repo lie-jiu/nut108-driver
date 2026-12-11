@@ -121,14 +121,24 @@
     background-size: 100% 100%, 32px 32px, 32px 32px;
   }
 
-  /* 高度全上下文统一，不随内容跳动；内容超出在坞内滚动。
-     `42vh` 只是兜底：窗口最小高 720 → 42vh = 302px > 224，正常尺寸下这档上限永不生效。
-     要改坞高请改 `--dock-h`（`Stage.tsx` 的取景基准读的是同一个 token）。 */
+  /* 模式选择条 + 固定高度配置页；展开层绝对定位，坞本身不能裁掉它。
+     切模式时只有配置页内容换掉，画布高度不变。 */
   .dock-surface {
-    height: min(var(--dock-h), 42vh);
+    height: calc(var(--dock-h) + var(--dock-modebar-h));
     background: var(--panel);
     border-top: 1px solid var(--line);
     box-shadow: var(--elev-2);
+  }
+
+  .dock-modebar {
+    height: var(--dock-modebar-h);
+    background: var(--bg-2);
+  }
+
+  /* 综合检查器：半透明浮层，不挡键盘；收起后只留一颗竖向标签。 */
+  .stage-inspector {
+    background: color-mix(in srgb, var(--panel-3) 92%, transparent);
+    backdrop-filter: blur(8px);
   }
 
   /* 切上下文时整块重挂载，给一次短入场；位移只有 6px，不抢舞台焦点 */

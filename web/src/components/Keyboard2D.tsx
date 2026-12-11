@@ -1,4 +1,9 @@
+import type { DragEvent } from "react";
+
+import type { HsColor } from "../api/types";
+import { findArrowCluster } from "../lib/arrowCluster";
 import type { KeycapTone } from "../lib/keycapTheme";
+import { PAINT_MIME, isEraseDrag, parsePaintDrag } from "../lib/paintDrag";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import { liveLedIndex, useLiveAnchorColors, useLiveKeyColors } from "../store/liveFrame";
 import { useWorkspace } from "../store/workspace";
@@ -15,10 +20,12 @@ interface Props {
   toneOf?: (key: KeyboardKey, label: string) => KeycapTone;
   /** 实时预览期间键帽底色改吃实时帧色，不用物理配色。 */
   live?: boolean;
-  /** 前灯条 21 个锚点的颜色；为空且不传点击回调时不渲染灯条。 */
+  /** 前灯条 21 个锚点的颜色；为空时不渲染灯条。 */
   anchorColors?: string[];
-  /** 上色上下文：点灯条某一格时回传锚点序号（0–20）。 */
-  onPaintAnchor?: (anchorIndex: number) => void;
+  /** 底栏色块拖到 2D 键帽：null 表示删除色。 */
+  onDropPaint?: (keyIndex: number, color: HsColor | null) => void;
+  /** 点击方向键区右上角方灯。 */
+  onArrowLightClick?: () => void;
 }
 
 const UNIT = 34;
@@ -50,12 +57,13 @@ export function Keyboard2D(props: Props) {
 function LiveKeyboard2D(props: Props) {
   const liveColors = useLiveKeyColors();
   const gain = useWorkspace((state) => state.previewGain);
-  const painting = useWorkspace((state) => state.mode === "paint");
+  const paintEnabled = useWorkspace((state) => state.paintEnabled);
+  const paintLocked = useWorkspace((state) => state.paintLocked);
   const liveAnchors = useLiveAnchorColors(gain);
   const colorOf = (key: KeyboardKey): string => {
-    // 上色上下文不跟实时帧：未锁定键必须保持熄灭，否则记录 0 里预置的绿色
-    // WASD 会借着读回/律动帧重新出现，和「只有锁定键亮」的图层语义冲突。
-    if (painting) {
+    // 上色层开启时锁定键保持画笔色：未锁定键才跟随实时帧，否则读回帧里
+    // 记录 0 的预置色会盖掉用户刚上的颜色。
+    if (paintEnabled && paintLocked[key.matrixCell]) {
       return props.colorOf(key);
     }
     // Esc 的孤儿灯不在 130 颗逻辑灯里，固件把它镜像到逻辑灯 0（`~` 键），
@@ -86,13 +94,35 @@ function KeyGrid({
   toneOf,
   live = false,
   anchorColors = [],
-  onPaintAnchor,
+  onDropPaint,
+  onArrowLightClick,
 }: Props) {
+  const arrowLightColor = useWorkspace((state) => state.arrowLightColor);
+  const arrowLightOpen = useWorkspace((state) => state.arrowLightOpen);
   const width = layout.width * UNIT;
   const totalBar = width * 0.94;
   const segmentGap = totalBar * 0.012;
   const usableBar = totalBar - segmentGap * 3;
-  const showBar = onPaintAnchor !== undefined || anchorColors.length > 0;
+  const showBar = anchorColors.length > 0;
+  const arrow = findArrowCluster(layout.keys);
+  const squareSize = 0.55 * UNIT;
+
+  function handleDrop(event: DragEvent, keyIndex: number): void {
+    if (!onDropPaint) {
+      return;
+    }
+    event.preventDefault();
+    const raw = event.dataTransfer.getData(PAINT_MIME);
+    if (!raw) {
+      return;
+    }
+    const color = parsePaintDrag(raw);
+    if (color === null && !isEraseDrag(raw)) {
+      return;
+    }
+    onDropPaint(keyIndex, color);
+  }
+
   return (
     <div
       className="kb2d relative m-auto shrink-0"
@@ -130,6 +160,15 @@ function KeyGrid({
               .filter(Boolean)
               .join(" ")}
             title={`键位 ${key.keyIndex} · 矩阵槽位 ${key.matrixCell}${label ? ` · ${label}` : ""}`}
+            onDragOver={(event) => {
+              if (onDropPaint && event.dataTransfer.types.includes(PAINT_MIME)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={(event) => {
+              handleDrop(event, key.keyIndex);
+            }}
             onClick={() => {
               onSelect(key.keyIndex);
             }}
@@ -153,6 +192,34 @@ function KeyGrid({
         );
       })}
 
+      {/* 方向键区右上角方灯：点开独立装饰灯浮层，和点键帽打开检查器同一条路径。 */}
+      {arrow && onArrowLightClick ? (
+        <button
+          type="button"
+          aria-label="打开方向键装饰灯"
+          title="方向键装饰灯"
+          data-testid="arrow-light-hotspot"
+          className={`absolute grid place-items-center rounded-xs border ${
+            arrowLightOpen
+              ? "border-selection shadow-[0_0_0_2px_var(--selection),0_0_12px_var(--selection-soft)]"
+              : "border-stroke-strong"
+          }`}
+          style={{
+            left: (arrow.right + 0.07) * UNIT - squareSize,
+            top: (arrow.top - 0.5) * UNIT,
+            width: squareSize,
+            height: squareSize,
+            background: "var(--panel-3)",
+          }}
+          onClick={onArrowLightClick}
+        >
+          <span
+            className="h-1/2 w-1/2 rounded-full"
+            style={{ background: arrowLightColor, boxShadow: `0 0 8px ${arrowLightColor}` }}
+          />
+        </button>
+      ) : null}
+
       {showBar ? (
         <div
           className="absolute flex items-stretch"
@@ -174,16 +241,11 @@ function KeyGrid({
               {Array.from({ length: end - start }, (_, offset) => {
                 const anchor = start + offset;
                 return (
-                  <button
-                    type="button"
+                  <span
                     key={anchor}
                     aria-label={`前灯条锚点 ${anchor}`}
-                    className="h-full min-w-0 flex-1 appearance-none border-0 p-0 transition-[filter] hover:brightness-125 disabled:cursor-default"
+                    className="h-full min-w-0 flex-1"
                     style={{ background: anchorColors[anchor] ?? BAR_IDLE_COLOR }}
-                    disabled={onPaintAnchor === undefined}
-                    onClick={() => {
-                      onPaintAnchor?.(anchor);
-                    }}
                   />
                 );
               })}

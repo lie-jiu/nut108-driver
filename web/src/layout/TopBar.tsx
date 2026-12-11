@@ -1,14 +1,14 @@
 import { useEffect, useMemo } from "react";
 
 import { STAGE_LABEL, type DeviceState } from "../api/types";
-import { useModeSwitch } from "../features/lighting/useModeSwitch";
+import type { SettingsSection } from "../features/settings/sections";
 import { resolveFirmwareUpdateState } from "../lib/firmwareVersion";
 import { useApp } from "../store/app";
 import { useWorkspace, type ViewMode } from "../store/workspace";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
-import { GearIcon, InfoIcon } from "../ui/icons";
+import { GearIcon, InfoIcon, LayersIcon } from "../ui/icons";
 import { Popover } from "../ui/Popover";
 import { Tooltip } from "../ui/Tooltip";
 
@@ -27,7 +27,10 @@ const STATE_TONE = {
 } as const;
 
 interface Props {
-  onOpenSettings: () => void;
+  /** 打开设置抽屉；传分区时直接跳到对应分区。 */
+  onOpenSettings: (section?: SettingsSection) => void;
+  /** 顶栏宏入口：打开宏浮层。 */
+  onOpenMacros: () => void;
   /** 3D 是否可用；不可用时禁用 3D 按钮（Stage 负责回退 2D）。 */
   webglAvailable: boolean;
 }
@@ -38,7 +41,7 @@ interface Props {
  * 只留全局动作与一个状态胶囊；产品名、VID:PID、固件版本这些「偶尔要看」的身份信息
  * 收进 ⓘ 弹层，不再用 11px 灰字常显在顶栏里跟主状态抢位置。
  */
-export function TopBar({ onOpenSettings, webglAvailable }: Props) {
+export function TopBar({ onOpenSettings, onOpenMacros, webglAvailable }: Props) {
   const snapshot = useApp((state) => state.snapshot);
   const connect = useApp((state) => state.connect);
   const disconnect = useApp((state) => state.disconnect);
@@ -50,7 +53,6 @@ export function TopBar({ onOpenSettings, webglAvailable }: Props) {
   const firmwareLatest = useApp((state) => state.firmwareLatest);
   const viewMode = useWorkspace((state) => state.viewMode);
   const setViewMode = useWorkspace((state) => state.setViewMode);
-  const switchMode = useModeSwitch();
   const device = snapshot.device;
 
   // 2 秒轮询一次状态（一包 0x2E，约 3 ms）。只读、不进写事务；设备未就绪时不发。
@@ -170,10 +172,10 @@ export function TopBar({ onOpenSettings, webglAvailable }: Props) {
                 variant="ghost"
                 className="w-full"
                 onClick={() => {
-                  void switchMode("device");
+                  onOpenSettings("device");
                 }}
               >
-                打开设备页
+                打开设备设置
               </Button>
             </div>
           </Popover>
@@ -189,7 +191,7 @@ export function TopBar({ onOpenSettings, webglAvailable }: Props) {
             className="hidden shrink-0 items-center gap-1.5 rounded-pill border border-stroke bg-surface-2 px-2 py-0.5 text-xs text-warning transition-colors duration-[var(--dur-fast)] hover:bg-surface-3 sm:inline-flex"
             data-testid="firmware-chip"
             onClick={() => {
-              void switchMode("dfu");
+              onOpenSettings("flash");
             }}
           >
             固件 {update.targetVersion} 可用
@@ -246,8 +248,20 @@ export function TopBar({ onOpenSettings, webglAvailable }: Props) {
           </Button>
         )}
 
+        <Tooltip label="宏编辑器" side="bottom">
+          <IconButton label="宏编辑器" data-testid="open-macros" onClick={onOpenMacros}>
+            <LayersIcon size={18} />
+          </IconButton>
+        </Tooltip>
+
         <Tooltip label="设置" side="bottom">
-          <IconButton label="设置" data-testid="open-settings" onClick={onOpenSettings}>
+          <IconButton
+            label="设置"
+            data-testid="open-settings"
+            onClick={() => {
+              onOpenSettings();
+            }}
+          >
             <GearIcon size={18} />
           </IconButton>
         </Tooltip>

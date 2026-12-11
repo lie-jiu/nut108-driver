@@ -1,5 +1,4 @@
 import { useConfirm } from "../store/app";
-import { WriteWarning } from "../components/WriteWarning";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 
@@ -47,10 +46,7 @@ export function ConfirmDialog() {
       }
     >
       {pending ? (
-        <>
-          <p className="text-sm leading-relaxed whitespace-pre-wrap text-ink-2">{pending.body}</p>
-          <WriteWarning />
-        </>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap text-ink-2">{pending.body}</p>
       ) : null}
     </Dialog>
   );

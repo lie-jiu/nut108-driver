@@ -4,7 +4,6 @@ import type { MacroAction } from "../../api/types";
 import { DockRow } from "../../layout/Dock";
 import { toKeycodeOptions } from "../../lib/keycodes";
 import { encodedLength } from "../../lib/macros";
-import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import { useApp, useConfirm } from "../../store/app";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
@@ -39,14 +38,6 @@ export function DockMacros() {
   const used = useMemo(() => encodedLength(draft), [draft]);
   const capacity = macros?.capacity ?? 0;
   const nonEmpty = draft.filter((macro) => macro.length > 0).length;
-  const macroDirty = useMemo(
-    () =>
-      macros !== null &&
-      JSON.stringify(draft) !== JSON.stringify(padToCount(macros.macros, macros.count)),
-    [draft, macros],
-  );
-  // 草稿是组件局部 state，切走即丢：卸载时把脏点一并清掉。
-  useDirtyMarker("macros", macroDirty, false);
 
   const disabled = snapshot.state !== "ready" || busy !== null || !macros;
   const canWrite = !disabled && used <= capacity;
@@ -74,23 +65,24 @@ export function DockMacros() {
   }
 
   return (
-    <DockRow
-      actions={
-        <>
-          <div className="flex flex-col items-end gap-1">
-            <Badge tone={used > capacity ? "danger" : "neutral"}>
-              <span className="num" data-testid="macro-used">
-                缓冲 {used} / {capacity} 字节
-              </span>
-            </Badge>
-            <span className="text-xs text-faint">
-              {macros ? `编辑 ${macros.count} 条宏 · ${nonEmpty} 条非空` : "宏还没读取"}
-              {macros?.warning ? ` · ${macros.warning}` : ""}
+    <>
+      {/* 动作栏放到顶部并允许换行：不再常驻右侧窄列，宏动作行就不会被挤到需要左右滚动。 */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Badge tone={used > capacity ? "danger" : "neutral"}>
+            <span className="num" data-testid="macro-used">
+              缓冲 {used} / {capacity} 字节
             </span>
-          </div>
+          </Badge>
+          <span className="text-xs text-faint">
+            {macros ? `编辑 ${macros.count} 条宏 · ${nonEmpty} 条非空` : "宏还没读取"}
+            {macros?.warning ? ` · ${macros.warning}` : ""}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
             variant="ghost"
-            size="md"
+            size="sm"
             disabled={disabled}
             data-testid="macro-reread"
             onClick={() => {
@@ -101,7 +93,7 @@ export function DockMacros() {
           </Button>
           <Button
             variant="primary"
-            size="lg"
+            size="sm"
             disabled={!canWrite}
             data-testid="macro-write"
             onClick={() => {
@@ -110,9 +102,9 @@ export function DockMacros() {
           >
             写入键盘
           </Button>
-        </>
-      }
-    >
+        </div>
+      </div>
+      <DockRow>
       {!macros ? (
         <Field label="宏" className="w-72" testId="macro-empty">
           <span className="text-sm text-ink-2">宏还没读取。连接设备后重试，或直接点「重读设备」。</span>
@@ -180,6 +172,7 @@ export function DockMacros() {
           </Collapsible>
         </>
       )}
-    </DockRow>
+      </DockRow>
+    </>
   );
 }

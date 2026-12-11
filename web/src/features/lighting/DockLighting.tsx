@@ -2,20 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { LIGHTING_RANGES, type LightingState } from "../../api/types";
 import { DockRow } from "../../layout/Dock";
+import { DockModeActions } from "../../layout/DockActions";
 import { hsToCss } from "../../lib/layout";
+import { lightingEffectGroups, lightingEffectLabel } from "../../lib/lightingModes";
 import { useDirtyMarker } from "../../lib/useDirtyMarker";
-import {
-  allLightingModes,
-  lightingModeFromEffect,
-  lightingModeLabel,
-} from "../../lib/lightingModes";
-import { useApp, useConfirm } from "../../store/app";
+import { useApp } from "../../store/app";
 import { useWorkspace } from "../../store/workspace";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { HueSlider } from "../../ui/HueSlider";
-import { Select } from "../../ui/Select";
+import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
 import { Slider } from "../../ui/Slider";
 
 const FALLBACK_LIGHTING: LightingState = {
@@ -25,13 +23,115 @@ const FALLBACK_LIGHTING: LightingState = {
   color: { h: 8, s: 220 },
 };
 
+/**
+ * 灯效效果二级菜单：一级分组（单色静态 / 动态效果）展开，二级点选回填。
+ *
+ * 用 Popover 而不是就地展开：底栏高度固定、内容内部滚动，就地展开会顶起配置页。
+ */
+function EffectPicker({
+  effect,
+  extraEffect,
+  disabled,
+  onChange,
+}: {
+  effect: number;
+  /** 设备读回但不在官方 16 项内的效果号，追加到动态组尾部。 */
+  extraEffect: number | null;
+  disabled: boolean;
+  onChange: (effect: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<"static" | "dynamic" | null>(null);
+  const groups = useMemo(() => lightingEffectGroups([extraEffect]), [extraEffect]);
+
+  // 打开时默认展开当前效果所在的分组，不用先猜用户想改哪一组。
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const current = groups.find((group) => group.items.some((item) => item.effect === effect));
+    setExpanded(current?.key ?? "dynamic");
+  }, [open, effect, groups]);
+
+  return (
+    <Popover
+      side="top"
+      align="start"
+      contentClassName="w-[292px] p-2"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <button
+          type="button"
+          className="flex h-8 w-full items-center justify-between gap-2 rounded-sm border border-stroke bg-surface-2 px-2.5 text-left text-sm text-ink transition-colors duration-[var(--dur-fast)] hover:border-stroke-strong disabled:cursor-not-allowed disabled:opacity-45"
+          aria-label="灯效效果"
+          aria-expanded={open}
+          data-testid="lighting-effect-select"
+          disabled={disabled}
+        >
+          <span className="truncate">{lightingEffectLabel(effect)}</span>
+          <ChevronDownIcon size={14} />
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-1" data-testid="lighting-effect-menu">
+        {groups.map((group) => {
+          const isOpen = expanded === group.key;
+          return (
+            <div key={group.key} className="flex flex-col">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                data-testid={`lighting-group-${group.key}`}
+                className="flex h-8 items-center justify-between gap-2 rounded-xs px-2 text-left text-sm text-ink transition-colors duration-[var(--dur-fast)] hover:bg-surface-3"
+                onClick={() => {
+                  setExpanded(isOpen ? null : group.key);
+                }}
+              >
+                <span>{group.label}</span>
+                <span className="flex items-center gap-1 text-xs text-faint">
+                  {group.items.length}
+                  {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+                </span>
+              </button>
+              {isOpen ? (
+                <div className="mb-1 grid grid-cols-2 gap-1" role="listbox" aria-label={group.label}>
+                  {group.items.map((item) => (
+                    <button
+                      key={item.effect}
+                      type="button"
+                      role="option"
+                      aria-selected={item.effect === effect}
+                      data-testid={`lighting-effect-${item.effect}`}
+                      className={`truncate rounded-xs border px-2 py-1 text-left text-xs transition-colors duration-[var(--dur-fast)] ${
+                        item.effect === effect
+                          ? "border-accent bg-accent-soft text-accent"
+                          : "border-stroke bg-surface-2 text-ink hover:border-stroke-strong"
+                      }`}
+                      onClick={() => {
+                        onChange(item.effect);
+                        setOpen(false);
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </Popover>
+  );
+}
+
 /** 灯效上下文：效果选择 + 亮度/速度/颜色，右侧唯一主 CTA「应用并保存」。 */
 export function DockLighting() {
   const lighting = useApp((state) => state.lighting);
   const snapshot = useApp((state) => state.snapshot);
   const busy = useApp((state) => state.busy);
   const applyLighting = useApp((state) => state.applyLighting);
-  const confirm = useConfirm((state) => state.confirm);
 
   const effect = useWorkspace((state) => state.effect);
   const effectForced = useWorkspace((state) => state.effectForced);
@@ -52,18 +152,7 @@ export function DockLighting() {
     }
   }, [lighting, setEffect, effectForced]);
 
-  const options = useMemo(
-    () =>
-      allLightingModes([lighting?.effect])
-        .filter((item) => item.value.startsWith("effect:"))
-        .map((item) => ({ value: item.value, label: item.label })),
-    [lighting?.effect],
-  );
-
-  const activeLabel = lightingModeLabel(lightingModeFromEffect(effect));
-  const deviceEffectLabel = lighting
-    ? lightingModeLabel(lightingModeFromEffect(lighting.effect))
-    : "—";
+  const deviceEffectLabel = lighting ? lightingEffectLabel(lighting.effect) : "—";
   const dirty =
     lighting !== null &&
     draft !== null &&
@@ -81,16 +170,6 @@ export function DockLighting() {
       return;
     }
     const payload: LightingState = { ...draft, effect };
-    const ok = await confirm({
-      title: `写入「${activeLabel}」并保存？`,
-      body: `将写入效果 ${payload.effect}、亮度 ${payload.brightness}${
-        isSolid ? "" : `、速度 ${payload.speed}`
-      }、颜色 H${payload.color.h} S${payload.color.s}，并写入 EEPROM（有磨损寿命，避免频繁保存）。固件会量化亮度/饱和度，读回允许 ±4 容差。`,
-      confirmLabel: "写入并保存",
-    });
-    if (!ok) {
-      return;
-    }
     await applyLighting(payload, true);
   }
 
@@ -103,57 +182,44 @@ export function DockLighting() {
   }
 
   return (
-    <DockRow
-      actions={
-        <>
-          <div className="flex flex-col items-end gap-1">
-            <Badge tone={deviceReady ? "success" : "neutral"}>
-              {deviceReady
-                ? deviceEffectLabel.startsWith("设备效果")
-                  ? deviceEffectLabel
-                  : `设备效果 · ${deviceEffectLabel}`
-                : snapshot.state === "servicing"
-                  ? "设备忙碌 · 律动/写入中"
-                  : "未连接 · 预览"}
-            </Badge>
-            <span className="text-xs text-faint">
-              {deviceReady ? "写入前先关官方网页驱动" : "连接设备后才能写入"}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="md"
-            disabled={!dirty}
-            data-testid="lighting-discard"
-            onClick={discard}
-          >
-            丢弃改动
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={disabled || !draft}
-            data-testid="lighting-apply"
-            onClick={() => {
-              void writeLighting();
-            }}
-          >
-            应用并保存
-          </Button>
-        </>
-      }
-    >
+    <>
+      <DockModeActions show={dirty}>
+        <Badge tone={deviceReady ? "success" : "neutral"}>
+          {deviceReady ? deviceEffectLabel : snapshot.state === "servicing" ? "设备忙碌" : "未连接"}
+        </Badge>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!dirty}
+          data-testid="lighting-discard"
+          onClick={discard}
+        >
+          丢弃改动
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={disabled || !draft}
+          data-testid="lighting-apply"
+          onClick={() => {
+            void writeLighting();
+          }}
+        >
+          应用并保存
+        </Button>
+      </DockModeActions>
+      <DockRow>
       <Field label="效果" className="w-56" testId="lighting-effect">
-        <Select
-          value={`effect:${effect}`}
-          options={options}
-          ariaLabel="灯效效果"
-          testId="lighting-effect-select"
-          onChange={(value) => {
+        <EffectPicker
+          effect={effect}
+          extraEffect={lighting?.effect ?? null}
+          disabled={disabled}
+          onChange={(next) => {
             touched.current = true;
-            setEffect(Number(value.slice("effect:".length)));
+            setEffect(next);
           }}
         />
+        <span className="text-xs text-faint">设备当前：{deviceEffectLabel}</span>
       </Field>
 
       <Field
@@ -248,5 +314,6 @@ export function DockLighting() {
         />
       </Field>
     </DockRow>
+    </>
   );
 }

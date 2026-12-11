@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { RHYTHM_RANGES, type AppSettings } from "../../api/types";
 import { useDirtyMarker } from "../../lib/useDirtyMarker";
 import { DockRow } from "../../layout/Dock";
+import { DockModeActions } from "../../layout/DockActions";
 import { useApp, useConfirm } from "../../store/app";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
@@ -87,53 +88,45 @@ export function DockRhythm() {
   }
 
   return (
-    <DockRow
-      center
-      actions={
-        <>
-          <div className="flex flex-col items-end gap-1">
-            <span className="text-xs text-ink-2">{dirty ? "有未保存的改动" : "参数已同步"}</span>
-            <span className="text-xs text-faint">
-              {rhythmRunning ? "改完点「保存并重启」生效" : "启动律动时读取参数"}
-            </span>
-          </div>
-          <Button
-            variant="subtle"
-            size="md"
-            disabled={!dirty}
-            data-testid="rhythm-discard"
-            onClick={() => {
-              setDraft(settings);
-            }}
-          >
-            放弃改动
-          </Button>
-          <Button
-            variant="subtle"
-            size="md"
-            disabled={busy !== null}
-            data-testid="rhythm-restore-defaults"
-            aria-label="恢复默认设置"
-            onClick={() => {
-              void restoreDefaults();
-            }}
-          >
-            恢复默认
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={busy !== null || !dirty}
-            data-testid="rhythm-save"
-            onClick={() => {
-              void save(rhythmRunning);
-            }}
-          >
-            {rhythmRunning ? "保存并重启" : "保存参数"}
-          </Button>
-        </>
-      }
-    >
+    <>
+      <DockModeActions show={dirty}>
+        <span className="shrink-0 text-xs text-warning">未保存</span>
+        <Button
+          variant="subtle"
+          size="sm"
+          disabled={!dirty}
+          data-testid="rhythm-discard"
+          onClick={() => {
+            setDraft(settings);
+          }}
+        >
+          放弃改动
+        </Button>
+        <Button
+          variant="subtle"
+          size="sm"
+          disabled={busy !== null}
+          data-testid="rhythm-restore-defaults"
+          aria-label="恢复默认设置"
+          onClick={() => {
+            void restoreDefaults();
+          }}
+        >
+          恢复默认
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={busy !== null || !dirty}
+          data-testid="rhythm-save"
+          onClick={() => {
+            void save(rhythmRunning);
+          }}
+        >
+          {rhythmRunning ? "保存并重启" : "保存参数"}
+        </Button>
+      </DockModeActions>
+      <DockRow center>
       <RhythmLivePanel busy={busy !== null} deviceReady={deviceReady} />
 
       <Field
@@ -242,5 +235,6 @@ export function DockRhythm() {
         </span>
       </Field>
     </DockRow>
+    </>
   );
 }

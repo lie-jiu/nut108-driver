@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 
 import { DockRow } from "../../layout/Dock";
 import { useApp, useConfirm } from "../../store/app";
+import { useWorkspace } from "../../store/workspace";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { NumberInput } from "../../ui/NumberInput";
-import { ArrowLight } from "./ArrowLight";
+import { Switch } from "../../ui/Switch";
 import { DeviceColors } from "./DeviceColors";
 
-/** 设备上下文：设备信息、休眠、灯色只读预览、装饰灯。刷机已独立成「刷机」页（见 `DfuPage`）。 */
+/** 设备设置：设备信息、休眠、灯色只读预览、能力。装饰灯已拆成舞台独立浮层。 */
 export function DockDevice() {
   const snapshot = useApp((state) => state.snapshot);
   const capabilities = useApp((state) => state.capabilities);
@@ -16,7 +17,12 @@ export function DockDevice() {
   const busy = useApp((state) => state.busy);
   const rhythmRunning = useApp((state) => state.rhythm.running);
   const writeSleep = useApp((state) => state.writeSleep);
+  const ledPreview = useApp((state) => state.ledPreview);
+  const setLedPreview = useApp((state) => state.setLedPreview);
   const confirm = useConfirm((state) => state.confirm);
+
+  const keepLivePreview = useWorkspace((state) => state.keepLivePreview);
+  const setKeepLivePreview = useWorkspace((state) => state.setKeepLivePreview);
 
   const [sleepDraft, setSleepDraft] = useState<number>(sleep ?? 7);
 
@@ -28,6 +34,7 @@ export function DockDevice() {
 
   const deviceReady = snapshot.state === "ready";
   const disabled = !deviceReady || busy !== null;
+  const readbackSupported = capabilities?.supports_led_readback === true;
 
   async function writeSleepMinutes(): Promise<void> {
     const ok = await confirm({
@@ -41,7 +48,7 @@ export function DockDevice() {
   }
 
   return (
-    /* 设备身份（产品名 / VID:PID / 固件）在顶栏 ⓘ 弹层里，坞里不再重复一遍；
+    /* 设备身份（产品名 / VID:PID / 固件）在顶栏 ⓘ 弹层里，这里不再重复；
        这一页没有全局 CTA，每项写入各自带按钮，所以不占右侧动作列。 */
     <DockRow>
       <Field
@@ -78,7 +85,32 @@ export function DockDevice() {
       </Field>
 
       <DeviceColors disabled={disabled} rhythmRunning={rhythmRunning} />
-      <ArrowLight disabled={disabled} />
+
+      <Field
+        label="保持开启实时预览"
+        className="w-64"
+        testId="device-keep-preview"
+        help="开启后，设备就绪且没有律动/贪吃蛇接管时自动把实时预览拉回来；只影响本机，不写设备。"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-ink-2">
+            {ledPreview ? "当前正在预览" : "当前未开启"}
+          </span>
+          <Switch
+            checked={keepLivePreview}
+            onChange={(checked) => {
+              setKeepLivePreview(checked);
+              if (checked && readbackSupported && deviceReady && !ledPreview && !rhythmRunning) {
+                void setLedPreview(true);
+              }
+            }}
+            label="保持开启实时预览"
+            showLabel={false}
+            disabled={!readbackSupported}
+            testId="keep-live-preview-switch"
+          />
+        </div>
+      </Field>
 
       <Field label="能力" className="w-56" testId="device-capabilities">
         <div className="flex flex-col gap-1 text-xs text-ink-2">

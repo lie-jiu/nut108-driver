@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import type { HsColor } from "../api/types";
 import type { KeycapTone } from "../lib/keycapTheme";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import { ViaKeyboard } from "./keyboard3d/via-keyboard";
@@ -18,10 +19,14 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点 cell 126–146），空数组用默认彩虹。 */
   anchorColors?: string[];
-  /** 前灯条锚点点击（上色上下文传入）；不传则灯条不可点。 */
-  onPaintAnchor?: (anchorIndex: number) => void;
+  /** 底栏色块拖到键帽：null 表示删除色。 */
+  onDropPaint?: (keyIndex: number, color: HsColor | null) => void;
+  /** 点击方向键区右上角方灯。 */
+  onArrowLightClick?: () => void;
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
+  /** 方向键装饰灯浮层打开时聚焦方灯。 */
+  focusArrowLight?: boolean;
   /** 关闭动效（reduced-motion）。 */
   reducedMotion?: boolean;
   /** 选中键后镜头平滑拉近。 */
@@ -45,8 +50,10 @@ export function Keyboard3D({
   toneOf,
   markOf,
   anchorColors = [],
-  onPaintAnchor,
+  onDropPaint,
+  onArrowLightClick,
   arrowLightColor,
+  focusArrowLight = false,
   reducedMotion = false,
   autoFocus = true,
   fitViewport,
@@ -79,8 +86,10 @@ export function Keyboard3D({
       {...(toneMapper ? { toneOf: toneMapper } : {})}
       {...(markOf ? { markOf } : {})}
       anchorColors={anchorColors}
-      {...(onPaintAnchor ? { onPaintAnchor } : {})}
+      {...(onDropPaint ? { onDropPaint } : {})}
+      {...(onArrowLightClick ? { onArrowLightClick } : {})}
       {...(arrowLightColor ? { arrowLightColor } : {})}
+      focusArrowLight={focusArrowLight}
       reducedMotion={reducedMotion}
       autoFocus={autoFocus}
       {...(fitViewport !== undefined ? { fitViewport } : {})}

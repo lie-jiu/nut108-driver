@@ -22,7 +22,9 @@ import {
 import * as THREE from "three";
 
 import { findArrowCluster } from "../../lib/arrowCluster";
+import { PAINT_MIME, isEraseDrag, parsePaintDrag } from "../../lib/paintDrag";
 import { themeOf, type ThemePalette } from "../../lib/theme";
+import type { HsColor } from "../../api/types";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
 import { currentLiveFrame, liveLedIndex, liveRgbCss } from "../../store/liveFrame";
 import { useWorkspace } from "../../store/workspace";
@@ -461,6 +463,15 @@ const ARROW_LIGHT_FALLBACK = "#3ad9ef";
  * 之前试过 -3.92 那种「贴着内胆」的坐标，整条埋在壳体里，怎么调都看不见。
  */
 const ARROW_LIGHT_Z = -2.45;
+/** 方形装饰灯网格名：点按拾取用。 */
+const ARROW_LIGHT_MESH_NAME = "nut-arrow-light";
+/**
+ * 装饰灯特写焦点：放在 C 形灯条 + 方灯的整体中心，而不是方灯本身。
+ * 只聚焦方灯会把左侧灯条挤出画面，看起来像被裁掉/挡住。
+ */
+const ARROW_LIGHT_FOCUS_NAME = "nut-arrow-light-focus";
+/** 右侧浮层宽度（约 318px + 边距）：聚焦时把特写向左让出这块区域。 */
+const FOCUS_SIDE_PANEL_PX = 340;
 /** 本体 + 两层光晕：宽度倍数、透明度、相对本体平面的抬升。 */
 const ARROW_LIGHT_LAYERS: ReadonlyArray<{
   band: number;
@@ -857,8 +868,43 @@ function makeSquareLightTexture(color: string): THREE.CanvasTexture {
   return texture;
 }
 
-/** 方形装饰灯：一张贴图平面，贴在面板右上角。 */
-function ArrowSquareLight({ keys, width, height, color }: ArrowLightProps) {
+/**
+ * 装饰灯特写焦点标记：放在 C 形灯条 + 方灯的整体中心。
+ *
+ * 相机只看方灯时，左侧那段 C 形灯条会被相机视野裁掉；把焦点移到整组灯的中心，
+ * 并适当拉远取景，才能一次看全灯条与方灯。
+ */
+function ArrowLightFocusMarker({
+  keys,
+  width,
+  height,
+}: Pick<ArrowLightProps, "keys" | "width" | "height">) {
+  const cluster = useMemo(() => findArrowCluster(keys), [keys]);
+  if (!cluster) {
+    return null;
+  }
+  const left = cluster.left - 0.06;
+  const right = cluster.right + 0.07;
+  const top = cluster.top - 0.62;
+  const bottom = cluster.top + 0.97;
+  const centerX = ((left + right) / 2) * UNIT - width / 2;
+  const centerY = height / 2 - ((top + bottom) / 2) * UNIT;
+  return (
+    <object3D
+      name={ARROW_LIGHT_FOCUS_NAME}
+      position={[centerX, centerY, ARROW_LIGHT_Z]}
+    />
+  );
+}
+
+/** 方形装饰灯：一张贴图平面，贴在面板右上角；可点开独立装饰灯浮层。 */
+function ArrowSquareLight({
+  keys,
+  width,
+  height,
+  color,
+  onClick,
+}: ArrowLightProps & { onClick?: () => void }) {
   const rect = useMemo(() => arrowSquareLightRect(keys), [keys]);
   const texture = useMemo(
     () => (rect ? makeSquareLightTexture(color) : null),
@@ -873,7 +919,27 @@ function ArrowSquareLight({ keys, width, height, color }: ArrowLightProps) {
   const centerX = (rect.x + rect.size / 2) * UNIT - width / 2;
   const centerY = height / 2 - (rect.y + rect.size / 2) * UNIT;
   return (
-    <mesh position={[centerX, centerY, ARROW_LIGHT_Z + 0.01]} renderOrder={6}>
+    <mesh
+      name={ARROW_LIGHT_MESH_NAME}
+      position={[centerX, centerY, ARROW_LIGHT_Z + 0.01]}
+      renderOrder={6}
+      onClick={(event) => {
+        if (!onClick) {
+          return;
+        }
+        event.stopPropagation();
+        onClick();
+      }}
+      onPointerOver={(event) => {
+        if (onClick) {
+          event.stopPropagation();
+          document.body.style.cursor = "pointer";
+        }
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = "";
+      }}
+    >
       <planeGeometry args={[rect.size * UNIT, rect.size * UNIT]} />
       <meshBasicMaterial map={texture} toneMapped={false} transparent />
     </mesh>
@@ -1239,7 +1305,8 @@ interface BoardProps {
   toneOf?: (key: KeyboardKey, label: string) => Tone;
   markOf?: (key: KeyboardKey) => boolean;
   anchorColors: string[];
-  onPaintAnchor?: (anchorIndex: number) => void;
+  /** 点击方向键区右上角方灯。 */
+  onArrowLightClick?: () => void;
   arrowLightColor: string;
   reducedMotion: boolean;
   palette: ThemePalette;
@@ -1254,7 +1321,7 @@ function Board({
   toneOf,
   markOf,
   anchorColors,
-  onPaintAnchor,
+  onArrowLightClick,
   arrowLightColor,
   reducedMotion,
   palette,
@@ -1312,16 +1379,9 @@ function Board({
 
   return (
     <group rotation={[-Math.PI / 2 + 0.16, 0, 0]} position={[0, 0, 0]}>
-      <Case
-        width={width}
-        height={height}
-        anchorColors={anchorColors}
-        {...(onPaintAnchor ? { onPaintAnchor } : {})}
-        palette={palette}
-      />
-      {/* 上色上下文不画实时光晕：未锁定键要保持熄灭，否则读回帧里记录 0 的
-          绿色 WASD 会从键帽底部重新透出来。前灯条仍跟随实时帧。 */}
-      {onPaintAnchor ? null : <KeyGlow keys={layout.keys} width={width} height={height} />}
+      <Case width={width} height={height} anchorColors={anchorColors} palette={palette} />
+      {/* 键帽底部光晕跟实时帧；上色层的锁定键由键帽本身着色，光晕不遮盖键盘轮廓。 */}
+      <KeyGlow keys={layout.keys} width={width} height={height} />
       <ArrowAreaLight
         keys={layout.keys}
         width={width}
@@ -1333,7 +1393,9 @@ function Board({
         width={width}
         height={height}
         color={arrowLightColor}
+        {...(onArrowLightClick ? { onClick: onArrowLightClick } : {})}
       />
+      <ArrowLightFocusMarker keys={layout.keys} width={width} height={height} />
       {entries.map((entry) =>
         entry.geometry ? (
           <Keycap
@@ -1373,6 +1435,7 @@ function CameraRig({
   height,
   selected,
   autoFocus,
+  focusArrowLight,
   reducedMotion,
   fitViewport,
 }: {
@@ -1380,6 +1443,8 @@ function CameraRig({
   height: number;
   selected: number | null;
   autoFocus: boolean;
+  /** 方向键装饰灯浮层打开：聚焦方灯，优先级高于选中键。 */
+  focusArrowLight: boolean;
   reducedMotion: boolean;
   /**
    * 取景基准视口（窗口宽 × 常规坞高时的舞台高）。
@@ -1395,6 +1460,7 @@ function CameraRig({
   const desiredTarget = useRef(new THREE.Vector3());
   const focusPoint = useRef(new THREE.Vector3());
   const viewDirection = useRef(new THREE.Vector3());
+  const rightVector = useRef(new THREE.Vector3());
   const initialized = useRef(false);
   // 选中键的 mesh 缓存：`scene.getObjectByName` 是整棵场景树递归，选中期间每帧都查
   // 一次没必要。选中变了、还没解析到、或旧对象已被卸载（parent 为空）时才重查。
@@ -1450,11 +1516,15 @@ function CameraRig({
 
   useFrame((_, delta) => {
     let focusObject: THREE.Object3D | undefined;
-    if (selected !== null && autoFocus) {
+    const focusKey = focusArrowLight ? -1 : selected;
+    if (focusArrowLight || (selected !== null && autoFocus)) {
       const cached = focusCache.current;
-      if (cached.index !== selected || cached.object === null || cached.object.parent === null) {
-        cached.index = selected;
-        cached.object = scene.getObjectByName(`nut-key-${selected}`) ?? null;
+      if (cached.index !== focusKey || cached.object === null || cached.object.parent === null) {
+        cached.index = focusKey;
+        cached.object =
+          scene.getObjectByName(
+            focusArrowLight ? ARROW_LIGHT_FOCUS_NAME : `nut-key-${selected}`,
+          ) ?? null;
       }
       focusObject = cached.object ?? undefined;
     }
@@ -1465,15 +1535,26 @@ function CameraRig({
         .copy(framing.position)
         .sub(framing.target)
         .normalize();
-      // 大约一屏能放下 4–5 颗键，既看清键帽又不至于贴着镜头。
-      const focusDistance = Math.min(180, framing.distance * 0.38);
+      // 键帽大约一屏放 4–5 颗；装饰灯要连 C 形灯条一起看全，所以拉得比键帽稍远。
+      const focusDistance = focusArrowLight
+        ? Math.min(155, framing.distance * 0.34)
+        : Math.min(180, framing.distance * 0.38);
 
       /*
-       * 特写直接对准键帽中心：改键面板已经移到配置坞，右侧不再有浮层遮挡，
-       * 相机也就不需要往左让出半个面板宽，选中键永远落在舞台正中。
+       * 右侧是键位检查器 / 装饰灯浮层，特写不能落在面板底下：
+       * 把注视点沿相机右方向平移，物体就会出现在画面左侧的空白区。
        */
-      desiredTarget.current.copy(focusPoint.current);
-      desiredPosition.current.copy(focusPoint.current).addScaledVector(direction, focusDistance);
+      const perspective = camera as THREE.PerspectiveCamera;
+      const tanHalf = Math.tan((perspective.fov * Math.PI) / 360);
+      const aspect = size.width / Math.max(size.height, 1);
+      const halfWidthAtFocus = focusDistance * tanHalf * aspect;
+      const shift = (FOCUS_SIDE_PANEL_PX / Math.max(size.width, 1)) * halfWidthAtFocus;
+      const right = rightVector.current.crossVectors(camera.up, direction).normalize();
+
+      desiredTarget.current.copy(focusPoint.current).addScaledVector(right, shift);
+      desiredPosition.current
+        .copy(desiredTarget.current)
+        .addScaledVector(direction, focusDistance);
     } else {
       desiredPosition.current.copy(framing.position);
       desiredTarget.current.copy(framing.target);
@@ -1488,6 +1569,70 @@ function CameraRig({
   return null;
 }
 
+const KEY_MESH_NAME = /^nut-key-(\d+)$/;
+
+/**
+ * 3D 键帽的拖放上色入口。
+ *
+ * HTML5 拖拽事件只到 DOM（canvas）层，R3F 的 mesh 收不到 drop；这里在 canvas 上
+ * 监听原生 dragover/drop，再用相机做一次射线拾取，命中键帽网格就按网格名取键位号。
+ */
+function PaintDropCatcher({
+  onDropPaint,
+}: {
+  onDropPaint: (keyIndex: number, color: HsColor | null) => void;
+}) {
+  const { gl, camera, scene } = useThree();
+
+  useEffect(() => {
+    const element = gl.domElement;
+    const onDragOver = (event: DragEvent): void => {
+      if (event.dataTransfer?.types.includes(PAINT_MIME)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }
+    };
+    const onDrop = (event: DragEvent): void => {
+      const raw = event.dataTransfer?.getData(PAINT_MIME);
+      if (!raw) {
+        return;
+      }
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(scene.children, true);
+      for (const hit of hits) {
+        let object: THREE.Object3D | null = hit.object;
+        while (object) {
+          const match = KEY_MESH_NAME.exec(object.name);
+          if (match) {
+            const color = parsePaintDrag(raw);
+            if (color === null && !isEraseDrag(raw)) {
+              return;
+            }
+            onDropPaint(Number(match[1]), color);
+            return;
+          }
+          object = object.parent;
+        }
+      }
+    };
+    element.addEventListener("dragover", onDragOver);
+    element.addEventListener("drop", onDrop);
+    return () => {
+      element.removeEventListener("dragover", onDragOver);
+      element.removeEventListener("drop", onDrop);
+    };
+  }, [gl, camera, scene, onDropPaint]);
+
+  return null;
+}
+
 interface Props {
   layout: KeyboardLayout;
   selected: number | null;
@@ -1498,10 +1643,14 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** RGB 锚点颜色（前灯条），空数组用默认彩虹。 */
   anchorColors?: string[];
-  /** 前灯条锚点点击（上色上下文传入）；不传则灯条不可点。 */
-  onPaintAnchor?: (anchorIndex: number) => void;
+  /** 底栏色块拖到键帽：null 表示删除色。 */
+  onDropPaint?: (keyIndex: number, color: HsColor | null) => void;
+  /** 点击方向键区右上角方灯。 */
+  onArrowLightClick?: () => void;
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
+  /** 方向键装饰灯浮层打开时，相机聚焦到方形装饰灯。 */
+  focusArrowLight?: boolean;
   reducedMotion?: boolean;
   /** 选中键后镜头平滑聚焦；关掉只保留选中高亮。 */
   autoFocus?: boolean;
@@ -1523,8 +1672,10 @@ export function ViaKeyboard({
   toneOf,
   markOf,
   anchorColors = [],
-  onPaintAnchor,
+  onDropPaint,
+  onArrowLightClick,
   arrowLightColor = ARROW_LIGHT_FALLBACK,
+  focusArrowLight = false,
   reducedMotion = false,
   autoFocus = true,
   fitViewport,
@@ -1590,9 +1741,11 @@ export function ViaKeyboard({
         height={height}
         selected={selected}
         autoFocus={autoFocus}
+        focusArrowLight={focusArrowLight}
         reducedMotion={reducedMotion}
         {...(fitViewport !== undefined ? { fitViewport } : {})}
       />
+      {onDropPaint ? <PaintDropCatcher onDropPaint={onDropPaint} /> : null}
       <PresentationControls
         global
         snap={!reducedMotion}
@@ -1611,7 +1764,7 @@ export function ViaKeyboard({
           {...(toneOf ? { toneOf } : {})}
           {...(markOf ? { markOf } : {})}
           anchorColors={anchorColors}
-          {...(onPaintAnchor ? { onPaintAnchor } : {})}
+          {...(onArrowLightClick ? { onArrowLightClick } : {})}
           arrowLightColor={arrowLightColor}
           reducedMotion={reducedMotion}
           palette={palette}

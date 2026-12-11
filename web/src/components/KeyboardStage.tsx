@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 
 import type { KeycapTone } from "../lib/keycapTheme";
+import type { HsColor } from "../api/types";
 import { hasWebgl } from "../lib/webgl";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import type { ViewMode } from "../store/workspace";
@@ -46,8 +47,12 @@ interface Props {
   markOf?: (key: KeyboardKey) => boolean;
   /** 前灯条颜色（RGB 锚点），空数组用默认彩虹。 */
   anchorColors?: string[];
-  /** 前灯条锚点点击（上色上下文传入）；不传则灯条不可点。 */
-  onPaintAnchor?: (anchorIndex: number) => void;
+  /** 底栏色块拖到键帽：color 为 null 表示删除色（解除该格上色）。 */
+  onDropPaint?: (keyIndex: number, color: HsColor | null) => void;
+  /** 点击方向键区右上角方灯，打开装饰灯浮层。 */
+  onArrowLightClick?: () => void;
+  /** 装饰灯浮层打开时，3D 相机聚焦方灯。 */
+  focusArrowLight?: boolean;
   /** 装饰灯预览色；硬件无读回，仅本地示意。 */
   arrowLightColor?: string;
   /** 3D/2D 偏好由顶栏控制。 */
@@ -76,7 +81,9 @@ export function KeyboardStage({
   toneOf,
   markOf,
   anchorColors = [],
-  onPaintAnchor,
+  onDropPaint,
+  onArrowLightClick,
+  focusArrowLight,
   arrowLightColor,
   view,
   autoFocus = true,
@@ -198,7 +205,9 @@ export function KeyboardStage({
                 {...(toneOf ? { toneOf } : {})}
                 {...(markOf ? { markOf } : {})}
                 anchorColors={anchorColors}
-                {...(onPaintAnchor ? { onPaintAnchor } : {})}
+                {...(onDropPaint ? { onDropPaint } : {})}
+                {...(onArrowLightClick ? { onArrowLightClick } : {})}
+                {...(focusArrowLight ? { focusArrowLight } : {})}
                 {...(arrowLightColor ? { arrowLightColor } : {})}
                 reducedMotion={reducedMotion}
                 autoFocus={autoFocus}
@@ -216,7 +225,8 @@ export function KeyboardStage({
               colorOf={colorOf}
               live={live}
               anchorColors={anchorColors}
-              {...(onPaintAnchor ? { onPaintAnchor } : {})}
+              {...(onDropPaint ? { onDropPaint } : {})}
+              {...(onArrowLightClick ? { onArrowLightClick } : {})}
               {...(labelOf ? { labelOf } : {})}
               {...(toneOf ? { toneOf } : {})}
             />

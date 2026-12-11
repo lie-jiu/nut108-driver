@@ -9,15 +9,14 @@ import { Button } from "../../ui/Button";
 import { Drawer } from "../../ui/Drawer";
 import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
+import { DockDevice } from "../device/DockDevice";
+import { DfuPage } from "../device/DfuPage";
+import { DockProfiles } from "../profiles/DockProfiles";
+import { SETTINGS_SECTIONS, type SettingsSection } from "./sections";
 
-type SectionKey = "general" | "startup" | "about" | "license";
+type SectionKey = SettingsSection;
 
-const SECTIONS: Array<{ key: SectionKey; label: string; hint: string }> = [
-  { key: "general", label: "通用设置", hint: "视图与交互" },
-  { key: "startup", label: "开机自启", hint: "启动行为" },
-  { key: "about", label: "关于", hint: "版本与致谢" },
-  { key: "license", label: "开源使用说明", hint: "许可与条款" },
-];
+const SECTIONS = SETTINGS_SECTIONS;
 
 function SectionHead({ title, desc }: { title: string; desc: string }) {
   return (
@@ -66,8 +65,18 @@ function Row({
   );
 }
 
-/** 设置抽屉：只留低频内容（通用 / 开机自启 / 关于 / 许可），方案管理已移到顶部「方案」上下文。 */
-export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** 设置抽屉：通用 / 自启 / 方案 / 设备 / 刷机 / 关于 / 许可。 */
+export function SettingsDrawer({
+  open,
+  onClose,
+  section,
+  onSectionChange,
+}: {
+  open: boolean;
+  onClose: () => void;
+  section: SectionKey;
+  onSectionChange: (section: SectionKey) => void;
+}) {
   const settings = useApp((state) => state.settings);
   const version = useApp((state) => state.version);
   const dataDir = useApp((state) => state.dataDir);
@@ -93,7 +102,6 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const setShowHints = useWorkspace((state) => state.setShowHints);
   const resetPreferences = useWorkspace((state) => state.resetPreferences);
 
-  const [section, setSection] = useState<SectionKey>("general");
   const [startupDraft, setStartupDraft] = useState<AppSettings>(settings);
 
   useEffect(() => {
@@ -132,8 +140,9 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
         }
       }}
       title="设置"
-      description="只影响本机；写设备的操作都在顶部上下文里完成"
+      description="本机偏好、方案管理与设备维护；模式配置在底栏"
       testId="settings-drawer"
+      widthClass="w-[min(980px,96vw)]"
     >
       <div className="flex h-full min-h-0">
         <nav
@@ -152,7 +161,7 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
               data-testid={`settings-nav-${item.key}`}
               aria-current={section === item.key ? "page" : undefined}
               onClick={() => {
-                setSection(item.key);
+                onSectionChange(item.key);
               }}
             >
               <span className="text-sm">{item.label}</span>
@@ -165,7 +174,11 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
           </div>
         </nav>
 
-        <div className="min-w-0 flex-1 overflow-y-auto p-5">
+        <div
+          className={`min-w-0 flex-1 ${
+            section === "flash" ? "flex flex-col overflow-hidden" : "overflow-y-auto"
+          } p-5`}
+        >
           {section === "general" ? (
             <section data-testid="settings-section-general">
               <SectionHead
@@ -369,6 +382,32 @@ export function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () =
                     : "已关闭"}
                 </code>
               </div>
+            </section>
+          ) : null}
+
+          {section === "profiles" ? (
+            <section data-testid="settings-section-profiles">
+              <SectionHead
+                title="方案"
+                desc="把设备当前状态保存到本机、导出或应用；应用与恢复都会写设备，需要二次确认。"
+              />
+              <DockProfiles />
+            </section>
+          ) : null}
+
+          {section === "device" ? (
+            <section data-testid="settings-section-device">
+              <SectionHead
+                title="设备"
+                desc="休眠、灯色只读预览与固件能力；方向键装饰灯已拆成舞台上的独立浮层。"
+              />
+              <DockDevice />
+            </section>
+          ) : null}
+
+          {section === "flash" ? (
+            <section className="flex min-h-0 flex-1 flex-col" data-testid="settings-section-flash">
+              <DfuPage embedded />
             </section>
           ) : null}
 

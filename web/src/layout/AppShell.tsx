@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 
-import { DfuPage } from "../features/device/DfuPage";
 import { useModeSwitch } from "../features/lighting/useModeSwitch";
+import { MacroPanel } from "../features/macros/MacroPanel";
+import { WriteWarningDialog } from "../components/WriteWarning";
 import { usePaintLayerSync } from "../features/paint/usePaintLayerSync";
 import { SettingsDrawer } from "../features/settings/SettingsDrawer";
+import type { SettingsSection } from "../features/settings/sections";
 import { useApp } from "../store/app";
 import { useWorkspace, WORKSPACE_MODES } from "../store/workspace";
 import { hasWebgl } from "../lib/webgl";
@@ -11,22 +13,22 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ToastHost } from "../ui/Toast";
 import { TooltipProvider } from "../ui/Tooltip";
 import { Dock } from "./Dock";
-import { ModeRail } from "./ModeRail";
 import { Stage } from "./Stage";
 import { TopBar } from "./TopBar";
 
 /**
- * 工作台 2.0 外壳：顶栏 → 模式导航 → 3D 舞台 → 底部配置坞。
- * 控件上下分布，键盘（长方形）横向占满中间，窗口视觉均衡。
+ * 工作台外壳：顶栏 → 3D 舞台（含综合检查器浮层）→ 底部配置坞。
  *
- * 刷机是唯一例外：它需要整屏放操作面板与引导，进入 `dfu` 上下文时用 `DfuPage`
- * 顶掉「舞台 + 配置坞」，而不是塞进 34vh 的配置坞里。
+ * 顶部模式导航已移除：模式收进底栏的折叠式选择器，改键/上色在舞台右侧综合浮层，
+ * 方案/设备/刷机迁入设置抽屉，宏是独立浮层。
  */
 export function AppShell() {
   const bootstrap = useApp((state) => state.bootstrap);
-  const mode = useWorkspace((state) => state.mode);
   const setSelectedKey = useWorkspace((state) => state.setSelectedKey);
+  const keepLivePreview = useWorkspace((state) => state.keepLivePreview);
+  const setMacroOpen = useWorkspace((state) => state.setMacroOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const webglAvailable = hasWebgl();
   const switchMode = useModeSwitch();
 
@@ -37,14 +39,46 @@ export function AppShell() {
     void bootstrap();
   }, [bootstrap]);
 
-  // Ctrl/⌘ + 1…8 切一级上下文；输入框里不抢键。
+  // 「保持开启实时预览」：设备就绪且没有律动/贪吃蛇接管时，自动把预览拉回来。
+  const ledPreview = useApp((state) => state.ledPreview);
+  const deviceState = useApp((state) => state.snapshot.state);
+  const capabilities = useApp((state) => state.capabilities);
+  const rhythmRunning = useApp((state) => state.rhythm.running);
+  const snakeRunning = useApp((state) => state.snake.running);
+  const setLedPreview = useApp((state) => state.setLedPreview);
+
+  useEffect(() => {
+    if (!keepLivePreview) {
+      return;
+    }
+    if (
+      ledPreview ||
+      deviceState !== "ready" ||
+      rhythmRunning ||
+      snakeRunning ||
+      capabilities?.supports_led_readback !== true
+    ) {
+      return;
+    }
+    void setLedPreview(true);
+  }, [
+    keepLivePreview,
+    ledPreview,
+    deviceState,
+    rhythmRunning,
+    snakeRunning,
+    capabilities?.supports_led_readback,
+    setLedPreview,
+  ]);
+
+  // Ctrl/⌘ + 1…3 切模式；输入框里不抢键。
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) {
         return;
       }
       // 认物理键位而不是字符：AZERTY 上 Ctrl+1 的 `event.key` 是 `&`，用 key 判会失灵。
-      const match = /^Digit([1-9])$/.exec(event.code);
+      const match = /^Digit([1-3])$/.exec(event.code);
       if (!match) {
         return;
       }
@@ -85,7 +119,7 @@ export function AppShell() {
     };
   }, []);
 
-  // Esc：先关设置抽屉，再取消选中键。
+  // Esc：先关设置抽屉，再取消选中键（宏/装饰灯浮层自己处理）。
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
       if (event.key !== "Escape") {
@@ -102,6 +136,13 @@ export function AppShell() {
     };
   }, [settingsOpen, setSelectedKey]);
 
+  function openSettings(section?: SettingsSection): void {
+    if (section) {
+      setSettingsSection(section);
+    }
+    setSettingsOpen(true);
+  }
+
   return (
     <TooltipProvider>
       <div className="app-shell flex h-full flex-col bg-page text-ink">
@@ -109,28 +150,26 @@ export function AppShell() {
         <h1 className="sr-only">NUT108 键盘工作台</h1>
         <TopBar
           webglAvailable={webglAvailable}
-          onOpenSettings={() => {
-            setSettingsOpen(true);
+          onOpenSettings={openSettings}
+          onOpenMacros={() => {
+            setMacroOpen(true);
           }}
         />
-        <ModeRail />
         <main className="workspace flex min-h-0 flex-1 flex-col">
-          {mode === "dfu" ? (
-            <DfuPage />
-          ) : (
-            <>
-              <Stage />
-              <Dock />
-            </>
-          )}
+          <Stage />
+          <Dock />
         </main>
 
         <SettingsDrawer
           open={settingsOpen}
+          section={settingsSection}
+          onSectionChange={setSettingsSection}
           onClose={() => {
             setSettingsOpen(false);
           }}
         />
+        <MacroPanel />
+        <WriteWarningDialog />
         <ConfirmDialog />
         <ToastHost />
       </div>

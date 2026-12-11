@@ -65,9 +65,9 @@ export function MacroEditor({ slot, actions, keycodeOptions, disabled, onChange 
         </div>
       </div>
 
-      <div className="flex max-h-[26vh] min-h-[72px] flex-col gap-1.5 overflow-y-auto pr-1">
+      <div className="flex max-h-[26vh] min-h-[72px] flex-col gap-1.5 overflow-x-hidden overflow-y-auto pr-1">
         {actions.map((action, index) => (
-          <div key={index} className="flex items-center gap-2">
+          <div key={index} className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="num w-5 shrink-0 text-xs text-faint">{index + 1}</span>
             <Select
               value={action.kind}

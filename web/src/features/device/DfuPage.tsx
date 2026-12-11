@@ -57,18 +57,21 @@ function GuideSection({
  * 怎么退出与自检；右边只有当前状态和三个可点的动作，视线不用来回跳。
  * 右列在宽屏吸附（sticky），滚教程时按钮不会跑出屏幕。
  */
-export function DfuPage() {
+export function DfuPage({ embedded = false }: { embedded?: boolean }) {
   // DFU 的"要不要绑驱动"是唯一分平台的一步：Windows 要 Zadig 绑 WinUSB，
   // Linux 免驱动（只要 udev 规则里的 usb 那条在）。拿 platform 切这一段，
   // 旧后端没有该字段时按 Windows 呈现，与 0.3.x 一致。
   const onLinux = useApp((state) => state.platform) === "linux";
 
-  // 配置坞在这一页是卸载状态，`--toast-offset` 会停在上一页的坞高上，Toast 会飘在半空；
-  // 进页面时压到底部，离开时交回（Dock 重新挂载后会自己再写一次）。
+  // 独立页面时配置坞是卸载状态，`--toast-offset` 会停在上一页的坞高上；
+  // 迁进设置抽屉后 Toast 由底栏自己的坞高驱动，不再需要这段收尾。
   useEffect(() => {
+    if (embedded) {
+      return;
+    }
     const root = document.documentElement;
     root.style.setProperty("--toast-offset", "16px");
-  }, []);
+  }, [embedded]);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="dfu-page">

@@ -6,29 +6,27 @@ import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "../lib/theme";
 
 export type ViewMode = "3d" | "2d";
 
-/** 一级上下文：顶部模式导航的 8 项。 */
-export type WorkspaceMode =
-  | "remap"
-  | "lighting"
-  | "paint"
-  | "rhythm"
-  | "snake"
-  | "macros"
-  | "profiles"
-  | "device"
-  | "dfu";
+/** 一级上下文：底栏模式选择器固定 3 项（宏已迁到顶栏浮层）。 */
+export type WorkspaceMode = "lighting" | "rhythm" | "snake";
 
-export const WORKSPACE_MODES: WorkspaceMode[] = [
-  "remap",
-  "lighting",
-  "paint",
-  "rhythm",
-  "snake",
-  "macros",
-  "profiles",
-  "device",
-  "dfu",
-];
+export const WORKSPACE_MODES: WorkspaceMode[] = ["lighting", "rhythm", "snake"];
+
+/** 旧版本的上下文值（含 `?ctx=` 参数）折算到新的模式。 */
+const LEGACY_MODE_MAP: Record<string, WorkspaceMode> = {
+  remap: "lighting",
+  paint: "lighting",
+  profiles: "lighting",
+  device: "lighting",
+  dfu: "lighting",
+  macros: "lighting",
+};
+
+function fromLegacyMode(value: string | null | undefined): WorkspaceMode | null {
+  if (isWorkspaceMode(value)) {
+    return value;
+  }
+  return value ? (LEGACY_MODE_MAP[value] ?? null) : null;
+}
 
 export function isWorkspaceMode(value: unknown): value is WorkspaceMode {
   return typeof value === "string" && (WORKSPACE_MODES as string[]).includes(value);
@@ -47,6 +45,8 @@ export interface UiPreferences {
   arrowLightColor: string;
   /** 实时预览的显示增益（仅提亮 3D，不写设备）；暗效果下真机值常只有 10/255。 */
   previewGain: number;
+  /** 保持实时预览开启：断开重连、切模式后自动恢复（不写设备）。 */
+  keepLivePreview: boolean;
 }
 
 interface PersistedPreferences extends UiPreferences {
@@ -99,7 +99,8 @@ function parseStored(key: string): Partial<PersistedPreferences> {
 function migrateLegacy(legacy: Partial<PersistedPreferences> & { lightingMode?: string }): Partial<PersistedPreferences> {
   const { lightingMode, ...rest } = legacy;
   if (lightingMode === "paint") {
-    return { ...rest, mode: "paint" };
+    // 上色已不是模式：旧的单键上色落到灯效，画笔与上色层仍在底栏/检查器里。
+    return { ...rest, mode: "lighting" };
   }
   if (lightingMode === "rhythm") {
     return { ...rest, mode: "rhythm" };
@@ -156,6 +157,7 @@ function defaultPreferences(): UiPreferences {
       saved.previewGain <= 4
         ? saved.previewGain
         : 2.5,
+    keepLivePreview: saved.keepLivePreview === true,
   };
 }
 
@@ -165,15 +167,11 @@ function defaultPreferences(): UiPreferences {
  */
 function initialMode(): WorkspaceMode {
   const params = readParams();
-  const forced = params?.get("ctx") ?? params?.get("mode");
-  if (isWorkspaceMode(forced)) {
+  const forced = fromLegacyMode(params?.get("ctx") ?? params?.get("mode"));
+  if (forced) {
     return forced;
   }
-  if (forced === "paint" || forced === "rhythm") {
-    return forced;
-  }
-  const saved = readSaved().mode;
-  return isWorkspaceMode(saved) ? saved : "lighting";
+  return fromLegacyMode(readSaved().mode) ?? "lighting";
 }
 
 function initialEffect(): { effect: number; forced: boolean } {
@@ -237,6 +235,16 @@ interface WorkspaceStore extends UiPreferences {
   dirtyModes: Record<WorkspaceMode, boolean>;
   setDirty: (mode: WorkspaceMode, dirty: boolean) => void;
 
+  /** 综合检查器浮层是否收起（收起后只留一颗竖向标签）。 */
+  inspectorCollapsed: boolean;
+  setInspectorCollapsed: (collapsed: boolean) => void;
+  /** 宏浮层；宏配置不占底栏，由顶栏按钮 / 模式选择器 / Ctrl+4 打开。 */
+  macroOpen: boolean;
+  setMacroOpen: (open: boolean) => void;
+  /** 方向键装饰灯浮层。 */
+  arrowLightOpen: boolean;
+  setArrowLightOpen: (open: boolean) => void;
+
   /** 灯效上下文里选中的固件效果号；只有点「应用并保存」才写设备。 */
   effect: number;
   /** `?mode=<n>` 强制的效果号：此时不被设备读回覆盖（截图与冒烟用）。 */
@@ -261,6 +269,7 @@ interface WorkspaceStore extends UiPreferences {
   setShowHints: (value: boolean) => void;
   setArrowLightColor: (value: string) => void;
   setPreviewGain: (value: number) => void;
+  setKeepLivePreview: (value: boolean) => void;
   setMode: (mode: WorkspaceMode) => void;
   setEffect: (effect: number) => void;
   setSelectedKey: (keyIndex: number | null) => void;
@@ -288,21 +297,27 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...initialPrefs,
   mode: initialMode(),
   dirtyModes: {
-    remap: false,
     lighting: false,
-    paint: false,
     rhythm: false,
     snake: false,
-    macros: false,
-    profiles: false,
-    device: false,
-    dfu: false,
   },
   setDirty: (mode, dirty) => {
     if (get().dirtyModes[mode] === dirty) {
       return;
     }
     set((state) => ({ dirtyModes: { ...state.dirtyModes, [mode]: dirty } }));
+  },
+  inspectorCollapsed: false,
+  setInspectorCollapsed: (collapsed) => {
+    set({ inspectorCollapsed: collapsed });
+  },
+  macroOpen: false,
+  setMacroOpen: (open) => {
+    set({ macroOpen: open });
+  },
+  arrowLightOpen: false,
+  setArrowLightOpen: (open) => {
+    set({ arrowLightOpen: open });
   },
   effect: initialEffectState.effect,
   effectForced: initialEffectState.forced,
@@ -334,6 +349,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
   setPreviewGain: (value) => {
     set({ previewGain: Math.min(4, Math.max(1, value)) });
+  },
+  setKeepLivePreview: (value) => {
+    set({ keepLivePreview: value });
   },
   setMode: (mode) => {
     set({ mode });
@@ -399,6 +417,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
       paintLocked: new Array<boolean>(MATRIX_CELLS).fill(false),
       paintEnabled: true,
       paintErase: false,
+      keepLivePreview: false,
     });
     try {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -420,6 +439,7 @@ function samePreferences(a: PersistedPreferences, b: PersistedPreferences): bool
     a.showHints === b.showHints &&
     a.arrowLightColor === b.arrowLightColor &&
     a.previewGain === b.previewGain &&
+    a.keepLivePreview === b.keepLivePreview &&
     a.mode === b.mode &&
     a.effect === b.effect &&
     a.paintEnabled === b.paintEnabled &&
@@ -438,6 +458,7 @@ useWorkspace.subscribe((state) => {
     showHints: state.showHints,
     arrowLightColor: state.arrowLightColor,
     previewGain: state.previewGain,
+    keepLivePreview: state.keepLivePreview,
     mode: state.mode,
     effect: state.effect,
     paintLocked: state.paintLocked,
