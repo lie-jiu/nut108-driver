@@ -150,6 +150,8 @@ let ledPreviewTimer: ReturnType<typeof setInterval> | null = null;
 let snakeTimer: ReturnType<typeof setInterval> | null = null;
 let snakeHead = 0;
 let snakeLength = 3;
+/** 用户点击放置的苹果；`null` 表示还没放。 */
+let snakeFood: number | null = null;
 let snakeHue: number = SNAKE_DEFAULTS.hue;
 let snakeSaturation: number = SNAKE_DEFAULTS.saturation;
 let ledSeq = 0;
@@ -295,11 +297,11 @@ function mockSnakeColor(hue: number, saturation: number, value: number): [number
   ];
 }
 
-/** 浏览器预览用的贪吃蛇帧：身体沿逻辑灯 0–108 前进，食物固定在前方。 */
+/** 浏览器预览用的贪吃蛇帧：身体沿逻辑灯 0–108 前进，苹果由用户点击放置。 */
 function mockSnakeFrame(
   head: number,
   length: number,
-  food: number,
+  food: number | null,
   hue: number,
   saturation: number,
 ): LedFrame {
@@ -315,9 +317,11 @@ function mockSnakeFrame(
     colors[node * 3 + 1] = green;
     colors[node * 3 + 2] = blue;
   }
-  colors[food * 3] = 255;
-  colors[food * 3 + 1] = 0;
-  colors[food * 3 + 2] = 0;
+  if (food !== null) {
+    colors[food * 3] = 255;
+    colors[food * 3 + 1] = 0;
+    colors[food * 3 + 2] = 0;
+  }
 
   const filled = Math.ceil((length * 21) / 109);
   const [barRed, barGreen, barBlue] = mockSnakeColor(hue, saturation, 0.8);
@@ -346,8 +350,10 @@ function startSnakeTimer(): void {
       return;
     }
     snakeHead = (snakeHead + 1) % 109;
-    if (snakeHead % 8 === 0 && snakeLength < 40) {
-      snakeLength += 1;
+    if (snakeFood !== null && snakeHead === snakeFood) {
+      // 吃到苹果才变长；之后等用户点下一颗键。
+      snakeFood = null;
+      snakeLength = Math.min(40, snakeLength + 1);
     }
     state.snake.length = snakeLength;
     state.snake.fps = state.snake.target_fps;
@@ -356,7 +362,7 @@ function startSnakeTimer(): void {
     emit("snake-status-changed", { ...state.snake });
     emit(
       "led-frame",
-      mockSnakeFrame(snakeHead, snakeLength, (snakeHead + 6) % 109, snakeHue, snakeSaturation),
+      mockSnakeFrame(snakeHead, snakeLength, snakeFood, snakeHue, snakeSaturation),
     );
   }, Math.max(100, Math.round(1000 / state.snake.target_fps)));
 }
@@ -593,6 +599,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       stopSnakeTimer();
       state.rhythm = idleRhythm();
       state.snake = idleSnake();
+      snakeFood = null;
       state.revision += 1;
       const next = snapshot();
       emit("device-state-changed", next);
@@ -704,6 +711,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       snakeSaturation = Number(args?.["saturation"] ?? SNAKE_DEFAULTS.saturation);
       snakeHead = 0;
       snakeLength = 3;
+      snakeFood = null;
       state.snake = {
         ...idleSnake(),
         running: true,
@@ -715,12 +723,13 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       emit("snake-status-changed", { ...state.snake });
       emit(
         "led-frame",
-        mockSnakeFrame(snakeHead, snakeLength, (snakeHead + 6) % 109, snakeHue, snakeSaturation),
+        mockSnakeFrame(snakeHead, snakeLength, snakeFood, snakeHue, snakeSaturation),
       );
       return { ...state.snake } as T;
     }
     case "stop_snake": {
       stopSnakeTimer();
+      snakeFood = null;
       state.snake = idleSnake();
       emit("snake-status-changed", { ...state.snake });
       ledSeq += 1;
@@ -734,6 +743,20 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         clear: true,
       });
       return { ...state.snake } as T;
+    }
+    case "set_snake_food": {
+      if (!state.snake.running) {
+        fail("effect", "贪吃蛇未运行");
+      }
+      const led = Number(args?.["led"]);
+      if (!Number.isInteger(led) || led < 0 || led > 108) {
+        fail("effect", "苹果只能放在 0–108 号键上");
+      }
+      if ((snakeHead - led + 1090) % 109 < snakeLength) {
+        fail("effect", "这个键已被蛇身占用");
+      }
+      snakeFood = led;
+      return null as T;
     }
     case "stop_led_preview": {
       stopLedPreviewTimer();

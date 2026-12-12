@@ -84,7 +84,7 @@ export function DockSnake() {
     }
     const ok = await confirm({
       title: "启动贪吃蛇灯效？",
-      body: "AI 会在键位上自动玩贪吃蛇，按全量 130 灯推流。启动后键盘灯由主机接管；若音乐律动正在运行会先停止。停止或退出应用会发送 0x26 把灯光交还固件。",
+      body: "AI 会在键位上自动玩贪吃蛇，按全量 130 灯推流。启动后按物理键或点击键帽放苹果（Linux 下物理键后台生效，不需要窗口在前台），蛇会自己过去吃。启动后键盘灯由主机接管；若音乐律动正在运行会先停止。停止或退出应用会发送 0x26 把灯光交还固件。",
       confirmLabel: "启动贪吃蛇",
     });
     if (!ok) {
@@ -114,10 +114,10 @@ export function DockSnake() {
             ? snake.error
             : running
               ? `${snake.fps.toFixed(1)} fps · 累计 ${snake.frames_total.toLocaleString("zh-CN")} 帧`
-              : "启动后由主机侧 AI 自动玩；上方键盘会实时同步显示。"}
+              : "启动后按物理键或点击上方键帽放苹果；没苹果时蛇会自己巡游。"}
         </div>
         <span className="text-xs text-faint">
-          {streamReady ? "全量 130 灯 · 上限 10 fps" : "需要 SignalRGB 固件（69.x）"}
+          {streamReady ? "物理键 / 点键帽放苹果 · 全量 130 灯 · 上限 10 fps" : "需要 SignalRGB 固件（69.x）"}
         </span>
         <Button
           variant="primary"

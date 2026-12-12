@@ -8,6 +8,7 @@ import { SettingsDrawer } from "../features/settings/SettingsDrawer";
 import type { SettingsSection } from "../features/settings/sections";
 import { useApp } from "../store/app";
 import { useWorkspace, WORKSPACE_MODES } from "../store/workspace";
+import { keycodeOfCode, snakeKeyForKeycode } from "../lib/snakeKeys";
 import { hasWebgl } from "../lib/webgl";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ToastHost } from "../ui/Toast";
@@ -45,6 +46,8 @@ export function AppShell() {
   const capabilities = useApp((state) => state.capabilities);
   const rhythmRunning = useApp((state) => state.rhythm.running);
   const snakeRunning = useApp((state) => state.snake.running);
+  const layout = useApp((state) => state.layout);
+  const keymap = useApp((state) => state.keymap);
   const setLedPreview = useApp((state) => state.setLedPreview);
 
   useEffect(() => {
@@ -106,6 +109,46 @@ export function AppShell() {
       window.removeEventListener("keydown", onKey);
     };
   }, [switchMode]);
+
+  // 贪吃蛇运行中：按物理键 = 放苹果。用设备当前键位表把 HID usage 反查成
+  // 矩阵格；宽键不在游戏网格里，输入框/滑块获得焦点时不抢键。
+  useEffect(() => {
+    if (!snakeRunning || !layout || !keymap) {
+      return;
+    }
+    const currentLayout = layout;
+    const currentKeymap = keymap;
+    function onKey(event: KeyboardEvent): void {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+      ) {
+        return;
+      }
+      if (document.querySelector("[data-modal]") !== null) {
+        return;
+      }
+      const keycode = keycodeOfCode(event.code);
+      if (keycode === null) {
+        return;
+      }
+      // 游戏期间吞掉按键，避免空格/回车误触底栏按钮或触发浏览器快捷键。
+      event.preventDefault();
+      const key = snakeKeyForKeycode(currentLayout, currentKeymap, keycode);
+      if (!key || key.logicalLed < 0) {
+        return;
+      }
+      void useApp.getState().setSnakeFood(key.logicalLed);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [snakeRunning, layout, keymap]);
 
   // 窗口最小化/被遮住时暂停常驻 CSS 动画：WebView2 在后台仍会继续合成。
   useEffect(() => {

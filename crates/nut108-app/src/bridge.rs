@@ -226,6 +226,7 @@ command!(DEFAULT_TIMEOUT;
     // 贪吃蛇：start 只起线程，stop 要 join，10 s 足够。
     start_snake { fps: u8, hue: u8, saturation: u8 },
     stop_snake {},
+    set_snake_food { led: u8 },
     snake_status {},
 );
 

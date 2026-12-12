@@ -223,6 +223,11 @@ async fn handle(
                 &service::blocking(move || Ok(service::snake::stop(&shared))).await?,
             )
         }
+        "set_snake_food" => {
+            let params: SetSnakeFoodParams = request.params()?;
+            service::snake::set_food(daemon, params.led)?;
+            ok(id, &())
+        }
 
         // ---- DFU（整片擦写，分钟级）----
         "dfu_status" => ok(id, &service::dfu::status().await?),
@@ -602,6 +607,13 @@ impl SnakeParams {
             seed: self.seed.unwrap_or(0),
         }
     }
+}
+
+/// `set_snake_food` 的参数。
+#[derive(Debug, Deserialize)]
+struct SetSnakeFoodParams {
+    /// 苹果所在的逻辑灯索引（0–108）。
+    led: u8,
 }
 
 /// `update_app_settings` 的参数。

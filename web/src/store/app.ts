@@ -220,6 +220,8 @@ interface AppStore {
   setRhythm: (running: boolean) => Promise<void>;
   /** 开/停贪吃蛇；启动参数只在开始时读取。 */
   setSnake: (running: boolean, params?: SnakeParams) => Promise<void>;
+  /** 贪吃蛇运行中把某颗键变成苹果；宽键/蛇身键会被后端拒绝。 */
+  setSnakeFood: (led: number) => Promise<void>;
   /** 开/关固件效果回读预览（`0x2D` 只读）。 */
   setLedPreview: (enabled: boolean) => Promise<void>;
   pauseRhythm: () => Promise<void>;
@@ -1058,6 +1060,14 @@ export const useApp = create<AppStore>((set, get) => {
         }
       } catch (error) {
         set({ paintSuppressed: false });
+        failure(error);
+      }
+    },
+
+    setSnakeFood: async (led) => {
+      try {
+        await call("set_snake_food", { led });
+      } catch (error) {
         failure(error);
       }
     },

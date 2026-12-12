@@ -79,6 +79,7 @@ pub fn run() {
             bridge::rhythm_devices,
             bridge::start_snake,
             bridge::stop_snake,
+            bridge::set_snake_food,
             bridge::snake_status,
             bridge::update_app_settings,
             bridge::reset_app_settings,

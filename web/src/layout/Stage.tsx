@@ -162,6 +162,7 @@ export function Stage() {
   const keycodes = useApp((state) => state.keycodes);
   const rgb = useApp((state) => state.rgb);
   const snapshot = useApp((state) => state.snapshot);
+  const snakeRunning = useApp((state) => state.snake.running);
 
   const viewMode = useWorkspace((state) => state.viewMode);
   const reduceMotion = useWorkspace((state) => state.reduceMotion);
@@ -181,8 +182,8 @@ export function Stage() {
   // 实时预览 / 律动推流期间后端停在 servicing，但设备仍然连着，不能按未连接提示。
   const deviceConnected =
     snapshot.state === "ready" || snapshot.state === "servicing";
-  // 提示的「重放键」：只随模式与连接状态变，选键不改它。
-  const hintKey = `${mode}:${deviceConnected ? "on" : "off"}`;
+  // 提示的「重放键」：只随模式、连接状态和贪吃蛇启停变，选键不改它。
+  const hintKey = `${mode}:${deviceConnected ? "on" : "off"}:${snakeRunning ? "snake" : "idle"}`;
 
   const nameByRaw = useMemo(
     () => new Map(keycodes.map((entry) => [entry.raw, entry.name])),
@@ -261,10 +262,18 @@ export function Stage() {
   const liveActive = useLivePreviewActive();
 
   const handleSelect = useCallback((keyIndex: number) => {
+    // 贪吃蛇运行中，点键帽是「放苹果」，不打开检查器。
+    if (useApp.getState().snake.running) {
+      const key = findKeyByIndex(layout, keyIndex);
+      if (key && key.logicalLed >= 0) {
+        void useApp.getState().setSnakeFood(key.logicalLed);
+      }
+      return;
+    }
     const workspace = useWorkspace.getState();
     workspace.setArrowLightOpen(false);
     workspace.setSelectedKey(keyIndex);
-  }, []);
+  }, [layout]);
 
   const handleDropPaint = useCallback(
     (keyIndex: number, color: HsColor | null) => {
@@ -306,9 +315,13 @@ export function Stage() {
     ? "未连接 · 当前是预览模式；顶部「连接键盘」后即可写入。"
     : mode === "rhythm"
       ? "音乐律动由系统输出回环驱动；底栏可启停、暂停和调参。"
-      : selectedKey !== null
-        ? `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；右侧检查器可改键/上色，Esc 回到全景。`
-        : "点键帽打开右侧检查器；底栏色块可直接拖到键帽上色，Ctrl/⌘+1–3 切模式。";
+      : mode === "snake"
+        ? snakeRunning
+          ? "贪吃蛇运行中：按物理键或点键帽放苹果，蛇会去吃；没苹果时自己巡游。"
+          : "贪吃蛇未启动；在底栏启动后按物理键或点键帽放苹果，AI 会自动去吃。"
+        : selectedKey !== null
+          ? `已选中 ${selectedName ? selectedName.replace(/^KC_/, "") : `键位 ${selectedKey}`}；右侧检查器可改键/上色，Esc 回到全景。`
+          : "点键帽打开右侧检查器；底栏色块可直接拖到键帽上色，Ctrl/⌘+1–3 切模式。";
 
   return (
     <div className="stage-zone stage-backdrop relative min-h-0 flex-1">

@@ -34,6 +34,14 @@ tao = "0.38"
 tray-icon = { version = "0.27", default-features = false }
 # 只读 Run 项：让界面显示的「开机自启」开关与注册表一致。
 winreg = "0.56"
+# 贪吃蛇后台读物理按键：消息窗口 + Raw Input（RIDEV_INPUTSINK），不需要驱动。
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Linux 托盘走 StatusNotifierItem（会话 D-Bus），不引 GTK / libappindicator：
 # 守护进程是登录即起的常驻服务，在 ssh、systemd --user、无图形会话时

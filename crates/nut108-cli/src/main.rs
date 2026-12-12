@@ -805,6 +805,10 @@ fn snake(fps: u8, hue: u8, sat: u8, seconds: Option<f32>, seed: Option<u64>) -> 
                 break;
             }
             engine.step();
+            // CLI 没有可点击的键盘：苹果吃掉后自动补一颗，保持演示效果。
+            if engine.food().is_none() {
+                engine.place_random_food();
+            }
             packets += connection
                 .client
                 .stream_frame(engine.render().to_vec(), None)? as u64;
