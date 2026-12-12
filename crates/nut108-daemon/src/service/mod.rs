@@ -18,8 +18,6 @@ pub mod rhythm;
 pub mod settings;
 pub mod sleep;
 pub mod snake;
-#[cfg(windows)]
-mod snake_win;
 
 use nut108_ipc::ApiError;
 

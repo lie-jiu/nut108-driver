@@ -1,0 +1,29 @@
+[package]
+name = "nut108-wininput"
+description = "Windows 后台物理按键监听：消息窗口 + Raw Input（RIDEV_INPUTSINK）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# 本 crate 的全部内容就是 Win32 FFI 薄封装（注册窗口类、消息窗口、
+# `GetRawInputData`），没有安全封装可用，`unsafe` 是它的存在理由。
+#
+# 刻意**不写** `[lints] workspace = true`：workspace 的
+# `unsafe_code = "forbid"` 会直接把它编译掉。其它 crate 仍然禁 unsafe，
+# 需要裸 Win32 的新代码也只能进这里，而不是散到业务层。
+
+# 显式声明「不继承 workspace lint」，否则 cargo 会提示意图不明。
+[lints]
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input",
+    "Win32_UI_WindowsAndMessaging",
+] }

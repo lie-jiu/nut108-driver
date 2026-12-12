@@ -6,18 +6,25 @@
 //! 带 `VID_342D&PID_E554`。
 //!
 //! 参考实现：keymapper.rs 的 `src/platform/windows/raw_input.rs`（BSD-3）。
+//!
+//! 本 crate 是这套机制的唯一边界：上层只交出「HID usage → 逻辑灯」表和两个
+//! 回调，拿不到任何 Win32 类型，也就不需要 unsafe。
+//!
+//! **只在 Windows 上有内容**：其它平台整个 crate 编成空 lib，
+//! Linux 侧的按键旁路仍然走 `service/snake.rs` 的 `/dev/input`。
+
+#![cfg(windows)]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use nut108_core::snake::SnakeEffect;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::{
@@ -30,16 +37,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSEXW,
 };
 
-use super::snake::LedMap;
-use crate::diag;
-
 /// 窗口类名；进程内唯一即可。
 const CLASS_NAME: &str = "Nut108SnakeKeys";
+
+/// `HID usage → 逻辑灯`表；宽键与孤立键为 `None`。
+pub type LedMap = [Option<u8>; 256];
+
+/// 命中一颗键：参数是逻辑灯号，返回是否被接受（放苹果成功）。
+pub type OnKey = Arc<dyn Fn(u8) -> bool + Send + Sync>;
+
+/// 诊断日志落点。守护进程是 GUI 子系统程序，没有控制台，只能把行交给调用方。
+pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// 窗口过程和按键处理共享的上下文（同线程，用 thread_local 传递）。
 struct Context {
     map: LedMap,
-    engine: Arc<Mutex<SnakeEffect>>,
+    on_key: OnKey,
+    log: Log,
     /// `hDevice` → 是否属于 NUT108；设备路径查询较贵，按句柄缓存。
     devices: HashMap<usize, bool>,
     /// Ctrl/Alt/Gui 组合位；这些组合留给系统快捷键。
@@ -51,27 +65,24 @@ thread_local! {
 }
 
 /// 起后台线程；不依赖窗口焦点。
-pub(super) fn spawn(
-    map: LedMap,
-    engine: Arc<Mutex<SnakeEffect>>,
-    stop: Arc<AtomicBool>,
-) -> Vec<JoinHandle<()>> {
+pub fn spawn(map: LedMap, on_key: OnKey, log: Log, stop: Arc<AtomicBool>) -> Vec<JoinHandle<()>> {
+    let thread_log = log.clone();
     match thread::Builder::new()
         .name("nut108-snake-keys".into())
-        .spawn(move || run(map, engine, stop))
+        .spawn(move || run(map, on_key, thread_log, stop))
     {
         Ok(handle) => {
-            diag::info("贪吃蛇物理按键监听已启动（Windows Raw Input，后台，不需要窗口前台）");
+            log("贪吃蛇物理按键监听已启动（Windows Raw Input，后台，不需要窗口前台）");
             vec![handle]
         }
         Err(error) => {
-            diag::info(format!("贪吃蛇物理按键监听线程启动失败：{error}"));
+            log(&format!("贪吃蛇物理按键监听线程启动失败：{error}"));
             Vec::new()
         }
     }
 }
 
-fn run(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>) {
+fn run(map: LedMap, on_key: OnKey, log: Log, stop: Arc<AtomicBool>) {
     let class_name: Vec<u16> = CLASS_NAME.encode_utf16().chain([0]).collect();
     let hinstance = unsafe { GetModuleHandleW(null()) };
 
@@ -81,7 +92,7 @@ fn run(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>) {
     wc.hInstance = hinstance;
     wc.lpszClassName = class_name.as_ptr();
     if unsafe { RegisterClassExW(&wc) } == 0 {
-        diag::info("贪吃蛇物理按键监听：注册窗口类失败");
+        log("贪吃蛇物理按键监听：注册窗口类失败");
         return;
     }
 
@@ -102,7 +113,7 @@ fn run(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>) {
         )
     };
     if hwnd.is_null() {
-        diag::info("贪吃蛇物理按键监听：创建消息窗口失败");
+        log("贪吃蛇物理按键监听：创建消息窗口失败");
         unsafe { UnregisterClassW(class_name.as_ptr(), hinstance) };
         return;
     }
@@ -114,7 +125,7 @@ fn run(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>) {
         hwndTarget: hwnd,
     };
     if unsafe { RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
-        diag::info("贪吃蛇物理按键监听：注册 Raw Input 失败");
+        log("贪吃蛇物理按键监听：注册 Raw Input 失败");
         unsafe {
             DestroyWindow(hwnd);
             UnregisterClassW(class_name.as_ptr(), hinstance);
@@ -125,7 +136,8 @@ fn run(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>) {
     CONTEXT.with(|cell| {
         *cell.borrow_mut() = Some(Context {
             map,
-            engine,
+            on_key,
+            log,
             devices: HashMap::new(),
             chords: 0,
         });
@@ -173,7 +185,9 @@ unsafe fn handle_wm_input(lparam: LPARAM) {
         return;
     }
     let mut buffer = vec![0u8; size as usize];
-    let mut read = 0u32;
+    // `pcbSize` 是入参 + 出参：第二次调用必须先把缓冲区字节数填进去。
+    // 传 0 会被内核拒掉（`ERROR_INVALID_HANDLE` 6），一个按键都读不出来。
+    let mut read = size;
     let got = unsafe {
         GetRawInputData(
             raw_handle,
@@ -237,10 +251,8 @@ unsafe fn handle_wm_input(lparam: LPARAM) {
         let Some(led) = context.map.get(usage as usize).copied().flatten() else {
             return;
         };
-        if let Ok(mut engine) = context.engine.lock() {
-            if engine.set_food_led(led) {
-                diag::info(format!("贪吃蛇物理键放苹果：led {led}"));
-            }
+        if (context.on_key)(led) {
+            (context.log)(&format!("贪吃蛇物理键放苹果：led {led}"));
         }
     });
 }

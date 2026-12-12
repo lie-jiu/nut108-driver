@@ -31,6 +31,20 @@
 | web | 新增「贪吃蛇」一级上下文（`Ctrl/⌘+5`）；速度 3–10 fps、色相/饱和度、实时 fps/蛇长；`paintSuppressed` 抑制上色层推送与预览叠加，停止后自动重推 |
 | 验证 | 真机 20 s = 80 帧 / 1200 包（4 fps）；10 fps = 150 包/帧；`--fps 11` 在碰设备前被拒；CLI 5 s 实跑确认 `0x2F` 清空；浏览器 mock 启动冒烟通过。GUI 真机窗口未做逐项点击复验 |
 
+## 0.7 Windows 后台物理按键（2026-12-12 真机验证通过）
+
+**按下 NUT108 的键 → 那颗键变苹果 → 蛇掉头去吃，整条链在 Windows 上通了。** 验的过程中修掉两个真问题：
+
+| 问题 | 现象 | 处理 |
+|---|---|---|
+| `GetRawInputData` 第二次调用的 `pcbSize` 传了 0 | `WM_INPUT` 收得到、`handle_wm_input` 里静默返回，一个键都放不了苹果；日志 `raw 取数据失败 got=4294967295`，系统错误 `ERROR_INVALID_HANDLE`(6) | `pcbSize` 是入参+出参，第二次必须填缓冲区字节数（`read = size`）。长度查询成功、取数据失败，就是这个特征 |
+| Win32 FFI 写在 daemon 里 | `cargo build -p nut108-daemon` 在 Windows 上 23 个 `usage of an unsafe block` 直接失败，撞 workspace 的 `unsafe_code = "forbid"` | 抽成 `crates/nut108-wininput`（唯一不继承 workspace lint 的 crate），全部 Win32 收在这里；daemon 只传「usage→灯」表和两个回调，仍禁 unsafe |
+
+- 实测证据（4 fps 全量推流）：`vk=0x31(1) → usage 0x1E → led 21`、`vk=0x4C(L) → usage 0x0F → led 70` 均 `放苹果=true`；`Enter` 被正确拒绝（宽键不进网格）；蛇长 3→8。
+- 设备过滤口径验证过：`GetRawInputDeviceList` 里 NUT108 是 `HID#VID_342D&PID_E554&MI_00` 与 `&MI_02&Col04` 两个键盘集合，路径含 `VID_342D`/`PID_E554`，`RIDEV_INPUTSINK` 在 message-only 窗口上后台可收（同机另有罗技键盘不会误触）。
+- 门禁：`nut108-core` 97 + 6、`nut108-daemon` 60、`nut108-wininput` 2，clippy 无新增告警。
+- 未做：GUI 里点「贪吃蛇」页启动的逐项复验（守护进程是经 RPC 驱动的）；已安装的 0.4.0（12-09）不含贪吃蛇，要用得重新出包。
+
 ## 0. 固件侧音乐律动已就绪（2026-12-01）
 
 **固件已实现并实机刷入；驱动侧 M6 代码已完成，30 分钟门禁未验。**

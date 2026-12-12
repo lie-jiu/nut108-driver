@@ -437,7 +437,14 @@ fn spawn_key_listeners(
     engine: Arc<Mutex<SnakeEffect>>,
     stop: Arc<AtomicBool>,
 ) -> Vec<JoinHandle<()>> {
-    super::snake_win::spawn(map, engine, stop)
+    let on_key: nut108_wininput::OnKey = Arc::new(move |led| {
+        engine
+            .lock()
+            .map(|mut engine| engine.set_food_led(led))
+            .unwrap_or(false)
+    });
+    let log: nut108_wininput::Log = Arc::new(|line: &str| diag::info(line));
+    nut108_wininput::spawn(map, on_key, log, stop)
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]

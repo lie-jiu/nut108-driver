@@ -9,6 +9,7 @@ members = [
     "crates/nut108-dfu",
     "crates/nut108-ipc",
     "crates/nut108-daemon",
+    "crates/nut108-wininput",
 ]
 
 [workspace.package]
