@@ -71,6 +71,9 @@ pub fn flash_image<T: Transport>(
 ) -> Result<FlashReport> {
     let info = dfu.info()?;
     ensure_in_range(base, image.len(), &info)?;
+    // 越界已经排除了「写不进去」，这里再排除「写得进去但不是固件」：
+    // 哈希只能证明文件没被改过，证明不了它是一份 WB32 应用区镜像。
+    image.validate_vector_table(&info)?;
 
     let total =
         u32::try_from(image.len()).map_err(|_| Error::Image("镜像超过 4 GiB".to_string()))?;
@@ -133,9 +136,15 @@ mod tests {
     use crate::transport::fake::FakeDevice;
 
     fn image(len: usize, seed: u8) -> FirmwareImage {
-        let bytes = (0..len)
+        let mut bytes = (0..len)
             .map(|index| seed.wrapping_add(index as u8))
             .collect::<Vec<_>>();
+        // 合法向量表：初始 SP 落 SRAM、Reset 落应用区且带 Thumb 位。
+        // `flash_image` 刷写前会校验它，测试镜像也得像一份真固件。
+        if bytes.len() >= 8 {
+            bytes[0..4].copy_from_slice(&0x2000_0400u32.to_le_bytes());
+            bytes[4..8].copy_from_slice(&0x0800_01B9u32.to_le_bytes());
+        }
         FirmwareImage::from_bytes(bytes).expect("构造镜像")
     }
 
@@ -243,6 +252,21 @@ mod tests {
                 status: crate::protocol::Status::WriteFail
             }
         ));
+    }
+
+    #[test]
+    fn non_firmware_payload_is_rejected_before_erasing() {
+        let mut device = FakeDevice::new();
+        device.flash.fill(0x11);
+        let mut dfu = Wb32Dfu::new(device);
+        // 典型坏包：HTTP 错误页被存成 .bin（大小和哈希都可能自洽）。
+        let html = b"<!DOCTYPE html><html><body>404</body></html>".to_vec();
+        let image = FirmwareImage::from_bytes(html).expect("构造");
+        let error = flash_image(&mut dfu, &image, APP_BASE, FlashOptions::default(), |_| {})
+            .expect_err("必须拒绝");
+        assert!(matches!(error, Error::Image(_)), "{error:?}");
+        assert!(!dfu.io().commands.contains(&"ERASE"), "拒绝前不能擦任何页");
+        assert!(dfu.io().flash.iter().all(|byte| *byte == 0x11));
     }
 
     #[test]

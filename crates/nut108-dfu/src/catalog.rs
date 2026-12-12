@@ -9,8 +9,9 @@
 //! 哈希不符时绝不静默回退到内置固件。刷机工具最不能犯的错是「以为刷的是 A，
 //! 其实刷的是 B」。
 //!
-//! 校验只能做到「长度 + SHA-256 对得上清单」：WB32 的裸 bin 没有签名链，
-//! 清单本身也在本仓库里，所以它防的是拷贝损坏与版本错配，不是恶意篡改。
+//! 校验只能做到「长度 + SHA-256 对得上清单 + 向量表像不像这颗芯片的固件」：
+//! WB32 的裸 bin 没有签名链，清单本身也在本仓库里，所以它防的是拷贝损坏、
+//! 版本错配和「下到一张错误页却叫 update.bin」，不是恶意篡改。
 
 use std::path::{Path, PathBuf};
 
@@ -140,8 +141,12 @@ impl Firmware {
     ///
     /// # Errors
     ///
-    /// 镜像为空或哈希与清单不一致。
+    /// 镜像为空、向量表不像 WB32 应用区固件，或哈希与清单不一致。
     pub fn image(&self) -> Result<crate::FirmwareImage> {
+        // 纯本地判断，先于打开 USB：坏包不该走到「确认刷写」那一步。
+        if let Some(problem) = crate::image::vector_table_problem(&self.bytes) {
+            return Err(Error::Image(format!("{}：{problem}", self.entry.label)));
+        }
         let image = crate::FirmwareImage::from_bytes(self.bytes.clone())?;
         image.verify_sha256(&self.entry.sha256)?;
         Ok(image)
@@ -238,7 +243,9 @@ fn entry_from_bundled(raw: &ManifestEntry) -> Entry {
         Some(bytes) if sha256_hex(bytes) != raw.sha256.to_ascii_lowercase() => Some(
             "内置固件哈希与清单不符（仓库资产被改动过）；请重跑 tools/sync-firmware.mjs".into(),
         ),
-        Some(_) => None,
+        // 哈希自洽不等于「这是一份固件」：同步脚本曾把 HTTP 错误页存成 update.bin，
+        // 那种文件长度和哈希都能对上清单，只有向量表能识破。
+        Some(bytes) => crate::image::vector_table_problem(bytes),
     };
     Entry {
         id: raw.id.clone(),
@@ -279,6 +286,10 @@ fn entry_from_external(raw: &ManifestEntry, dir: &Path) -> Entry {
                         &actual[..12],
                         &raw.sha256[..12.min(raw.sha256.len())]
                     ));
+                } else {
+                    // 哈希对得上只证明「文件没被换过」，还要看它像不像固件。
+                    problem = crate::image::vector_table_problem(&bytes)
+                        .map(|reason| format!("{}：{reason}", path.display()));
                 }
             }
         }
@@ -450,6 +461,40 @@ mod tests {
         assert!(!update.available);
         assert!(
             update.problem.as_deref().unwrap_or("").contains("SHA-256"),
+            "{:?}",
+            update.problem
+        );
+        assert!(resolve_at(Some(dir.path()), UPDATE).is_err());
+        // 未受影响的条目仍可用。
+        assert!(resolve_at(Some(dir.path()), STOCK).is_ok());
+    }
+
+    #[test]
+    fn external_non_firmware_bin_is_rejected_even_when_hash_matches() {
+        let dir = tempfile::tempdir().expect("临时目录");
+        write_fixture(dir.path());
+        // 清单与文件同步改成一份 HTML：长度、哈希、清单三者自洽，
+        // 只有向量表能识破「这不是固件」。
+        let html = b"<!DOCTYPE html><html><body>404</body></html>".to_vec();
+        std::fs::write(dir.path().join("update.bin"), &html).expect("写坏包");
+        let mut manifest = base_manifest().expect("内置清单");
+        for entry in &mut manifest.entries {
+            if entry.id == UPDATE {
+                entry.size = u32::try_from(html.len()).expect("长度");
+                entry.sha256 = sha256_hex(&html);
+            }
+        }
+        write_manifest(&dir.path().join("manifest.json"), manifest);
+
+        let catalog = catalog_at(Some(dir.path())).expect("目录仍可读");
+        let update = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id == UPDATE)
+            .expect("有更新条目");
+        assert!(!update.available, "哈希自洽的非固件必须标记不可用");
+        assert!(
+            update.problem.as_deref().unwrap_or("").contains("SRAM"),
             "{:?}",
             update.problem
         );

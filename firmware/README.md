@@ -10,7 +10,8 @@
 | `stock.bin` | 厂商原厂固件（回滚到出厂行为） | 70 796 B | `60ae5d36…5797df7` |
 | `manifest.json` | 版本 / 大小 / 哈希清单，界面与守护进程都读它 | — | — |
 
-完整哈希以 `manifest.json` 为准；`node tools/sync-firmware.mjs --check` 会复算。
+完整哈希以 `manifest.json` 为准；`node tools/sync-firmware.mjs --check` 会复算哈希，
+并检查两份 bin 的向量表（像不像 WB32 应用区固件）。
 
 ## 怎么更新
 
@@ -29,8 +30,10 @@ node tools/sync-firmware.mjs --check                          # 只校验，不�
 
 1. 取 `dist/` 里版本最高的**正式版** `leku_nut108_signalrgb_vX.Y.Z.bin`（不带 `-rc`）；
 2. 本地没有正式版时，从 GitHub `/releases/latest` 下载 bin 资产，并与同 release 的
-   `SHA256SUMS.txt` 对账；
-3. 复制成 `update.bin` / `stock.bin` 并重写 `manifest.json`（`channel: stable`）。
+   `SHA256SUMS.txt` **强制**对账——缺清单、缺该 bin 的条目、哈希不符，一律中止；
+3. 落盘前再查向量表（初始 SP 落在 SRAM、Reset 落在应用区且带 Thumb 位），
+   哈希自洽的错误页（404/502 HTML）在这里被拒，不会覆盖已有的好 `update.bin`；
+4. 复制成 `update.bin` / `stock.bin` 并重写 `manifest.json`（`channel: stable`）。
 
 **改完 `manifest.json` 或 bin 需要重新打包 `nut108d.exe`** —— 固件是编译期嵌入的。
 
@@ -42,9 +45,13 @@ node tools/sync-firmware.mjs --check                          # 只校验，不�
 set NUT108_FIRMWARE_DIR=D:\firmware-test
 ```
 
-该目录下要有同样的 `manifest.json` + bin。守护进程优先用它；**文件缺失或哈希与清单
-不匹配会直接报错**，不会静默回退到内置固件 —— 刷机工具最不该做的事就是「你以为刷的是 A，
-实际刷的是 B」。
+该目录下要有同样的 `manifest.json` + bin。守护进程优先用它；**文件缺失、哈希与清单
+不匹配、向量表不像 WB32 固件都会直接报错**，不会静默回退到内置固件 —— 刷机工具最不该
+做的事就是「你以为刷的是 A，实际刷的是 B」。
+
+哈希只能证明「文件没被改过」，证明不了「它是一份固件」，所以刷写前还要看一眼前 8 字节
+（初始 SP 与 Reset 向量）。这条路闸挡的是最实际的坑：`curl` 拿到 404/502 页面被存成
+`update.bin`，长度和哈希都能自洽。
 
 ## 版权
 

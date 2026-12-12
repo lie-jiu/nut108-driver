@@ -1,13 +1,22 @@
 //! 固件镜像：读文件、算哈希、按预期哈希校验。
 //!
 //! 原厂与自编译固件都是裸 `.bin`（无头部、无签名），因此“校验”只能做到
-//! 长度 + SHA-256 + 目标 flash 范围；这点在文档里必须说清，不能假装有签名链。
+//! 长度 + SHA-256 + 目标 flash 范围 + 向量表像不像这颗芯片的固件；这点在
+//! 文档里必须说清，不能假装有签名链。
 
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::protocol::{APP_BASE, RawChipInfo};
+
+/// 初始栈指针所在的 SRAM 基址（WB32FQ95）。
+pub const SRAM_BASE: u32 = 0x2000_0000;
+/// SRAM 窗口上限：128 KiB。远大于 WB32FQ95 的 36 KiB，只用于排除「这根本不是固件」。
+pub const SRAM_WINDOW: u32 = 0x0002_0000;
+/// flash 窗口上限：16 MiB。WB32FQ95 实际 256 KiB，这里只做粗筛。
+pub const FLASH_WINDOW: u32 = 0x0100_0000;
 
 /// 一个已读入内存的固件镜像。
 #[derive(Debug, Clone)]
@@ -98,6 +107,88 @@ impl FirmwareImage {
         }
         Ok(())
     }
+
+    /// 刷写前检查向量表：这是一份「WB32FQ95 应用区固件」吗。
+    ///
+    /// 裸 bin 没有签名，这条检查挡的是**根本不是固件**的文件——最典型的是把
+    /// HTTP 错误页或空壳资产存成了 `.bin`。哈希只能证明「文件没被改过」，
+    /// 证明不了「它是一份固件」，所以必须在刷写前单独看一眼。
+    ///
+    /// # Errors
+    ///
+    /// 不足 8 字节、初始 SP 不在 SRAM、Reset 不在应用区或没有 Thumb 位。
+    pub fn validate_vector_table(&self, info: &RawChipInfo) -> Result<()> {
+        let (sp, reset) = vector_pair(&self.bytes)?;
+        if let Some(problem) = vector_problem(sp, reset) {
+            return Err(Error::Image(problem));
+        }
+        let sram_limit = SRAM_BASE.saturating_add(info.sram_size);
+        if sp > sram_limit {
+            return Err(Error::Image(format!(
+                "初始 SP 0x{sp:08X} 超过芯片 SRAM 上界 0x{sram_limit:08X}（SRAM {} 字节）",
+                info.sram_size
+            )));
+        }
+        let app_limit = info.app_limit();
+        if reset < APP_BASE || reset >= app_limit {
+            return Err(Error::Image(format!(
+                "Reset 向量 0x{reset:08X} 不在应用区 0x{APP_BASE:08X}..0x{app_limit:08X}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// 取向量表前两项：初始 SP 与 Reset 处理入口（小端）。
+fn vector_pair(bytes: &[u8]) -> Result<(u32, u32)> {
+    if bytes.len() < 8 {
+        return Err(Error::Image(format!(
+            "固件只有 {} 字节，放不下向量表（初始 SP + Reset 共 8 字节）",
+            bytes.len()
+        )));
+    }
+    let sp = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let reset = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    Ok((sp, reset))
+}
+
+/// 不做芯片查询的通用检查：前 8 字节像不像这颗芯片的应用区固件。
+///
+/// `catalog` 在打开 USB 设备之前就能用它标记「内置固件不可用」；真正刷写前
+/// 还会再走一遍更严格的 [`FirmwareImage::validate_vector_table`]。
+#[must_use]
+pub fn vector_table_problem(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 8 {
+        return Some(format!(
+            "固件只有 {} 字节，放不下向量表（初始 SP + Reset 共 8 字节）",
+            bytes.len()
+        ));
+    }
+    let (sp, reset) = vector_pair(bytes).ok()?;
+    vector_problem(sp, reset)
+}
+
+fn vector_problem(sp: u32, reset: u32) -> Option<String> {
+    let sram_limit = SRAM_BASE + SRAM_WINDOW;
+    if !(SRAM_BASE..=sram_limit).contains(&sp) {
+        return Some(format!(
+            "初始 SP 0x{sp:08X} 不落在 SRAM 窗口 0x{SRAM_BASE:08X}..0x{sram_limit:08X}：\
+             这个文件不像 WB32 固件（下载到错误页或空资产时最常见）"
+        ));
+    }
+    let flash_limit = APP_BASE + FLASH_WINDOW;
+    if !(APP_BASE..flash_limit).contains(&reset) {
+        return Some(format!(
+            "Reset 向量 0x{reset:08X} 不落在 flash 窗口 0x{APP_BASE:08X}..0x{flash_limit:08X}：\
+             这个文件不像 WB32 固件"
+        ));
+    }
+    if (reset & 1) == 0 {
+        return Some(format!(
+            "Reset 向量 0x{reset:08X} 的 Thumb 位是 0：Cortex-M 必须从奇数地址取指，这个文件不是可执行固件"
+        ));
+    }
+    None
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -135,5 +226,83 @@ mod tests {
             .expect("大写也应通过");
         assert!(image.verify_sha256("deadbeef").is_err());
         assert!(image.verify_sha256(&"0".repeat(64)).is_err());
+    }
+
+    fn chip_info() -> crate::protocol::RawChipInfo {
+        // 与真机一致：WB32FQ95 / 256 KiB flash / 36 KiB SRAM。
+        crate::protocol::RawChipInfo {
+            bootloader_major: 0,
+            bootloader_minor: 4,
+            chip_id: 0x3A50_E980,
+            flash_size: 0x0004_0000,
+            sram_size: 0x0000_9000,
+        }
+    }
+
+    fn image_with_vectors(sp: u32, reset: u32) -> FirmwareImage {
+        let mut bytes = vec![0u8; 64];
+        bytes[0..4].copy_from_slice(&sp.to_le_bytes());
+        bytes[4..8].copy_from_slice(&reset.to_le_bytes());
+        FirmwareImage::from_bytes(bytes).expect("构造")
+    }
+
+    #[test]
+    fn plausible_vector_table_passes() {
+        let image = image_with_vectors(0x2000_0400, 0x0800_01B9);
+        image.validate_vector_table(&chip_info()).expect("应当通过");
+        assert!(vector_table_problem(image.bytes()).is_none());
+    }
+
+    #[test]
+    fn html_error_page_is_rejected_as_not_a_firmware() {
+        // 典型坏包：curl 没加 -f，404 页面被存成 .bin。
+        let html = b"<!DOCTYPE html><html><body>404</body></html>".to_vec();
+        let image = FirmwareImage::from_bytes(html).expect("非空就能构造");
+        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        assert!(error.to_string().contains("SRAM"), "{error}");
+    }
+
+    #[test]
+    fn sp_outside_sram_is_rejected() {
+        let image = image_with_vectors(0x0000_0400, 0x0800_01B9);
+        assert!(image.validate_vector_table(&chip_info()).is_err());
+        let too_high = image_with_vectors(0x4000_0400, 0x0800_01B9);
+        assert!(too_high.validate_vector_table(&chip_info()).is_err());
+    }
+
+    #[test]
+    fn sp_above_chip_sram_is_rejected() {
+        // 0x2000A000 在通用窗口内，但超过这颗芯片 36 KiB 的 SRAM（上界 0x20009000）。
+        let image = image_with_vectors(0x2000_A000, 0x0800_01B9);
+        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        assert!(error.to_string().contains("SRAM 上界"), "{error}");
+    }
+
+    #[test]
+    fn reset_outside_flash_is_rejected() {
+        let image = image_with_vectors(0x2000_0400, 0x2000_01B9);
+        assert!(image.validate_vector_table(&chip_info()).is_err());
+    }
+
+    #[test]
+    fn reset_beyond_chip_flash_is_rejected() {
+        // 在通用 16 MiB 窗口内，但超出这颗芯片 256 KiB 的 flash。
+        let image = image_with_vectors(0x2000_0400, 0x0804_01B9);
+        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        assert!(error.to_string().contains("应用区"), "{error}");
+    }
+
+    #[test]
+    fn reset_without_thumb_bit_is_rejected() {
+        let image = image_with_vectors(0x2000_0400, 0x0800_01B8);
+        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        assert!(error.to_string().contains("Thumb"), "{error}");
+    }
+
+    #[test]
+    fn too_short_image_is_rejected() {
+        let image = FirmwareImage::from_bytes(vec![0u8; 7]).expect("非空");
+        assert!(image.validate_vector_table(&chip_info()).is_err());
+        assert!(vector_table_problem(&[0u8; 7]).is_some());
     }
 }

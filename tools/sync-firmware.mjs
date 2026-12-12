@@ -23,8 +23,11 @@
  *      下载后与同一 release 里的 `SHA256SUMS.txt` 对账。
  * 2、3 同时可用时取版本较高者；同版本优先 GitHub 资产（权威）。
  *
- * `--check` 在清单、bin 内容、哈希任一对不上时以退出码 1 结束，供 CI 门禁使用；
- * 它**不联网**，也不要求本机存在固件仓库。
+ * **两道路闸**：GitHub 资产缺 `SHA256SUMS.txt` 或缺对应条目即拒绝（不静默
+ * 跳过）；落盘前还要过向量表检查——哈希自洽的 HTML 错误页在这里被识破。
+ *
+ * `--check` 在清单、bin 内容、哈希、向量表任一对不上时以退出码 1 结束，供 CI
+ * 门禁使用；它**不联网**，也不要求本机存在固件仓库。
  */
 
 import { execFileSync } from "node:child_process";
@@ -102,16 +105,52 @@ function sha256(file) {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
+// ---- 向量表 sanity -------------------------------------------------------
+// 裸 bin 没有签名，哈希只证明「文件没被改过」。一份 HTML 错误页同样能让
+// 长度、哈希、清单三者自洽——只有向量表能识破它不是固件。
+const SRAM_BASE = 0x20000000;
+const SRAM_WINDOW = 0x00020000; // 128 KiB 粗筛窗口（WB32FQ95 实为 36 KiB）
+const FLASH_BASE = 0x08000000;
+const FLASH_WINDOW = 0x01000000; // 16 MiB 粗筛窗口（WB32FQ95 实为 256 KiB）
+
+function hex32(value) {
+  return `0x${value.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * 返回 null 表示前 8 字节像 WB32 应用区固件，否则返回一句给人看的原因。
+ * 规则与 `nut108-dfu` 的 `vector_table_problem` 保持一致。
+ */
+function vectorTableProblem(bytes, label) {
+  if (bytes.length < 8) {
+    return `${label} 只有 ${bytes.length} 字节，放不下向量表`;
+  }
+  const sp = bytes.readUInt32LE(0);
+  const reset = bytes.readUInt32LE(4);
+  if (sp < SRAM_BASE || sp > SRAM_BASE + SRAM_WINDOW) {
+    return `${label} 的初始 SP ${hex32(sp)} 不落在 SRAM 窗口 ${hex32(SRAM_BASE)}..${hex32(SRAM_BASE + SRAM_WINDOW)}：这不像 WB32 固件`;
+  }
+  if (reset < FLASH_BASE || reset >= FLASH_BASE + FLASH_WINDOW) {
+    return `${label} 的 Reset 向量 ${hex32(reset)} 不落在 flash 窗口：这不像 WB32 固件`;
+  }
+  if ((reset & 1) === 0) {
+    return `${label} 的 Reset 向量 ${hex32(reset)} 没有 Thumb 位：这不像可执行固件`;
+  }
+  return null;
+}
+
 /** 拉一段文本：优先 curl（走系统代理），失败再退回 Node fetch。 */
 function httpText(url, timeoutSeconds = 20) {
   try {
     return execFileSync(
       "curl",
-      ["-sSL", "--max-time", String(timeoutSeconds), "-H", "Accept: application/vnd.github+json", url],
-      { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
+      // -f：HTTP 4xx/5xx 直接失败，不把 JSON 错误页当正文解析。
+      ["-fsSL", "--max-time", String(timeoutSeconds), "-H", "Accept: application/vnd.github+json", url],
+      { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
     );
   } catch (error) {
-    throw new Error(`请求 ${url} 失败：${String(error.message ?? error)}`);
+    const stderr = String(error.stderr ?? "").trim();
+    throw new Error(`请求 ${url} 失败：${stderr || String(error.message ?? error)}`);
   }
 }
 
@@ -119,7 +158,8 @@ function httpText(url, timeoutSeconds = 20) {
 function download(url, dest, timeoutSeconds = 60) {
   const temp = `${dest}.download`;
   try {
-    execFileSync("curl", ["-sSL", "--max-time", String(timeoutSeconds), "-o", temp, url], {
+    // -f：404 页面不能当成固件留下来；没有它，错误页会以退出码 0 写进 temp。
+    execFileSync("curl", ["-fsSL", "--max-time", String(timeoutSeconds), "-o", temp, url], {
       stdio: ["ignore", "ignore", "pipe"],
     });
     if (!existsSync(temp) || readFileSync(temp).length === 0) {
@@ -128,7 +168,8 @@ function download(url, dest, timeoutSeconds = 60) {
     renameSync(temp, dest);
   } catch (error) {
     rmSync(temp, { force: true });
-    throw new Error(`下载 ${url} 失败：${String(error.message ?? error)}`);
+    const stderr = String(error.stderr ?? "").trim();
+    throw new Error(`下载 ${url} 失败：${stderr || String(error.message ?? error)}`);
   }
 }
 
@@ -164,28 +205,43 @@ function fetchLatestStable() {
     throw new Error(`正式版 ${tag} 没有可用的 .bin 资产`);
   }
   const sums = assets.find((asset) => /^SHA256SUMS\.txt$/i.test(asset.name ?? ""));
+  if (!sums) {
+    // 没有校验清单就没法证明「下载到的就是 release 里那个 bin」。
+    // 宁可退回本地正式版，也不内置一份没对过账的二进制。
+    throw new Error(`正式版 ${tag} 没有 SHA256SUMS.txt 资产，无法对账，拒绝使用`);
+  }
   return {
     version,
     tag,
     name: bin.name,
     binUrl: bin.browser_download_url,
-    sumsUrl: sums?.browser_download_url ?? null,
+    sumsUrl: sums.browser_download_url,
   };
 }
 
-/** 与 release 里的 `SHA256SUMS.txt` 对账；没有该文件就跳过。 */
+/**
+ * 与 release 里的 `SHA256SUMS.txt` 强制对账。
+ *
+ * 缺清单、缺条目、条目哈希不是 64 位十六进制、哈希不符——一律抛错。
+ * 早期版本在这些情况下静默跳过，于是「curl 拿到错误页 → 哈希自洽 → 内置成
+ * update.bin」可以一路通过 `--check`，靠的就是这里的沉默。
+ */
 function crossCheckRemoteSums(sumsUrl, fileName, expected) {
   if (!sumsUrl) {
-    return;
+    throw new Error(`正式版没有 SHA256SUMS.txt，拒绝使用未经对账的 ${fileName}`);
   }
   const line = httpText(sumsUrl, 20)
     .split(/\r?\n/)
-    .find((row) => row.trim().endsWith(fileName));
+    .map((row) => row.trim())
+    .find((row) => row.toLowerCase().endsWith(fileName.toLowerCase()));
   if (!line) {
-    return;
+    throw new Error(`SHA256SUMS.txt 里没有 ${fileName} 的记录，拒绝使用（资产可能残缺或伪造）`);
   }
-  const listed = line.trim().split(/\s+/)[0].toLowerCase();
-  if (listed !== expected) {
+  const listed = line.split(/\s+/)[0].toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(listed)) {
+    throw new Error(`SHA256SUMS.txt 里 ${fileName} 的哈希不是 64 位十六进制：${listed}`);
+  }
+  if (listed !== expected.toLowerCase()) {
     throw new Error(
       `SHA256SUMS.txt 与固件不一致：${fileName}\n  清单 ${listed}\n  实测 ${expected}`,
     );
@@ -260,6 +316,11 @@ function verifyCommitted() {
         `${entry.file} 哈希与 manifest 不符：${actual.slice(0, 12)}… ≠ ${entry.sha256.slice(0, 12)}…`,
       );
     }
+    // 哈希自洽也可能是错误页/空壳资产：这是 CI 里唯一能拦住坏包的地方。
+    const structProblem = vectorTableProblem(bytes, entry.file);
+    if (structProblem) {
+      problems.push(structProblem);
+    }
     if (entry.id === "update" && /-rc\d*$/i.test(entry.version)) {
       problems.push(`内置固件是预发行版 ${entry.version}：发布产物只允许正式版`);
     }
@@ -297,11 +358,13 @@ async function sync() {
       : pickLocalUpdate();
 
   let remote = null;
+  let githubProblem = null;
   if (!explicit) {
     try {
       remote = fetchLatestStable();
     } catch (error) {
-      console.warn(`跳过 GitHub：${String(error.message ?? error)}`);
+      githubProblem = String(error.message ?? error);
+      console.warn(`跳过 GitHub：${githubProblem}`);
     }
   }
 
@@ -319,8 +382,9 @@ async function sync() {
     chosen = { kind: "local", ...local, sourceFile: `dist/${local.name}` };
   } else {
     throw new Error(
-      "既没有本地正式版、也没有可用的 GitHub 正式版。\n" +
-        "检查 ../nut108-signalrgb/dist 是否有不带 -rc 的 bin，或让网络能访问 api.github.com。",
+      "既没有本地正式版、也没有可用的 GitHub 正式版。" +
+        (githubProblem ? `\nGitHub：${githubProblem}` : "") +
+        "\n检查 ../nut108-signalrgb/dist 是否有不带 -rc 的 bin，或让网络能访问 api.github.com。",
     );
   }
 
@@ -329,12 +393,27 @@ async function sync() {
     console.log(`从 GitHub 下载正式版 ${chosen.tag} …`);
     download(chosen.binUrl, target);
     crossCheckRemoteSums(chosen.sumsUrl, chosen.name, sha256(target));
+    const problem = vectorTableProblem(readFileSync(target), "update.bin");
+    if (problem) {
+      rmSync(target, { force: true });
+      throw new Error(`${problem}\n已删除刚下载的 ${target}`);
+    }
   } else {
+    // 先验源文件再复制：坏包绝不覆盖 firmware/ 里那份好的 update.bin。
+    const problem = vectorTableProblem(readFileSync(chosen.file), chosen.file);
+    if (problem) {
+      throw new Error(`${problem}\n拒绝把它复制成 firmware/update.bin`);
+    }
     copyFileSync(chosen.file, target);
   }
 
   const stock = stockInfo();
-  copyFileSync(stock.file, join(outDir, "stock.bin"));
+  const stockTarget = join(outDir, "stock.bin");
+  const stockProblem = vectorTableProblem(readFileSync(stock.file), stock.file);
+  if (stockProblem) {
+    throw new Error(`${stockProblem}\n拒绝把它复制成 firmware/stock.bin`);
+  }
+  copyFileSync(stock.file, stockTarget);
 
   const update = {
     version: chosen.version,
