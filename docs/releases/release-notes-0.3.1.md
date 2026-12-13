@@ -1,6 +1,6 @@
 # NUT108 Driver 0.3.1 发布说明
 
-> 0.3.1 是 CI tag 出包链路（`docs/plan-github-actions.md`）启用后的第一个版本。
+> 0.3.1 是 CI tag 出包链路（`docs/plans/plan-github-actions.md`）启用后的第一个版本。
 > 功能范围沿用 0.3.0，已知限制见 [release-notes-0.3.0.md](release-notes-0.3.0.md) §5。
 
 ## 1. 相对 0.3.0 的变化

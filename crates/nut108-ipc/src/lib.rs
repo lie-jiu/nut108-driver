@@ -6,7 +6,7 @@
 //! 2. 定方法名与载荷结构（两端共用同一份类型，禁止各写一份）；
 //! 3. 提供客户端（`Client`）与服务端（`Server` + `conn::serve`）的异步骨架。
 //!
-//! 设计要点见 `docs/plan-dual-process.md` §2：
+//! 设计要点见 `docs/plans/plan-dual-process.md` §2：
 //!
 //! - `REQ` / `RES` 走可靠通道；事件走有界队列，满了丢最旧；
 //! - `LED` 帧单独走二进制 tag（JSON 会把 390 B 撑到 1.6 KB）；

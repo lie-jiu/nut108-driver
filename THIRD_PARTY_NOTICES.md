@@ -70,7 +70,7 @@ Linux 托盘（2026-12-09 引入）：
 曾在计划中列出、**实际未引入**的依赖（登记以免误读为已使用）：
 `atomicwrites`（MIT）、`directories`（MIT OR Apache-2.0）、`tracing`（MIT）、
 `ts-rs`（MIT）、`insta` / `proptest`（Apache-2.0 / MIT）。前端类型目前手写在
-`web/src/api/types.ts`，与 Rust serde 输出靠 code review 对齐（见 `docs/plan.md` §12）。
+`web/src/api/types.ts`，与 Rust serde 输出靠 code review 对齐（见 `docs/plans/plan.md` §12）。
 其中 `tracing` 自 2026-12-09 起会作为 `zbus` 的传递依赖出现在构建图里，但本仓库代码
 **不直接使用**它（日志仍是自己的 `diag`）。
 

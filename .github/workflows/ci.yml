@@ -479,11 +479,11 @@ jobs:
           cp "$DAEMON_SRC" out/portable/nut108d.exe
           powershell -NoProfile -Command "Compress-Archive -Path 'out/portable/*' -DestinationPath 'out/NUT108-Driver_${VERSION}_x64-portable.zip' -Force"
           rm -rf out/portable
-          NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/release-notes-${BASE}.md"
+          NOTES_URL="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/releases/release-notes-${BASE}.md"
           {
             echo "# NUT108 Driver ${TAG}"
             echo
-            echo "CI 从 tag \`${TAG}\` 构建，源码版本 \`${BASE}\`。发布说明见 [docs/release-notes-${BASE}.md](${NOTES_URL})。"
+            echo "CI 从 tag \`${TAG}\` 构建，源码版本 \`${BASE}\`。发布说明见 [docs/releases/release-notes-${BASE}.md](${NOTES_URL})。"
             if [[ "$TAG" == *-* ]]; then
               echo
               echo "> 预发行版：供验证，确认无误后再打无后缀 tag。"

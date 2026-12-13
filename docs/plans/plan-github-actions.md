@@ -25,9 +25,9 @@
 | 主 CI | `.github/workflows/ci.yml` | rust（stable + 1.92 双工具链、MSVC、fmt/check/clippy/test、双 feature 组合）、web（typecheck/lint/test/build）、fixtures（Python 语法 + JSON 合法性） | 原地扩展，不新建 workflow |
 | 固件发布骨架 | `nut108-signalrgb/.github/workflows/build-firmware.yml` | tag 版本解析、`*-*` 判预发行、`sha256sum > SHA256SUMS.txt`、`upload-artifact@v4`、`gh release create` | 复制**判定逻辑与产物约定**，不复制编译流程；发布动作改用本表的 action |
 | 发布 action | `softprops/action-gh-release@v3`（3.0.5） | glob assets、`fail_on_unmatched_files`、`body_path`、上传重试、并发与小校验和文件修复 | 替换步骤 9 的手写 `gh release create`；重复 tag 保护另加前置检查 |
-| 打包命令 | `docs/release-notes-0.3.0.md §10` | `tauri build --bundles msi --ci -f tauri,custom-protocol` 已出 MSI + 便携 exe，内嵌校验通过 | 原样搬到 CI（CI 的 pnpm 正常，无需本机 `--config` 覆盖） |
+| 打包命令 | `docs/releases/release-notes-0.3.0.md §10` | `tauri build --bundles msi --ci -f tauri,custom-protocol` 已出 MSI + 便携 exe，内嵌校验通过 | 原样搬到 CI（CI 的 pnpm 正常，无需本机 `--config` 覆盖） |
 | 版本锚点 | `Cargo.toml`、`crates/nut108-app/tauri.conf.json`、`web/package.json` | 三处均为 `0.3.0`；tag `v0.3.0` 已存在（指向 `316bc62`） | 作为校验输入；发版前由烈酒手动打新 tag |
-| 发布说明模板 | `docs/release-notes-0.3.0.md` | 产物表、SHA256、MSI 属性、已知限制、重打记录 | Release Notes 只做摘要 + 链接，不另写内容 |
+| 发布说明模板 | `docs/releases/release-notes-0.3.0.md` | 产物表、SHA256、MSI 属性、已知限制、重打记录 | Release Notes 只做摘要 + 链接，不另写内容 |
 | 交互冒烟 | `tools/ui-smoke.mjs`（59 项） | mock 设备 + CDP，覆盖单页结构、灯效互斥、零写帧、抽屉、律动 | 阶段三试跑，不阻断（见 §4） |
 | 门禁命令权威源 | `README.md` 本地构建段、`docs/HANDOFF.md` 坑清单 | `commands.rs` 需 `--features tauri`；`custom-protocol` 必需；`generate_context!` 要 `web/dist` | 直接引用，不重抄到新文档 |
 
@@ -134,9 +134,9 @@
 
 - 门禁现状与已踩坑：`.github/workflows/ci.yml`、`docs/HANDOFF.md`（§坑清单）
 - 发布骨架：`../nut108-signalrgb/.github/workflows/build-firmware.yml`
-- 打包与产物事实：`docs/release-notes-0.3.0.md`
+- 打包与产物事实：`docs/releases/release-notes-0.3.0.md`
 - 人工验收：`docs/verification-runbook.md`
-- 门禁命令条目：`docs/plan.md §5.1 / §10`、`README.md` 本地构建段
+- 门禁命令条目：`docs/plans/plan.md §5.1 / §10`、`README.md` 本地构建段
 - 发布 action 行为：`softprops/action-gh-release@v3` README（inputs、重复 tag / 资产更新行为）
 - 方案评估：`tauri-apps/tauri-action@v1` README / `action.yml`（`uploadPlainBinary`、`projectPath`、`tauriScript` 约束）
 - 真实项目对照：`cinnyapp/cinny-desktop/.github/workflows/tauri2.yml`（tauri-action 只 build + action-gh-release 上传）、`wide-sky-with-me/ysu_net/.github/workflows/tauri.yml`（发布前 `sha256sum -c`、`--verify-tag`）
@@ -154,7 +154,7 @@ P0 + P1 已落地，差异只有一处有意偏离伪 YAML：MSI 产物名用 `B
 | 产物 | `out/NUT108 Driver_0.3.1_x64_en-US.msi`、`out/nut108-app_0.3.1-rc1_x64.exe`、`out/RELEASE_NOTES.md`、`out/SHA256SUMS.txt` |
 | 校验和 | `sha256sum` 生成后立刻 `sha256sum -c`，两项 OK 才继续；artifact `driver-v${{ env.VERSION }}` 用 `if: always()` 上传 |
 | 发布 | 先 `gh release view` 拒绝重复 tag，再用 `softprops/action-gh-release@v3` 上传；`prerelease` 由 tag 是否带 `-` 决定；`body_path` 用 `${{ github.workspace }}/out/RELEASE_NOTES.md`（action 从进程 cwd 解析该路径，不受 `working_directory` 影响） |
-| 文档 | 新增 `docs/release-notes-0.3.1.md`；`README.md` 与 `docs/HANDOFF.md` 文档索引补两行 |
+| 文档 | 新增 `docs/releases/release-notes-0.3.1.md`；`README.md` 与 `docs/HANDOFF.md` 文档索引补两行 |
 
 ### 验收结果（2026-12-05）
 
@@ -162,7 +162,7 @@ P0 + P1 已落地，差异只有一处有意偏离伪 YAML：MSI 产物名用 `B
 |---|---|
 | CI run | [`47515361374`](https://github.com/lie-jiu/nut108-driver/actions/runs/47515361374)（`v0.3.1-rc1`，commit `856ee22`）**success**；`rust (stable)` / `rust (1.92.0)` / `web` / `fixtures` / `release` 全绿 |
 | workflow artifact | `driver-v0.3.1-rc1`，35,899,648 B，未过期 |
-| prerelease | [v0.3.1-rc1](https://github.com/lie-jiu/nut108-driver/releases/tag/v0.3.1-rc1) 已创建，`prerelease: true`；Release Notes 正确指向 commit 固定的 `docs/release-notes-0.3.1.md` |
+| prerelease | [v0.3.1-rc1](https://github.com/lie-jiu/nut108-driver/releases/tag/v0.3.1-rc1) 已创建，`prerelease: true`；Release Notes 正确指向 commit 固定的 `docs/releases/release-notes-0.3.1.md` |
 | Release assets | MSI 18,141,184 B、便携 exe 26,791,424 B、`SHA256SUMS.txt` 195 B；`fail_on_unmatched_files: true` 未触发。exe 约 25.54 MiB，不是 13 MB 白屏版 |
 | 哈希自校验 | CI 步骤 `收集产物、生成说明并校验 SHA256` 的 `sha256sum -c` 两项 OK；发布页 `SHA256SUMS.txt`：MSI `09633d04ba1617e774b1bb8383c7a9bdcb53790d8dd4389a1afa59738cb22f49`、exe `30fcf6588e8dd3ef50cf5791287eaaf25c71d89c3e573f2af92b4b032b245df8` |
 | 资源名规范化 | GitHub 把 MSI 资产名改成 `NUT108.Driver_0.3.1_x64_en-US.msi`，action 用 `label` 恢复了 `NUT108 Driver_0.3.1_x64_en-US.msi`；与计划 §5 的预期一致 |

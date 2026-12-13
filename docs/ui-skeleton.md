@@ -1,7 +1,7 @@
 # UI 框架草稿（v0.1）
 
-> 配套 [plan.md](plan.md) 与 [business-logic.md](business-logic.md)。本文只定界面骨架、组件边界和交互契约，不写实现细节。
-> 状态：骨架已按实机基线与 3D spike 对齐；与 [plan.md](plan.md) 冲突时以 plan.md 为准（尤其 D15 后台占用、宏容量与索引口径）。
+> 配套 [plan.md](plans/plan.md) 与 [business-logic.md](business-logic.md)。本文只定界面骨架、组件边界和交互契约，不写实现细节。
+> 状态：骨架已按实机基线与 3D spike 对齐；与 [plan.md](plans/plan.md) 冲突时以 plan.md 为准（尤其 D15 后台占用、宏容量与索引口径）。
 > **口径**：§0–§8 是 v0.1 多页方案的骨架与 2026-11-30 视觉移植记录，保留作历史参考；**当前实现以 §9（2026-12-02 单页工作台）为准**，旧 `pages/*` 已于 2026-12-03 删除。
 >
 > 配套图稿：[改键页线框 HTML](mockups/keymap.html)（浏览器直接打开）

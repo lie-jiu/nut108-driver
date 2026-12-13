@@ -1,7 +1,7 @@
 # NUT108 Driver 0.1.0 发布说明（构建记录）
 
 > 本文件只记录**本机这次构建**的产物、校验和与已知限制。真机完整验收仍未做完，
-> 发布前请按 [verification-runbook.md](verification-runbook.md) 走完 M5 清单。
+> 发布前请按 [verification-runbook.md](../verification-runbook.md) 走完 M5 清单。
 
 ## 1. 版本与环境
 

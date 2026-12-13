@@ -3,7 +3,7 @@
 > 拟定日期：2026-12-08 · 状态：**实施中** —— S0 已通过（**D0 = A**，见 `docs/baseline/linux-s0-results.md`）；
 > S0–S5 全部落地并过了 CI（含三平台出包）；S6 按计划砍掉。
 > 仍待真机复验：律动 fps、`0x2D` 回读、2.4G、DFU claim、GUI 3D 与中文字体
-> 依据：`docs/linux-port-research.md`（静态审计 + 方案比选）
+> 依据：`docs/plans/linux-port-research.md`（静态审计 + 方案比选）
 > 一句话：**先花 1 天证伪「hidraw 33 字节写」，再按「能编译 → 能连键盘 → 能干净退出 → 能听声 → 能装包」推进。**
 > 每个阶段独立可交付、独立可回退；Windows 发布线一行都不能退步。
 
@@ -548,7 +548,7 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
 
 ## 9. S6 托盘（可选，1.5 人天）
 
-> **已落地（2026-12-09）**，见 [HANDOFF §0.10](HANDOFF.md)。与计划的差异：
+> **已落地（2026-12-09）**，见 [HANDOFF §0.10](../HANDOFF.md)。与计划的差异：
 >
 > - `ksni` 用 `tokio` feature（守护进程本来就是 tokio 运行时），不需要 `blocking`；
 > - 菜单按 **Windows 托盘对齐**：显示主窗口 / 状态行 / 退出。计划的「暂停律动」没做——
@@ -667,7 +667,7 @@ nut108d --stop; systemctl --user start nut108d && systemctl --user stop nut108d
 2. ✅ Linux 版复验改成独立文档 `docs/baseline/linux-verification.md`（不塞进
    `verification-runbook.md`：那份是 2026-11-30 修复轮的一次性记录，混进去两头都不好查）。
 3. ✅ `README.md` 安装段增加 deb/rpm/AppImage 与 `udevadm trigger` 说明；文档表加两行。
-4. ✅ `docs/release-notes-0.4.0.md` 草稿：产物表、已知限制、升级注意。**产物表与验证矩阵待 S5 回填。**
+4. ✅ `docs/releases/release-notes-0.4.0.md` 草稿：产物表、已知限制、升级注意。**产物表与验证矩阵待 S5 回填。**
 5. ✅ 新增独立 `release-linux` job（tag 触发）出 deb/rpm/AppImage 并上传 artifact，
    由 Windows 的 `release` job 取回后并入同一个 Release（一个 tag 只能有一个发布者）。
    标了 `continue-on-error` + `fail_on_unmatched_files: false`：Linux 出包失败不阻断

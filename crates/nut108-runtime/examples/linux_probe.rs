@@ -1,6 +1,6 @@
 //! Linux S0 探针：证伪「hidraw 接受 33 字节写」这个全案前提。
 //!
-//! 对应 `docs/plan-linux-port.md` §3。**只在 Linux 上跑**，不参与任何 crate 的
+//! 对应 `docs/plans/plan-linux-port.md` §3。**只在 Linux 上跑**，不参与任何 crate 的
 //! 正常构建（example 不随 `cargo build` 编译）。它刻意不依赖本项目的设备栈，
 //! 只用 `hidapi` 裸调：一旦这里失败，就说明不是我们的封装有问题。
 //!

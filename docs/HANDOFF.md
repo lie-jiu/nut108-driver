@@ -1,10 +1,10 @@
 # 会话交接（2026-12-03 更新：UI 修整与死代码清理）
 
-> 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
+> 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plans/plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
 
 > **⚠️ 架构已改（2026-12-06）：单进程 → 双进程。**
 > 本文档正文仍按**单进程**描述（`nut108-app` 持有设备会话、托盘、律动线程）。
-> 现状以 [plan-dual-process.md](plan-dual-process.md) 为准：§10 P0、§11 P1a、
+> 现状以 [plan-dual-process.md](plans/plan-dual-process.md) 为准：§10 P0、§11 P1a、
 > §12 P1b、§13 P2 是逐阶段的落地记录与实测。
 >
 > 具体变化：
@@ -144,7 +144,7 @@
 
 ## 0.5 实时灯效预览（P1/P2 已实现，USB 真机初步验收）
 
-**3D 的键帽底色仍来自记录 0 的 HS 示意，但现在多了一层由实时帧驱动的键下光晕与前灯条**——律动颜色不再只停在后端。计划与实现记录见 [`plan-live-led-preview.md`](plan-live-led-preview.md)：
+**3D 的键帽底色仍来自记录 0 的 HS 示意，但现在多了一层由实时帧驱动的键下光晕与前灯条**——律动颜色不再只停在后端。计划与实现记录见 [`plan-live-led-preview.md`](plans/plan-live-led-preview.md)：
 
 | 层 | 落点 |
 |---|---|
@@ -393,7 +393,7 @@ node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci
 # 首次会自动下载 WiX 3.14 到 ~/.tauri，之后离线可重复构建
 ```
 
-产物、SHA256、MSI 属性与已知限制记在 [release-notes-0.1.0.md](release-notes-0.1.0.md)。
+产物、SHA256、MSI 属性与已知限制记在 [release-notes-0.1.0.md](releases/release-notes-0.1.0.md)。
 
 验证是不是真的嵌入了：CDP 连上后 `location.href` 应为 `http://tauri.localhost/`；若仍是 `localhost:1420`，就是漏了 `custom-protocol`。
 
@@ -557,7 +557,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 | 文件 | 用途 |
 |---|---|
-| [plan.md](plan.md) | 决策、架构、里程碑定义、状态看板（进度只在此表维护） |
+| [plan.md](plans/plan.md) | 决策、架构、里程碑定义、状态看板（进度只在此表维护） |
 | [ui-skeleton.md](ui-skeleton.md) | 界面骨架：§0–§8 为多页方案（历史口径），§9 为当前单页工作台，§9.4 是 2026-12-03 UI 修整 |
 | [baseline/m1b-results.md](baseline/m1b-results.md) | 真机全部实测结论与未决项 |
 | [baseline/m6-audio.md](baseline/m6-audio.md) | M6 音频复用取舍、代码落点、fixture、60 s 实测与剩余门禁 |
@@ -568,14 +568,14 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/m8-dfu.md](baseline/m8-dfu.md) | WB32 私有 DFU 协议、备份/刷写/回滚与真机验收 |
 | [baseline/m8-firmware-ext.md](baseline/m8-firmware-ext.md) | 读色 / 连接方式 / 电量调研：可行性、`0x2D`/`0x2E` 线格式、待固件侧确认清单 |
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
-| [release-notes-0.1.0.md](release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
+| [release-notes-0.1.0.md](releases/release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |
-| [plan-live-led-preview.md](plan-live-led-preview.md) | 实时灯效预览：律动帧镜像 / `0x2D` 回读（USB 30 fps）/ 底部漫反射，P1/P2 已实现 |
-| [release-notes-0.3.0.md](release-notes-0.3.0.md) | 0.3.0 产物、SHA256、12-03/12-04/12-05 三次重打与当前包 |
-| [release-notes-0.3.1.md](release-notes-0.3.1.md) | 0.3.1 相对 0.3.0 的变化、版本锚点、CI 产物与人工验收边界 |
-| [plan-github-actions.md](plan-github-actions.md) | tag 驱动出包与发布：门禁复用、版本校验、产物约定、发布动作选型与验收 |
-| [design-refresh-brief.md](design-refresh-brief.md) / [design-refresh-plan.md](design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
-| [performance-optimization-plan.md](performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
+| [plan-live-led-preview.md](plans/plan-live-led-preview.md) | 实时灯效预览：律动帧镜像 / `0x2D` 回读（USB 30 fps）/ 底部漫反射，P1/P2 已实现 |
+| [release-notes-0.3.0.md](releases/release-notes-0.3.0.md) | 0.3.0 产物、SHA256、12-03/12-04/12-05 三次重打与当前包 |
+| [release-notes-0.3.1.md](releases/release-notes-0.3.1.md) | 0.3.1 相对 0.3.0 的变化、版本锚点、CI 产物与人工验收边界 |
+| [plan-github-actions.md](plans/plan-github-actions.md) | tag 驱动出包与发布：门禁复用、版本校验、产物约定、发布动作选型与验收 |
+| [design-refresh-brief.md](plans/design-refresh-brief.md) / [design-refresh-plan.md](plans/design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
+| [performance-optimization-plan.md](plans/performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
 | [baseline/battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性：硬件事实与不可行结论 |
 
 ## 9. Linux

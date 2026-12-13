@@ -2,19 +2,19 @@
 
 > 更新：2026-12-02。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
+> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](../ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](../HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
 >
-> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**，**M6 代码完成**（离线 fixture 与 release 60 s 实机通过，30 分钟门禁未验），**M7 代码完成**（律动并入单页工作台底栏、设置持久化、暂停/停止语义、21 段电平与开机自启；离线门禁与 UI 冒烟通过，真机未验），**2026-12-02 单页键盘工作台重构代码完成**（3D 常驻 + 底栏/抽屉叠层，旧 `pages/*` 已删除；UI 冒烟在 mock 设备通过，真机未验）。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](HANDOFF.md)。
+> 当前状态：**M0 / M1a / M1b / M2 / M3 全部完成**，**M4 代码已落地、真机 GUI 点击写入 5/5 通过**，**M6 代码完成**（离线 fixture 与 release 60 s 实机通过，30 分钟门禁未验），**M7 代码完成**（律动并入单页工作台底栏、设置持久化、暂停/停止语义、21 段电平与开机自启；离线门禁与 UI 冒烟通过，真机未验），**2026-12-02 单页键盘工作台重构代码完成**（3D 常驻 + 底栏/抽屉叠层，旧 `pages/*` 已删除；UI 冒烟在 mock 设备通过，真机未验）。git 提交/推送状态以 `git status` 为准，文档不记录易漂移的哈希。新会话请先读 [HANDOFF.md](../HANDOFF.md)。
 >
-> 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](design.md)、[business-logic.md](business-logic.md) 与 [ui-skeleton.md](ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
+> 文档优先级：本文件 > 官方 Web Driver 的功能/交互基线 > 固定 commit 的固件协议与参考实现 > [design.md](../design.md)、[business-logic.md](../business-logic.md) 与 [ui-skeleton.md](../ui-skeleton.md) 中的实现细化。若冲突，以本文件为准并同步修订其他文档。
 >
 > 2026-11-29 开工前修订：MSRV 按 Tauri 2.13 提升到 Rust 1.92；前端切到 React 19 + R3F 9 兼容组并固定锁文件；M1 拆为 fake 与实机两段；写事务改为 actor 单命令并保证退出；区分 147 EEPROM 槽位 / 130 逻辑灯 / 109 键帽；v0.1 RGB 只写固件渲染用记录 0（原「通道 3」口径已被 D13 取代）；实机验证不得整体推迟到 M5。
 >
 > ~~2026-11-30 修订：v0.3 的 DFU 协议层复用现成 crate `dfu-core` 0.11.1，**不自研 DFU 栈**；官方 `wb32-dfu-updater_cli` 留作交叉验证与回退路径（D7 / §5.1 / M8 同步）。~~ **（已作废，保留作决策追溯；以下一条为准）**
 >
-> **2026-12-02 更正（M8 实现时核实）**：上述 2026-11-30 的 `dfu-core` 判断**不成立**。NUT108 的 WB32FQ95 bootloader 不是 USB DFU 1.1/DfuSe 设备（接口 class `0xFF/0xFF`、只有 bulk `0x01`/`0x81`、命令是 Westberry 私有帧），`dfu-core` / `dfu-util` / `dfu-nusb` 都驱动不了它。M8 改为：USB 传输用纯 Rust 的 **`nusb` 0.2.9**，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 的 `dfufwdevice.c` 逐字节移植（约 200 行，留在项目侧）；官方 `wb32-dfu-updater_cli` 仍作交叉验证。细节见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md)。
+> **2026-12-02 更正（M8 实现时核实）**：上述 2026-11-30 的 `dfu-core` 判断**不成立**。NUT108 的 WB32FQ95 bootloader 不是 USB DFU 1.1/DfuSe 设备（接口 class `0xFF/0xFF`、只有 bulk `0x01`/`0x81`、命令是 Westberry 私有帧），`dfu-core` / `dfu-util` / `dfu-nusb` 都驱动不了它。M8 改为：USB 传输用纯 Rust 的 **`nusb` 0.2.9**，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 的 `dfufwdevice.c` 逐字节移植（约 200 行，留在项目侧）；官方 `wb32-dfu-updater_cli` 仍作交叉验证。细节见 [`baseline/m8-dfu.md`](../baseline/m8-dfu.md)。
 
 ### 状态看板
 
@@ -732,7 +732,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 - 超时/失败不丢 Esc 原键值（`dfu-esc.json`）；整片恢复实测通过。
 - 未确认协议不显示为可用功能：当前只有 CLI 显式命令，GUI 无入口。
 
-**调研完成（2026-12-02）**：读色 / 连接方式 / 电量，结论与线格式见 [`baseline/m8-firmware-ext.md`](baseline/m8-firmware-ext.md)。三项均可做——读色复用 `rgb_matrix_ws2812_array`（零新增 RAM）；电量走 `md_getp_bat()`（**推翻旧结论「可能做不了」**）；连接方式走 `wireless_get_current_devs()`/`get_transport()`/`md_getp_state()`。提案 `0x2D GET_LED_COLORS` / `0x2E GET_DEVICE_STATUS`，版本 69.1.0，`0x2F` 留白。
+**调研完成（2026-12-02）**：读色 / 连接方式 / 电量，结论与线格式见 [`baseline/m8-firmware-ext.md`](../baseline/m8-firmware-ext.md)。三项均可做——读色复用 `rgb_matrix_ws2812_array`（零新增 RAM）；电量走 `md_getp_bat()`（**推翻旧结论「可能做不了」**）；连接方式走 `wireless_get_current_devs()`/`get_transport()`/`md_getp_state()`。提案 `0x2D GET_LED_COLORS` / `0x2E GET_DEVICE_STATUS`，版本 69.1.0，`0x2F` 留白。
 
 **命令号已定（2026-12-02）**：`0x21`–`0x2C` 全占（`0x21` 另有 VIA/SignalRGB 冲突），`0x2A`/`0x2B`/`0x2C` 不可复用；`0x16`–`0x20` 属 VIA 保留段不用；`0x2D`/`0x2E` 在 69.0.3 上实测回 `0xFF`，确认空闲。
 

@@ -398,7 +398,7 @@ release 构建的占用与帧率；写入中拔线后 `profile restore`。
 
 ## 13. 2026-11-30 0.1.0 打包产物验证（打包版专属问题）
 
-**产物**：`release/0.1.0/`（gitignore）里的 MSI + 便携 exe + `SHA256SUMS.txt`，体积与哈希见 `docs/release-notes-0.1.0.md`；
+**产物**：`release/0.1.0/`（gitignore）里的 MSI + 便携 exe + `SHA256SUMS.txt`，体积与哈希见 `docs/releases/release-notes-0.1.0.md`；
 MSI 由 tauri-cli 2.13（npm 包 `@tauri-apps/cli`）生成，首次构建自动下载 WiX 3.14。
 
 | 项 | 结果 | 证据 / 口径 |

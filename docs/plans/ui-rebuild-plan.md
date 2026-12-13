@@ -24,7 +24,7 @@
 
 | # | 问题 | 证据 | 影响 |
 |---|---|---|---|
-| 1 | 底栏同时承载 5 类职责：20 个模式 tab、当前模式配置卡片、设备状态 Badge、2 个 Popover、主 CTA | [LightingBar.tsx](file:///c:/Users/liejiu/Documents/GitHub/nut108-driver/web/src/components/LightingBar.tsx#L537-L780)（head 区）、`L784-L1090`（body 区）；截图 `.workbuddy/smoke2/smoke-3d.png` | 1024×768 下底栏约占视口 47%（[design-refresh-plan.md](file:///c:/Users/liejiu/Documents/GitHub/nut108-driver/docs/design-refresh-plan.md#L392)），键盘可视面积被压缩 |
+| 1 | 底栏同时承载 5 类职责：20 个模式 tab、当前模式配置卡片、设备状态 Badge、2 个 Popover、主 CTA | [LightingBar.tsx](file:///c:/Users/liejiu/Documents/GitHub/nut108-driver/web/src/components/LightingBar.tsx#L537-L780)（head 区）、`L784-L1090`（body 区）；截图 `.workbuddy/smoke2/smoke-3d.png` | 1024×768 下底栏约占视口 47%（[design-refresh-plan.md](design-refresh-plan.md#L392)），键盘可视面积被压缩 |
 | 2 | 当前模式被重复表达：左侧 eyebrow「灯效 / 音乐律动」+ 高亮 tab | `LightingBar.tsx:539-L570` | 视觉噪声，模式语义模糊 |
 | 3 | 装饰灯 / 灯色用 Popover 弹出，遮挡键盘右翼 | `LightingBar.tsx:619`（装饰灯）、`L682`（灯色，width 330）；截图 `.workbuddy/smoke2/smoke-device-colors.png` | 主视觉被浮层盖住，且浮层无锚点指向 |
 | 4 | 视觉层级扁平：所有卡片同底色 + 细描边，主/次按钮区分弱，整体过暗 | `styles.css` 的 `.lb-block` / `.lighting-bar` 区块；截图 `smoke-dynamic.png` | 缺少焦点与品牌感，「应用并保存」不够突出 |
@@ -253,7 +253,7 @@ Radix 使用要点（消除旧 hack）：
 
 1. 重写 `tools/ui-smoke.mjs`（新 `data-testid` 命名 + 新 DOM 结构），保留并扩展安全断言（见 §7）。
 2. `tools/ui-shot.mjs` 保持，纳入四视口截图与横向溢出检查。
-3. 文档：`docs/ui-skeleton.md` 新增 §10「工作台 2.0」（结构、上下文、交互契约、验收）；`docs/design-refresh-plan.md` 顶部标注「已被 ui-rebuild-plan 取代」；`README.md` 更新技术栈（去 Mantine，加 Tailwind/Radix）、仓库结构与 DFU GUI 入口说明。
+3. 文档：`docs/ui-skeleton.md` 新增 §10「工作台 2.0」（结构、上下文、交互契约、验收）；`docs/plans/design-refresh-plan.md` 顶部标注「已被 ui-rebuild-plan 取代」；`README.md` 更新技术栈（去 Mantine，加 Tailwind/Radix）、仓库结构与 DFU GUI 入口说明。
 
 ---
 

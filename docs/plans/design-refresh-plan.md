@@ -2,10 +2,10 @@
 
 > **已被取代（2026-12-05）**：本文记录的是「单页工作台 + 底部灯效栏 + Mantine」时代的视觉改造。
 > 工作台 2.0（顶栏 + 模式导航 + 3D 舞台 + 底部配置坞，Tailwind v4 + Radix）已按
-> `docs/ui-rebuild-plan.md` 全面重构，本文只作为历史记录与 token 沿革参考，
+> `docs/plans/ui-rebuild-plan.md` 全面重构，本文只作为历史记录与 token 沿革参考，
 > 其中的组件路径、类名与 Mantine 相关结论不再适用。现状见 `docs/ui-skeleton.md` §10。
 >
-> 本文把 `docs/design-refresh-brief.md` 的「要求」翻译成「实现路径 + 任务拆分 + 验收」，
+> 本文把 `docs/plans/design-refresh-brief.md` 的「要求」翻译成「实现路径 + 任务拆分 + 验收」，
 > 并按 **ui-ux-pro-max skill** 的设计智能做第二轮校准。
 >
 > **优先级：ui-ux-pro-max skill > brief > 本文既有结论。**
@@ -111,7 +111,7 @@
   - 正文字（拉丁）：`@fontsource/fira-sans` — 界面主体；现有 `styles.css:11` 已声明但未加载，本次补齐。
   - 正文字（中文）：`@fontsource/noto-sans-sc` — `unicode-range` 分片，只引常用字重。
     > 2026-12-06 更新：已改为按静态文案生成子集（10.5 MB → 172 KB，400/500 两档，缺字回退
-    > `Microsoft YaHei UI`），`@fontsource/noto-sans-sc` 依赖已移除，见 [fonts.md](fonts.md)。
+    > `Microsoft YaHei UI`），`@fontsource/noto-sans-sc` 依赖已移除，见 [fonts.md](../fonts.md)。
   - 等宽数字：`@fontsource/fira-code` 复用，不新增第四套。
 - **做法**：`pnpm add` 后 import CSS；用 `@font-face` 显式声明 `font-display: swap`；只 preload Fira Sans 常用字重。
 - **验收**：断网 `pnpm build` + `pnpm preview` 字体正常；无外部字体请求；回退栈写在 `font-family` 末尾（`system-ui, sans-serif`）。

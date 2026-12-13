@@ -4,7 +4,7 @@
 >
 > 2026-12-02 单页工作台重构后，律动 UI 已并入底栏 `rhythm` 模式；下文保留 M7 初版落地记录，涉及的入口与门禁数字已同步当前口径。
 >
-> 基线：`docs/plan.md` M7、`docs/HANDOFF.md` §0.2、`docs/baseline/m6-audio.md` 第六版音频算法。
+> 基线：`docs/plans/plan.md` M7、`docs/HANDOFF.md` §0.2、`docs/baseline/m6-audio.md` 第六版音频算法。
 > 固件侧 69.0.3 已就绪（`0x2A` / `0x2B` / `0x2C`）。
 
 ## 1. 代码落点

@@ -1,7 +1,7 @@
 # NUT108 Driver 0.3.2 发布说明
 
 > 0.3.2 是**双进程架构**（`nut108d` 守护进程 + 界面壳）落地后的第一个本地构建版本。
-> 架构细节见 [plan-dual-process.md](plan-dual-process.md) §10–§17。
+> 架构细节见 [plan-dual-process.md](../plans/plan-dual-process.md) §10–§17。
 
 ## 1. 相对 0.3.1 的变化
 
@@ -49,4 +49,4 @@
 - DFU 的实际刷写与恢复；
 - 干净 Windows 安装/卸载、WebView2 依赖、30 分钟律动门禁。
 
-以上按 [verification-runbook.md](verification-runbook.md) 手动执行。
+以上按 [verification-runbook.md](../verification-runbook.md) 手动执行。

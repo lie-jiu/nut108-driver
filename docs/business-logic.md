@@ -1,6 +1,6 @@
 # v0.1 核心业务逻辑
 
-> 这是 [plan.md](plan.md) 的实现级细化：只回答"数据怎么流、顺序是什么、失败怎么办"。
+> 这是 [plan.md](plans/plan.md) 的实现级细化：只回答"数据怎么流、顺序是什么、失败怎么办"。
 > 技术选型、版本范围、里程碑仍在 plan.md；本文不重复。
 >
 > 配套图稿：[写事务流程](diagrams/write-transaction.svg) · [Profile 应用事务](diagrams/profile-apply.svg)

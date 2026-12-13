@@ -11,7 +11,7 @@
 | 有现成驱动能直接用吗 | **没有**。唯一形态接近的 DMLit 只适配 VEGA108，且它自己的适配电图明确写着"QMK/VIA 键盘别用 DMLit" |
 | 要逆向私有协议吗 | **不用**。NUT108 是 QMK + VIA（协议 12），键位和灯效参数都有标准命令，比 DMLit 那套厂商私有协议省事得多 |
 | 需要改固件吗 | **大部分不用**。灯效模式/亮度/速度/颜色、改键、逐键上色、休眠时间全部走现成通道；只有"实时读色""电量""连接方式"需要加命令（设计初稿口径；`0x2D`/`0x2E` 已在固件 69.1.0 落地并接入驱动，见 `baseline/m8-firmware-ext.md`） |
-| 外壳怎么做 | **Rust + Tauri 2（WebView2）+ React + React Three Fiber**，3D 键盘使用 Three.js；便携 exe 目标 ≤25 MB。详见 [plan.md](plan.md) |
+| 外壳怎么做 | **Rust + Tauri 2（WebView2）+ React + React Three Fiber**，3D 键盘使用 Three.js；便携 exe 目标 ≤25 MB。详见 [plan.md](plans/plan.md) |
 | 和 VIA 什么关系 | **基础配置自己做，但保持 VIA 协议兼容**；VIA 定义提供布局/键码，并保留为高级配置与排障工具 |
 | 工作量重心 | v0.1 在 **官方功能对标 + 写后读回 + Profile 状态管理**；音频与刷机后置 |
 
@@ -31,7 +31,7 @@
 | Electron/TS | `setDisplayMediaRequestHandler(audio:'loopback')` | WebHID | 可行但 150 MB |
 | Python | `PyAudioWPatch`（比现用的 `soundcard` 稳） | `hidapi` | 现状，产物形态吃亏 |
 
-详细 crate 清单、里程碑与风险见 [plan.md](plan.md)。Python 原型保留在 `prototypes/python/`，仅作历史骨架；完整协议与算法基准以 plan 中固定的官方页面和固件 commit 为准。
+详细 crate 清单、里程碑与风险见 [plan.md](plans/plan.md)。Python 原型保留在 `prototypes/python/`，仅作历史骨架；完整协议与算法基准以 plan 中固定的官方页面和固件 commit 为准。
 
 ## 1. 先看轮子
 
@@ -125,7 +125,7 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 
 ## 6. 里程碑
 
-已重排为 Rust 阶段的 **M0–M8**（M1 拆为 fake 与实机两段），含官方功能对标、协议、写后读回、Profile 与发布验收 —— 见 [plan.md §10](plan.md)。
+已重排为 Rust 阶段的 **M0–M8**（M1 拆为 fake 与实机两段），含官方功能对标、协议、写后读回、Profile 与发布验收 —— 见 [plan.md §10](plans/plan.md)。
 
 一句话顺序：**官方基线快照 → VIA 协议 → 改键/宏 → 灯效/RGB/休眠 → 四模块 GUI → v0.1 发布 → 音频律动 → 刷机与固件扩展**。
 

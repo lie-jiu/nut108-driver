@@ -27,7 +27,7 @@ NUT108 本身就是 QMK + VIA。基础配置可以用 VIA 网页完成，但**�
 本项目是主机侧的一体化驱动：**基础配置不再依赖 VIA 网页，同时保持 VIA 协议兼容**。Rust 独占 HID、协议和设备状态机，Tauri + React 提供 3D 键盘常驻的单页工作台；写设备前统一弹窗、自动备份、单事务分阶段读回。
 
 > [!NOTE]
-> 当前版本 **v0.3.3**。GUI 和 CLI 已在 **Windows + USB 有线** 完整验证；2.4G 支持连接与灯色回读（1 Hz），**蓝牙模式没有 raw HID 通道，驱动无法连接**。各功能验证状态、未验项与坑清单见 [会话交接](docs/HANDOFF.md)。
+> 当前版本 **v0.4.1**。GUI 和 CLI 已在 **Windows + USB 有线** 完整验证；2.4G 支持连接与灯色回读（1 Hz），**蓝牙模式没有 raw HID 通道，驱动无法连接**。各功能验证状态、未验项与坑清单见 [会话交接](docs/HANDOFF.md)。
 
 ## 功能概览
 
@@ -191,24 +191,31 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | `web/` | React 19 + R3F 9 + Tailwind v4 + Radix UI 单页工作台；配色单一来源 `src/lib/theme.ts` |
 | `tools/` | CDP 截图与前端交互冒烟（`ui-smoke.mjs`，59 项断言） |
 | `fixtures/` | 布局映射、原始帧（JSONL）、音频向量与派生样本 |
-| `docs/` | 协议基线、设计决策、真机验收、验证手册与发布说明 |
+| `firmware/` | 内置固件（`update.bin` / `stock.bin` + 清单），由 `tools/sync-firmware.mjs` 从固件仓库同步，编译期内嵌进 `nut108d` |
+| `packaging/` | Linux 打包物料：udev 规则、`postinst` 与 systemd 用户单元 |
+| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明 |
 | `scripts/` | fixture 与图标生成脚本（只读上游定义，仅产出派生数据） |
+| `prototypes/python/` | Python 阶段的骨架，不可运行，仅作律动参数与旧协议条目参考 |
 
 ## 文档
+
+完整索引见 [docs/README.md](docs/README.md)。
 
 | 文档 | 用途 |
 |---|---|
 | [会话交接](docs/HANDOFF.md) | **现状入口**：已验 / 未验、真机事实、门禁命令、坑清单 |
-| [设计说明](docs/design.md) · [实施计划](docs/plan.md) | 能力矩阵、协议边界、crate 选型与里程碑 |
+| [设计说明](docs/design.md) · [实施计划](docs/plans/plan.md) | 能力矩阵、协议边界、crate 选型与里程碑 |
 | [业务逻辑](docs/business-logic.md) | 写事务、actor、索引映射、方案应用与错误语义 |
 | [界面骨架](docs/ui-skeleton.md) | 单页工作台结构与交互约定（§9 为当前形态） |
-| [双进程架构](docs/plan-dual-process.md) | `nut108d` + 界面壳：职责边界、IPC 协议、状态恢复、托盘归属与迁移路线 |
+| [双进程架构](docs/plans/plan-dual-process.md) | `nut108d` + 界面壳：职责边界、IPC 协议、状态恢复、托盘归属与迁移路线 |
 | [官方驱动基线](docs/baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码与错误文案 |
 | [真机实测](docs/baseline/m1b-results.md) | 逐项验证结论与未决项 |
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
 | [DFU 刷机](docs/baseline/m8-dfu.md) · [固件更新](docs/firmware-update.md) · [验证手册](docs/verification-runbook.md) | 私有协议、一键更新 / 还原、备份 / 刷写 / 回滚与真机验收流程 |
-| [发布说明 0.3.2](docs/release-notes-0.3.2.md) · [0.3.3](docs/release-notes-0.3.3.md) | 产物、SHA256、版本锚点与人工验收边界 |
-| [Linux 适配计划](docs/plan-linux-port.md) · [复验记录](docs/baseline/linux-verification.md) | S0–S6 阶段、决策点与逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
+| [发布说明](docs/releases/) | 各版本产物、SHA256、版本锚点与人工验收边界 |
+| [Linux 适配计划](docs/plans/plan-linux-port.md) · [复验记录](docs/baseline/linux-verification.md) | S0–S6 阶段、决策点与逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
+
+`docs/plans/` 是已执行的计划与调研留痕，只作决策溯源，不作为工作入口；`docs/releases/` 按版本逐份收录。
 
 ## 开发
 
@@ -255,7 +262,7 @@ cargo build --release -p nut108-app --features tauri,custom-protocol
 报错并提示先跑 `cargo build -p nut108-daemon`。`binaries/` 是生成物，已 gitignore——
 **不要**提交它，一份陈旧的守护进程会让打出来的包静默带旧版本。
 
-tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 zip + `SHA256SUMS.txt` 预发行版，版本校验与产物约定见 [docs/plan-github-actions.md](docs/plan-github-actions.md)。
+tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 zip + `SHA256SUMS.txt` 预发行版，版本校验与产物约定见 [docs/plans/plan-github-actions.md](docs/plans/plan-github-actions.md)。
 
 从旧版升级时，指向 `nut108-app.exe` 的开机自启项会在首次启动发布版守护进程时自动改写为 `nut108d.exe`（`autostart::migrate`，幂等）。
 

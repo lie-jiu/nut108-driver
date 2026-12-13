@@ -1,6 +1,6 @@
 # Linux 真机复验记录
 
-> 对应 `docs/plan-linux-port.md` §11 的十条验收项。每条只记**可复查的输出**，
+> 对应 `docs/plans/plan-linux-port.md` §11 的十条验收项。每条只记**可复查的输出**，
 > 不写"应该没问题"。取证环境：Pop!_OS 26.04 LTS · 内核 6.x · 键盘 `342D:E554`
 > （固件 69.2.1 SignalRgb）· seat0 上的 `liejiu` 桌面会话。
 >
