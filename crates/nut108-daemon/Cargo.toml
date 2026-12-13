@@ -31,7 +31,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync"
 # 关掉 tray-icon 的默认特性，避免把 Linux 的 libappindicator 拉进来。
 [target.'cfg(windows)'.dependencies]
 tao = "0.38"
-tray-icon = { version = "0.27", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
 # 只读 Run 项：让界面显示的「开机自启」开关与注册表一致。
 winreg = "0.56"
 # 贪吃蛇后台读物理按键（Raw Input）。Win32 FFI 单独成 crate，
