@@ -295,7 +295,7 @@ AppShell
 ```
 
 目录：`src/ui/`（Radix 基础组件）、`src/layout/`（外壳）、`src/features/<上下文>/`（各上下文配置）、
-`src/styles/tokens.css` + `app.css`（token 与 Tailwind 入口）、`src/components/`（仅键盘画布、错误边界与写前提示）。
+`src/styles/tokens.css` + `app.css`（token 与 Tailwind 入口）、`src/components/`（仅键盘画布与写前提示）。
 
 ### 10.2 交互约定
 

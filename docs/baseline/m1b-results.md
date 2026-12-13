@@ -367,8 +367,9 @@ release 构建的占用与帧率；写入中拔线后 `profile restore`。
 1. `crates/nut108-app` 的 `catalog_entries()` 按 `raw` 去重，同一值保留参数化名
    （宏编辑器需要 `MACRO(n)`），并补两个单测（目录无重复、`0x7700` 保留 `MACRO(0)`）。
 2. `web/src/lib/keycodes.ts` 的 `toKeycodeOptions()` 前端再去重，作为最后一道防线。
-3. `web/src/components/PageBoundary.tsx` + `App.tsx` 给每个页面加错误边界，
-   单页渲染异常只影响该页，不再整窗黑屏。
+3. ~~页面级错误边界~~：当时新增的 `web/src/components/PageBoundary.tsx` **从未接入渲染树**
+   （`App.tsx` 直接返回 `<AppShell />`），已于 2026-12-13 删除。至今仍无顶层错误边界，
+   只有 3D 画布自带 `webglcontextlost` 降级（`KeyboardStage.tsx`）。
 
 **验证**：`cargo test -p nut108-app --features tauri` 5 passed、前端 `vitest run` 13 passed；
 用户真机复测宏页与宏写入可用。

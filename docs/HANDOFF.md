@@ -445,7 +445,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
 | 空闲态不轮询、CPU 回落 | ◐ 部分 | debug 构建主进程空闲 35 s 采样 CPU 0.000%、私有工作集 ≈5 MB 不增长；**WebView2 进程树、release、5 分钟曲线未测** |
-| 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重并加 `PageBoundary`，用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
+| 官方四模块真机逐项通过（GUI 点击写入） | ☑ **5/5 通过** | 改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）均真机通过。宏页「+ 动作」黑屏已定位：键码目录重复 `raw` 值导致 Mantine `Select` 抛错；已后端/前端双重去重（曾加的 `PageBoundary` 从未接线、已删），用户真机复测宏可用。证据 `baseline/m1b-results.md` §11 |
 | 3D 键盘准确选中全部真实键位；层切换、HS 上色与 2D 一致 | ◐ 部分 | 键位索引错位已修复并真机复核关键边界键（73 为 ISO 变体剔除、74=Enter、phantom Esc=109），见 `m1b-results.md` §12；**109 键全量逐键对照 + 层切换/HS 上色与 2D 一致仍未验** |
 | WebGL 失败 / 上下文丢失 → 自动 2D | ◐ 部分 | `hasWebgl()` 不可用时回退、3D 渲染抛错由 `StageBoundary` 接住、**`webglcontextlost` 已监听并回退 2D**（提示「WebGL 上下文丢失」，「切回 3D」重挂载重试）；**低性能自动切换未做** |
 | 1080p 与 125% 缩放可用；键盘焦点、标签、reduced-motion | ◐ 部分 | **缩放已采样（M4 历史口径，当时五页；单页工作台后未重采）**：CDP 模拟 1536×864@1.25（1080p@125%）、1100×720（最小窗口）、1280×800（默认）三种视口过五页，无滚动溢出、无越界元素、109 键最小 31×31、无 <9px 文字（脚本见 `.workbuddy/tmp/dpi-check.mjs`，截图 `.workbuddy/ui-shots/dpi/`）；**焦点顺序、aria 标签、reduced-motion 仍需真机人工过一遍** |
@@ -496,7 +496,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - hidapi 写 33 字节；WebHID 必须按 `collections[].usagePage === 0xFF60` 选设备，否则 `sendReport` 抛 `NotAllowedError`。
 - 抓包 `cmd` 字段：tx 取 `hex[1]`，rx 取 `hex[0]`。
 - 宏缺 `SS_QMK_PREFIX` 时输出 `120|`；IME 中文状态吞 Enter，不是字节错。
-- 键码 `raw` 必须全局唯一：`EXTENDED_KEYCODES` 的 `QK_MACRO`..`QK_MACRO_15`（0x7700–0x770F）与参数化 `MACRO(0)`..`MACRO(15)` 撞值，Mantine `Select` 遇到重复 value 会抛 `Duplicate options are not supported`；没有错误边界时整棵 React 树被卸载（深色主题下表现为黑屏）。已在后端 `catalog_entries()` 与前端 `toKeycodeOptions()` 双重去重，并加 `PageBoundary` 兜底。
+- 键码 `raw` 必须全局唯一：`EXTENDED_KEYCODES` 的 `QK_MACRO`..`QK_MACRO_15`（0x7700–0x770F）与参数化 `MACRO(0)`..`MACRO(15)` 撞值，Mantine `Select` 遇到重复 value 会抛 `Duplicate options are not supported`；没有错误边界时整棵 React 树被卸载（深色主题下表现为黑屏）。已在后端 `catalog_entries()` 与前端 `toKeycodeOptions()` 双重去重；页面级错误边界始终没接线（`PageBoundary` 已于 2026-12-13 删除），现在只有 3D 画布自带 WebGL 降级，顶层仍无兜底。
 - RGB 写 `[H,S]` 会读回互换，必须 `[S,H]`；设备原样存储。
 - **写哪个记录才是关键坑**：官方 `setKeyColor = 07 00 03 00 <row> <col> <S> <H>` 写记录 **0**，固件渲染读记录 0。早期把 `WRITABLE_RECORD` 定为 3，写 3 读 3 自洽（读回 0 差异）但物理灯效永远不变——「读回一致」不等于「物理生效」。2026-11-29 真机验证后改为 0，写全 147 格红物理整片变红。
 - 动态灯效（如效果 6 红尘滚滚）会覆盖逐键颜色；验逐键上色先切静态效果（2 单色常亮 / 45）。GUI 逐键区有两个 H/S 滑条（上半区全局灯效、下半区逐键 paint），点键帽即用当前 paint 涂色、「清空」会把 147 格全设黑。
