@@ -12,7 +12,7 @@
 | UI 库 / 样式 | 弃用 Mantine 9，改用 **Tailwind CSS v4 + Radix UI** 自建组件层 |
 | 布局范式 | 键盘是长方形 → **控件上下分布**（顶部导航、底部配置坞），窗口均衡 |
 | 视觉方向 | 保留石墨 / 琥珀两套暗色，**拉高表面层级与对比**，强调色只给主 CTA / 选中 / 焦点 |
-| 回归门禁 | 允许同步重写 `tools/ui-smoke.mjs`，但「写设备前确认、取消零写」等安全断言必须保留 |
+| 回归门禁 | 允许同步重写 `tools/ui/ui-smoke.mjs`，但「写设备前确认、取消零写」等安全断言必须保留 |
 
 不改动的边界：Rust 协议与既有 Tauri 命令契约（仅**新增** DFU 命令）、`fixtures/`、`web/public/models`、3D 键盘几何/材质实现、`api/client.ts` + `api/mock.ts` 的调用与计数契约、字体本地打包。
 
@@ -58,7 +58,7 @@
 尺寸与约束：
 
 - TopBar 固定 48px；ModeRail 固定 44px（每项命中区 ≥ 44×36）；Dock `flex: 0 0 auto`，`min-height: 168px`，`max-height: 34vh`，超出在 Dock 内部滚动（不再出现「栏内滚动把配置压到看不全」的旧问题，因为控件改为横排）。
-- 舞台 `flex: 1`，键盘横向占满：相机 framing 余量 `1.22 → 1.08`（`via-keyboard.tsx:1362`），保持「宽高取大者」策略；改完必须用 `tools/ui-shot.mjs` 在 1440×900 / 1280×800 / 1024×768 三个视口截图确认键盘四边不被裁切。
+- 舞台 `flex: 1`，键盘横向占满：相机 framing 余量 `1.22 → 1.08`（`via-keyboard.tsx:1362`），保持「宽高取大者」策略；改完必须用 `tools/ui/ui-shot.mjs` 在 1440×900 / 1280×800 / 1024×768 三个视口截图确认键盘四边不被裁切。
 - 右侧按键检查器仅在「改键」上下文且选中键时滑出（临时上下文，不常驻），宽度 358px → 320px，同步调整 `INSPECTOR_RESERVED_PX` 与相机偏移。
 - Toast 统一停靠右下角但**位于 Dock 之上、Dock 右侧留出 320px 安全区**（`bottom: calc(dockHeight + 16px)`），不再压住页脚与 CTA。
 
@@ -174,7 +174,7 @@ Radix 使用要点（消除旧 hack）：
 2. 新建 `src/styles/tokens.css`（从 `theme.ts` 落盘，含新增 surface/stroke/shadow/focus token）与 `src/styles/app.css`；`lib/theme.ts` 扩展 palette 字段与 `CSS_TOKEN_MAP`。
 3. `lib/theme.test.ts` 改为读 `src/styles/tokens.css`（替换原 `styles.css` 路径），保留「逐条一致 + 对比度 ≥4.5:1 / 控件 ≥3:1」断言。
 4. 建 `src/ui/` 全部基础组件（Button/IconButton/Badge/Card/Field/Slider/HueSlider/NumberInput/SearchInput/Select/Switch/Tabs/Collapsible/ScrollArea/Dialog/Drawer/Tooltip/Toast/ConfirmDialog + icons）。
-5. 记录基线截图：`tools/ui-shot.mjs` 跑 1440×900 / 1280×800 / 1024×768 / 375×820，存入 `.workbuddy/ui-rebuild/baseline/`。
+5. 记录基线截图：`tools/ui/ui-shot.mjs` 跑 1440×900 / 1280×800 / 1024×768 / 375×820，存入 `.workbuddy/ui-rebuild/baseline/`。
 
 **出口**：`pnpm typecheck && lint && test && build` 全绿；`src/ui/` 有独立 vitest 冒烟（Slider 键盘操作、Dialog 焦点陷阱、Select 选中回显）。
 
@@ -251,8 +251,8 @@ Radix 使用要点（消除旧 hack）：
 
 **做什么**
 
-1. 重写 `tools/ui-smoke.mjs`（新 `data-testid` 命名 + 新 DOM 结构），保留并扩展安全断言（见 §7）。
-2. `tools/ui-shot.mjs` 保持，纳入四视口截图与横向溢出检查。
+1. 重写 `tools/ui/ui-smoke.mjs`（新 `data-testid` 命名 + 新 DOM 结构），保留并扩展安全断言（见 §7）。
+2. `tools/ui/ui-shot.mjs` 保持，纳入四视口截图与横向溢出检查。
 3. 文档：`docs/ui-skeleton.md` 新增 §10「工作台 2.0」（结构、上下文、交互契约、验收）；`docs/plans/design-refresh-plan.md` 顶部标注「已被 ui-rebuild-plan 取代」；`README.md` 更新技术栈（去 Mantine，加 Tailwind/Radix）、仓库结构与 DFU GUI 入口说明。
 
 ---
@@ -301,7 +301,7 @@ cargo clippy -p nut108-app --features tauri --all-targets
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu \
   --remote-debugging-port=9224 --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
-node tools/ui-smoke.mjs 9224 .workbuddy
+node tools/ui/ui-smoke.mjs 9224 .workbuddy
 ```
 
 必须覆盖（沿用旧 59 项语义，按新结构重写）：
@@ -323,10 +323,10 @@ node tools/ui-smoke.mjs 9224 .workbuddy
 ### 截图与溢出
 
 ```bash
-node tools/ui-shot.mjs 1440x900 .workbuddy/ui-rebuild/1440.png
-node tools/ui-shot.mjs 1280x800 .workbuddy/ui-rebuild/1280.png
-node tools/ui-shot.mjs 1024x768 .workbuddy/ui-rebuild/1024.png
-node tools/ui-shot.mjs 375x820  .workbuddy/ui-rebuild/375.png   # 窄视口用 CDP 设备模拟
+node tools/ui/ui-shot.mjs 1440x900 .workbuddy/ui-rebuild/1440.png
+node tools/ui/ui-shot.mjs 1280x800 .workbuddy/ui-rebuild/1280.png
+node tools/ui/ui-shot.mjs 1024x768 .workbuddy/ui-rebuild/1024.png
+node tools/ui/ui-shot.mjs 375x820  .workbuddy/ui-rebuild/375.png   # 窄视口用 CDP 设备模拟
 ```
 
 判据：无横向滚动；键盘四边不被裁切；Dock 主 CTA 在四个视口均可见；Toast 不压 CTA。

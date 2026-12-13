@@ -1,4 +1,4 @@
-// 由 scripts/gen_keycode_table.py 生成，勿手改。
+// 由 tools/gen/gen_keycode_table.py 生成，勿手改。
 // 来源：qmk/qmk_firmware @ 6ed61c65dd66cdbb450a4920a69bae193ec73f15 quantum/keycodes.h
 // SHA-256: 0a4cf54e4d2bd33fdbc12492fca88446545769abce7ab38bbd790c4aa019f523
 

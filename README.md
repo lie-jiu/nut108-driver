@@ -189,13 +189,12 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | `crates/nut108-ipc` | 双进程 IPC：命名管道上的带版本 RPC、事件通道与二进制灯色帧（P0 已落地） |
 | `crates/nut108-daemon` | `nut108d` 守护进程：常驻、无 WebView2，持有设备会话/镜像缓存/托盘与配置（P1a 读路径已落地） |
 | `web/` | React 19 + R3F 9 + Tailwind v4 + Radix UI 单页工作台；配色单一来源 `src/lib/theme.ts` |
-| `tools/` | CDP 截图与前端交互冒烟（`ui-smoke.mjs`，59 项断言） |
+| `tools/` | 开发期脚本，按用途分四个子目录：`ui/` 前端冒烟与 CDP 截图、`gen/` 派生数据生成、`research/` 抓包取证、`firmware/` 内置固件同步 |
 | `fixtures/` | 布局映射、原始帧（JSONL）、音频向量与派生样本 |
-| `firmware/` | 内置固件（`update.bin` / `stock.bin` + 清单），由 `tools/sync-firmware.mjs` 从固件仓库同步，编译期内嵌进 `nut108d` |
+| `firmware/` | 内置固件（`update.bin` / `stock.bin` + 清单），由 `tools/firmware/sync-firmware.mjs` 从固件仓库同步，编译期内嵌进 `nut108d` |
 | `packaging/` | Linux 打包物料：udev 规则、`postinst` 与 systemd 用户单元 |
-| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明 |
-| `scripts/` | fixture 与图标生成脚本（只读上游定义，仅产出派生数据） |
-| `prototypes/python/` | Python 阶段的骨架，不可运行，仅作律动参数与旧协议条目参考 |
+| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明、`archive/` 归档代码 |
+| `docs/archive/python-prototype/` | 已归档的 Python 骨架，不可运行，仅作律动参数与旧协议条目参考 |
 
 ## 文档
 

@@ -5,7 +5,7 @@ import { Dialog } from "./Dialog";
 /**
  * 全局确认框：所有写设备动作都必须先经过它。
  *
- * 取消路径必须零写命令 —— 这一点由 `tools/ui-smoke.mjs` 用
+ * 取消路径必须零写命令 —— 这一点由 `tools/ui/ui-smoke.mjs` 用
  * `window.__nut108Mock.calls` 计数守住，重构时不要绕过。
  */
 export function ConfirmDialog() {

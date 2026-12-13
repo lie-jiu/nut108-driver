@@ -2,7 +2,7 @@
 """从固定 commit 的 QMK `quantum/keycodes.h` 生成基础键码表。
 
 用法：
-  python scripts/gen_keycode_table.py --header keycodes.h --out crates/nut108-core/src/keycode_table.rs
+  python tools/gen/gen_keycode_table.py --header keycodes.h --out crates/nut108-core/src/keycode_table.rs
 
 只取 `0x0004..=0x00E7` 这个「基础键码 / 修饰键」区间，同一数值保留**首次出现**的规范名
 （QMK 里 `KC_EQL = KC_EQUAL` 这类别名不是十六进制赋值，天然被跳过）。
@@ -82,7 +82,7 @@ def main() -> None:
     resolved = {name: value for name, value in resolved.items() if LOW <= value <= HIGH}
 
     lines = [
-        "// 由 scripts/gen_keycode_table.py 生成，勿手改。",
+        "// 由 tools/gen/gen_keycode_table.py 生成，勿手改。",
         f"// 来源：qmk/qmk_firmware @ {QMK_COMMIT} quantum/keycodes.h",
         f"// SHA-256: {digest}",
         "",

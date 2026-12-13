@@ -3,7 +3,7 @@
  *
  * 用法：
  *   1. 启动应用时带 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`
- *   2. `node tools/cdp-shot.mjs <输出.png> [端口]`
+ *   2. `node tools/ui/cdp-shot.mjs <输出.png> [端口]`
  *
  * 环境变量：
  *   CDP_NAVIGATE=http://localhost:1420/?page=lighting   截图前先导航

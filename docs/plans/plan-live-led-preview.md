@@ -111,7 +111,7 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 
 **实测更正（2026-12-02）**：上表「由 key_anchor + 行号推导」不成立——按矩阵 row/col 推导有 **10 颗**与固件不符，按 VIA 的 y/x 推导仍差 **2 颗**（键 78/80），因为固件按物理灯坐标排序且 KLE 的 row 与视觉顺序不一致。`gen_layout_fixture.py` 改为**直接从 `signalrgb.c` 解析两张表**写进 fixture，只校验 `count` 与统计一致、`rank` 是 `0..count-1` 的排列；Rust 侧再与固件常量逐字节对拍。
 
-**要求**：在 `scripts/gen_layout_fixture.py` 里生成并写进 fixture，再加一条测试对拍固件常量（`signalrgb_anchor_key_count` / `signalrgb_key_rank`），固化"主机展开 == 固件展开"。
+**要求**：在 `tools/gen/gen_layout_fixture.py` 里生成并写进 fixture，再加一条测试对拍固件常量（`signalrgb_anchor_key_count` / `signalrgb_key_rank`），固化"主机展开 == 固件展开"。
 把它们放进 `nut108_core::layout`（`KeyLayout` 增加 `key_anchor`/`key_rank`/`anchor_key_count`，或独立 `nut108_core::preview` 模块），不要在前端重算。
 
 ### 5.3 回读数据
@@ -130,7 +130,7 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 
 | 层 | 文件 | 改动 |
 |---|---|---|
-| core | `layout.rs` / `scripts/gen_layout_fixture.py` | 生成 `key_anchor` / `key_rank` / `anchor_key_count`；`KeyLayout` 或 `preview` 模块暴露；单测对拍固件表 |
+| core | `layout.rs` / `tools/gen/gen_layout_fixture.py` | 生成 `key_anchor` / `key_rank` / `anchor_key_count`；`KeyLayout` 或 `preview` 模块暴露；单测对拍固件表 |
 | core | 新增 `preview.rs`（建议） | `pub fn expand_stream(levels: &[u8;21], anchors: &[[u8;3];21]) -> [[u8;3];130]`，严格按 §5.2；边界单测 level 0/1/127/128/255 |
 | app | `crates/nut108-app/src/commands.rs` | `rhythm_loop` 里每帧算 130 色并节流 33 ms `app.emit("led-frame", …)`；暂停/停止/断连发一帧全黑或 `source` 清空事件；窗口最小化不发（见 §8） |
 | app | `state.rs` | 新增 `LedFrame` 结构（serde，字段见 §5.1）；不塞进 `RhythmStatus`，避免 30 fps 抢事件 |
@@ -140,7 +140,7 @@ key i 属于 anchor a：rank[i] < lit[a] 才亮，否则黑
 | web | `App.tsx` | 计算 `liveKeyColor(key)` / `liveAnchors()`；传给 `KeyboardStage`；涂色态仍用草稿 |
 | web | `components/keyboard3d/via-keyboard.tsx` | 新增 `<KeyGlow>`（InstancedMesh 109 片，additive，径向渐变，per-instance color）；`Case` 的灯条纹理改吃 live 锚点；**不改** `Keycap` 纹理 |
 | web | `components/Keyboard2D.tsx` | 2D 回退用 live 色（10 fps 节流即可） |
-| test | `tools/ui-smoke.mjs` + `api/mock.ts` | mock 在 `start_rhythm` 后按 10 Hz 发 `led-frame`；断言出现 `[data-testid="live-preview-badge"]`、色层节点存在、停止后消失 |
+| test | `tools/ui/ui-smoke.mjs` + `api/mock.ts` | mock 在 `start_rhythm` 后按 10 Hz 发 `led-frame`；断言出现 `[data-testid="live-preview-badge"]`、色层节点存在、停止后消失 |
 
 **验收**
 
@@ -236,14 +236,14 @@ cargo test --workspace
 # 前端
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
-# 冒烟（一次调用里起 vite + headless chrome，见 tools/ui-smoke.mjs 头注释）
-node tools/ui-smoke.mjs 9224 .workbuddy/tmp
+# 冒烟（一次调用里起 vite + headless chrome，见 tools/ui/ui-smoke.mjs 头注释）
+node tools/ui/ui-smoke.mjs 9224 .workbuddy/tmp
 ```
 
 真机 GUI 验收（本仓库已用过，值得复用）：
 
 ```bash
-# WebView2 远程调试 + 现成 tools/cdp.mjs
+# WebView2 远程调试 + 现成 tools/ui/cdp.mjs
 set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333
 target\release\nut108-app.exe
 # 页面里可直接打后端：
@@ -292,6 +292,6 @@ target\release\nut108-app.exe
 
 1. **真机验收（USB 优先）**：律动播放音乐，肉眼比对 3D 键帽底部光晕/前灯条与键盘同一拍；暂停保留、停止回固件色；切歌、断连、最小化再回来无残影。`0x24` 包/s 与改动前一致、无额外 `0x2D`。
 2. **回读真机**：开「灯色 → 实时预览」，改灯效/亮度后 ~150 ms 跟随；2.4G 下约 1 Hz 且写键位无卡顿；写事务期间预览让路。
-3. **真机 GUI 手段**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，截图用 `Page.captureScreenshot`；必须用 `tauri build --no-bundle` 内嵌最新 `web/dist`。
+3. **真机 GUI 手段**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/ui/cdp.mjs`，截图用 `Page.captureScreenshot`；必须用 `tauri build --no-bundle` 内嵌最新 `web/dist`。
 4. P3（字透 / 灯板 CanvasTexture / Bloom）在真机帧率确认后再决定，别先加依赖。
 5. 门禁命令见 §9；当前结果：`cargo fmt/clippy/test --workspace` 全绿、`cargo check -p nut108-app --features tauri` 通过、前端 typecheck/oxlint/vitest 35/build 通过、UI 冒烟 **59/59**（mock）。

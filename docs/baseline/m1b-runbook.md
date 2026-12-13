@@ -61,7 +61,7 @@ cargo run -p nut108-cli --release -- keymap diff keymap-before.json
 
 ## 3. 官方 WebHID 同包抓包（M1b 第 3 项）
 
-1. Chrome/Edge 打开 `tools/webhid-capture.html`（本地 `file://` 即可）。
+1. Chrome/Edge 打开 `tools/research/webhid-capture.html`（本地 `file://` 即可）。
 2. 点「连接键盘」，选中 `NUT108`（若列表有多个，选 usagePage `0xFF60` 那个）。
 3. 依次点：`跑 probe 序列` → `读 keymap 第 0 层` → `读休眠`。
 4. 点「下载 JSONL」，存为 `fixtures/traces/webhid-m1b.jsonl`。

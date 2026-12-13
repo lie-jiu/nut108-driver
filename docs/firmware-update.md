@@ -78,9 +78,9 @@
 `firmware/` 目录是 [nut108-signalrgb](https://github.com/lie-jiu/nut108-signalrgb) 的同步副本：
 
 ```bash
-node tools/sync-firmware.mjs            # 本地仓库正式版优先，必要时从 GitHub 正式版下载
-node tools/sync-firmware.mjs --github   # 忽略本地 dist，强制取 GitHub 最新正式版
-node tools/sync-firmware.mjs --check    # CI 门禁：清单 vs 已提交 bin（不联网）
+node tools/firmware/sync-firmware.mjs            # 本地仓库正式版优先，必要时从 GitHub 正式版下载
+node tools/firmware/sync-firmware.mjs --github   # 忽略本地 dist，强制取 GitHub 最新正式版
+node tools/firmware/sync-firmware.mjs --check    # CI 门禁：清单 vs 已提交 bin（不联网）
 ```
 
 同步脚本**只取正式版**（文件名不带 `-rc`），来源按优先级：
@@ -112,7 +112,7 @@ set NUT108_FIRMWARE_DIR=D:\firmware-test
 4. **逐页读回比对**——防擦写失败。
 
 第 2 条是 2026-12 补上的：此前只查哈希，而 HTTP 错误页（404/502）同样能让长度和哈希
-与清单自洽，`node tools/sync-firmware.mjs --check` 也照样放行。现在同步脚本、CI 的
+与清单自洽，`node tools/firmware/sync-firmware.mjs --check` 也照样放行。现在同步脚本、CI 的
 `--check`、`nut108-dfu` 的目录解析与刷写入口各查一次，坏包在写进 `firmware/` 之前就被拒。
 明文说清：这些检查防的是**损坏与错配**，不是恶意篡改——能改清单的人也能改 bin。
 

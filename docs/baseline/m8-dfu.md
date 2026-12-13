@@ -163,7 +163,7 @@ nut108 dfu restore flash-before.bin --yes
   时整份改用外部目录，**哈希不符直接报错**，不静默回退。
 - 拦截：DFU 设备不在时按钮置灰并在旁边写明原因（不只是置灰）；危险确认框写目标版本、
   SHA-256 与后果；自定义刷写 / 备份恢复是折叠区里的「解锁开关 + 原样输入确认词」双门。
-- 自检命令：`node tools/sync-firmware.mjs --check`（CI 已接入），`nut108 dfu catalog`。
+- 自检命令：`node tools/firmware/sync-firmware.mjs --check`（CI 已接入），`nut108 dfu catalog`。
 
 ## 10. 来源
 

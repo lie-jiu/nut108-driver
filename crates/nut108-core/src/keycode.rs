@@ -1,7 +1,7 @@
 //! 键码解析：把 16 位原始值翻译成「是什么 + 怎么显示 + 怎么写回去」。
 //!
 //! 区间常量来自 `qmk/qmk_firmware@6ed61c6` 的 `quantum/keycodes.h`，
-//! 基础键码名由 `scripts/gen_keycode_table.py` 生成（见 [`crate::keycode_table`]）。
+//! 基础键码名由 `tools/gen/gen_keycode_table.py` 生成（见 [`crate::keycode_table`]）。
 //!
 //! 注意：`MT` / `LM` / `OSM` 的修饰键字段只有 5 位（`& 0x1F`），
 //! 右 Shift/Alt/GUI 表达不了 —— 这是 QMK 的限制，不是解析遗漏。

@@ -141,7 +141,7 @@ debug 构建连 `devUrl`（`http://localhost:1420/`），不是 `web/dist`；窗
 **上下文丢失回退**（GUI 开着、CDP 9223 已连）：
 
 ```js
-// tools/cdp.mjs 的 evaluate
+// tools/ui/cdp.mjs 的 evaluate
 const gl = document.querySelector("canvas").getContext("webgl2") ?? document.querySelector("canvas").getContext("webgl");
 gl.getExtension("WEBGL_lose_context").loseContext();
 ```

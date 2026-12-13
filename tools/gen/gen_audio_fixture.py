@@ -112,7 +112,7 @@ def main():
     stereo = np.repeat(mono[:, None], 2, axis=1).reshape(-1)
     out = {
         "schema": "nut108.audio-fixture/1",
-        "source": "docs/audio.md 第六版 + scripts/gen_audio_fixture.py（numpy 独立实现）",
+        "source": "docs/audio.md 第六版 + tools/gen/gen_audio_fixture.py（numpy 独立实现）",
         "sample_rate": SR,
         "channels": 2,
         "pcm_file": "engine-vectors.f32le",
@@ -127,7 +127,7 @@ def main():
         },
         "expected": analyze(mono),
     }
-    root = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
+    root = Path(__file__).resolve().parents[2] / "fixtures" / "audio"
     root.mkdir(parents=True, exist_ok=True)
     (root / "engine-vectors.f32le").write_bytes(stereo.astype("<f4").tobytes())
     path = root / "engine-vectors.json"

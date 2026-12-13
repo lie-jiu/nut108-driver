@@ -8,8 +8,8 @@
  *
  * 用法（先让页面带着调试端口跑起来，例如
  * `chrome --headless=new --remote-debugging-port=9223 http://127.0.0.1:5178/`）：
- *   node tools/ui-shot.mjs 1440x900 out/1440.png
- *   node tools/ui-shot.mjs 375x820 out/375.png "http://127.0.0.1:5178/?theme=amber"
+ *   node tools/ui/ui-shot.mjs 1440x900 out/1440.png
+ *   node tools/ui/ui-shot.mjs 375x820 out/375.png "http://127.0.0.1:5178/?theme=amber"
  *
  * 环境变量：
  *   CDP_WAIT_MS=4000   导航后等待的毫秒数（默认 2500，3D 首帧建议 4000）
@@ -20,7 +20,7 @@ import { connect, sleep } from "./cdp.mjs";
 
 const [size, output = "shot.png", url, port = "9223"] = process.argv.slice(2);
 if (!size) {
-  console.error("用法：node tools/ui-shot.mjs <宽>x<高> <输出.png> [url] [端口]");
+  console.error("用法：node tools/ui/ui-shot.mjs <宽>x<高> <输出.png> [url] [端口]");
   process.exit(1);
 }
 const [width, height] = size.split("x").map(Number);

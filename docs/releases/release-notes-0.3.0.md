@@ -63,7 +63,7 @@
 | 干净 Windows 11 双击安装/卸载 | **未做**（本机只验证了 MSI 生成与元数据，未实际安装） |
 | MSI 安装范围 | perMachine（要管理员）；免管理员安装需改 WiX 模板 |
 | MSI 语言 | en-US；中文安装界面待补语言包 |
-| 图标 | 仍是占位图（`scripts/gen_icons.py` 生成） |
+| 图标 | 仍是占位图（`tools/gen/gen_icons.py` 生成） |
 | WebView2 | 依赖系统自带运行时；安装包未内嵌、未检测提示 |
 | 代码签名 | 无 Authenticode 签名，SmartScreen 会拦一次 |
 | 自动更新 | 未做 |
@@ -112,7 +112,7 @@ MSI 元数据与上版一致：`Name="NUT108 Driver"`、`Version="0.3.0"`、`Upg
 | 切灯效不再误关预览 | 只有进入「单键上色」时才确认并关闭实时预览；切其他固件灯效保持预览与帧色不变 |
 | Esc 光晕闪色 | 原先逐帧借「最亮键」颜色，灯效一动就跟着跳（锁定态最亮的是绿色指示键，表现为「UI 里 Esc 一直闪绿、真机没闪」）；改为按固件镜像关系读逻辑灯 0（`~` 键），2D/3D 同口径 |
 
-门禁：`cargo fmt --check`、`cargo test -p nut108-app --features tauri`、`cargo clippy -p nut108-app --features tauri --all-targets`、前端 `tsc --noEmit` / `oxlint` / `vitest`（35 项）/ `vite build`、mock + headless CDP 探针帧验证、`tools/ui-smoke.mjs` 59/59 均通过。**这些修复已在 §10 的 2026-12-05 重打包里**；`release/0.3.0-2026-12-04/` 的旧包（已清理）不含它们。
+门禁：`cargo fmt --check`、`cargo test -p nut108-app --features tauri`、`cargo clippy -p nut108-app --features tauri --all-targets`、前端 `tsc --noEmit` / `oxlint` / `vitest`（35 项）/ `vite build`、mock + headless CDP 探针帧验证、`tools/ui/ui-smoke.mjs` 59/59 均通过。**这些修复已在 §10 的 2026-12-05 重打包里**；`release/0.3.0-2026-12-04/` 的旧包（已清理）不含它们。
 
 ## 10. 2026-12-05 重打（当前 HEAD `77fb42b`）
 

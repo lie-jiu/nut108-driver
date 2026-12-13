@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-OUT_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "traces"
+OUT_DIR = Path(__file__).resolve().parent.parent.parent / "fixtures" / "traces"
 REPORT_SIZE = 32
 WRITE_SIZE = 33
 

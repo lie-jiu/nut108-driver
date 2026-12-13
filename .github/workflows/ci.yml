@@ -57,7 +57,7 @@ jobs:
       # 内置固件（firmware/*.bin）在编译期嵌进 exe；清单与 bin 对不上时
       # 一键更新会刷进错误镜像，所以这一条必须在 cargo check 之前。
       - name: 内置固件自检（清单 vs bin）
-        run: node tools/sync-firmware.mjs --check
+        run: node tools/firmware/sync-firmware.mjs --check
 
       # 界面 exe 要和 nut108d.exe 一起发（`externalBin`）：Tauri 在 **build script
       # 阶段**就要求 sidecar 已存在。必须放在 Clippy 之前 —— `--all-features` 会打开
@@ -135,7 +135,7 @@ jobs:
         run: cargo fmt --all --check
 
       - name: 内置固件自检（清单 vs bin）
-        run: node tools/sync-firmware.mjs --check
+        run: node tools/firmware/sync-firmware.mjs --check
 
       # 与 Windows 同因：`tauri` feature 打开后 build.rs 会 stage sidecar，
       # 缺 `target/debug/nut108d` 直接 panic。必须先真构建守护进程。
@@ -225,8 +225,8 @@ jobs:
 
       - name: 派生脚本可解析
         run: |
-          python -m py_compile scripts/gen_layout_fixture.py scripts/gen_traces.py \
-            scripts/gen_keycode_table.py scripts/compare_traces.py scripts/gen_icons.py
+          python -m py_compile tools/gen/gen_layout_fixture.py tools/gen/gen_traces.py \
+            tools/gen/gen_keycode_table.py tools/gen/compare_traces.py tools/gen/gen_icons.py
 
       - name: fixture 必须是合法 JSON
         run: |

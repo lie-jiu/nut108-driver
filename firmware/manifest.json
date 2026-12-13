@@ -2,7 +2,7 @@
   "schema": "nut108.firmware-catalog/1",
   "source": "nut108-signalrgb",
   "channel": "stable",
-  "generated_by": "tools/sync-firmware.mjs",
+  "generated_by": "tools/firmware/sync-firmware.mjs",
   "generated_at": "2026-12-06T12:49:43.909Z",
   "entries": [
     {

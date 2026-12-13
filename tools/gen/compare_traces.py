@@ -2,7 +2,7 @@
 """逐字节对拍两份 trace：hidapi 侧 vs 官方 WebHID 侧。
 
 用法：
-  python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl hidapi-m1b.jsonl
+  python tools/gen/compare_traces.py fixtures/traces/webhid-m1b.jsonl hidapi-m1b.jsonl
 
 比对方式：把「tx 帧 + 紧随其后的 rx 帧」配成一个事务，按事务键对齐：
 

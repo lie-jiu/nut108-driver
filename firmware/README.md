@@ -10,18 +10,18 @@
 | `stock.bin` | 厂商原厂固件（回滚到出厂行为） | 70 796 B | `60ae5d36…5797df7` |
 | `manifest.json` | 版本 / 大小 / 哈希清单，界面与守护进程都读它 | — | — |
 
-完整哈希以 `manifest.json` 为准；`node tools/sync-firmware.mjs --check` 会复算哈希，
+完整哈希以 `manifest.json` 为准；`node tools/firmware/sync-firmware.mjs --check` 会复算哈希，
 并检查两份 bin 的向量表（像不像 WB32 应用区固件）。
 
 ## 怎么更新
 
 ```bash
 # 在 nut108-driver 根目录；本地仓库正式版优先，缺了就从 GitHub 正式版下载
-node tools/sync-firmware.mjs
-node tools/sync-firmware.mjs --github                         # 强制取 GitHub 最新正式版
-node tools/sync-firmware.mjs --repo D:/src/nut108-signalrgb   # 换一个固件仓库
-node tools/sync-firmware.mjs --update path/to/fw.bin          # 指定更新包
-node tools/sync-firmware.mjs --check                          # 只校验，不写（CI 门禁，不联网）
+node tools/firmware/sync-firmware.mjs
+node tools/firmware/sync-firmware.mjs --github                         # 强制取 GitHub 最新正式版
+node tools/firmware/sync-firmware.mjs --repo D:/src/nut108-signalrgb   # 换一个固件仓库
+node tools/firmware/sync-firmware.mjs --update path/to/fw.bin          # 指定更新包
+node tools/firmware/sync-firmware.mjs --check                          # 只校验，不写（CI 门禁，不联网）
 ```
 
 **只取正式版**：`-rc` 包只用于刷机验证，永远不会被内置或当作「可更新目标」。

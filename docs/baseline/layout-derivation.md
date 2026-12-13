@@ -1,6 +1,6 @@
 # 布局与索引推导（147 / 130 / 109 / 21）
 
-> 结论文件：`fixtures/layout/nut108-layout.json`（生成脚本 `scripts/gen_layout_fixture.py`）。
+> 结论文件：`fixtures/layout/nut108-layout.json`（生成脚本 `tools/gen/gen_layout_fixture.py`）。
 > 三份输入与哈希见 [sources.md](sources.md)，全部取自固定 commit，仓库内不保存原始文件。
 
 ## 1. 四套索引不是一回事
@@ -75,7 +75,7 @@
 ## 7. 重新生成
 
 ```bash
-python scripts/gen_layout_fixture.py \
+python tools/gen/gen_layout_fixture.py \
   --via nut108-via-v3.json \
   --led nut108_keyboard.json \
   --signalrgb signalrgb.c \

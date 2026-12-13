@@ -57,7 +57,7 @@
 | 验证 | 真机 3 秒端到端跑通后 `off` 交还；刷前备份键位与刷后 0 差异 | release 实机 60 s = 29.6 fps / 148 包/s / 0 队列丢帧；30 min 未验 |
 
 - 固件文档权威源：[protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/protocol.md)、[audio.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/audio.md)、[handoff.md](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/docs/handoff.md)；哈希锚点见 `baseline/sources.md`。
-- **M6 代码（2026-12-01）**：`nut108-audio` 已实现 `wasapi::WasapiLoopback`、`Processor`、2048 FFT 与第六版 21 段；`core::protocol` 已补 `0x2A`/`0x2B`；runtime actor 增加 `StartStream/StreamFrame/StopStream`；CLI 增加 `nut108 rhythm`。离线 fixture 在 `fixtures/audio/`，生成脚本 `scripts/gen_audio_fixture.py` 用 numpy 独立实现参考值；**不要用运行时输出回填 fixture**。
+- **M6 代码（2026-12-01）**：`nut108-audio` 已实现 `wasapi::WasapiLoopback`、`Processor`、2048 FFT 与第六版 21 段；`core::protocol` 已补 `0x2A`/`0x2B`；runtime actor 增加 `StartStream/StreamFrame/StopStream`；CLI 增加 `nut108 rhythm`。离线 fixture 在 `fixtures/audio/`，生成脚本 `tools/gen/gen_audio_fixture.py` 用 numpy 独立实现参考值；**不要用运行时输出回填 fixture**。
 - 固件现场未决：电流声已定位为灯珠电流 di/dt 型（静态全亮 30 s 无声、`--peak 0.03` 无声），固件「锚点错峰刷出」是下轮候选；`v69.0.2` 正式 tag 未打（当前 rc1）。
 
 ## 0.1 方向键装饰灯控制（2026-12-01 追加，已刷机验证）
@@ -93,7 +93,7 @@
 
 **启动恢复**：`get_bootstrap` 带 `settings`；若 `autostart=true && startup_mode=rhythm`，前端在设备就绪后只调用一次 `start_rhythm`，失败只提示一次；设备未就绪时停在暂停态、不空转。配置写在 `settings.json`，不写 EEPROM。
 
-**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(35) / build 通过；改 `commands.rs` 须另跑 `cargo test -p nut108-app --features tauri`（默认 workspace 门禁不编译该模块）；`tools/ui-smoke.mjs` **59/59**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、装饰灯预览色板、律动启停/暂停包/s 归零、实时预览徽章与回读开关、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
+**门禁（当前）**：`cargo test --workspace` 全绿（按 `#[test]` 计：app 11 / audio 11 + 2 集成 / core 74 / runtime 57 + 集成 / dfu 30）；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo check -p nut108-app --features tauri` 通过；前端 typecheck / oxlint(0) / vitest(35) / build 通过；改 `commands.rs` 须另跑 `cargo test -p nut108-app --features tauri`（默认 workspace 门禁不编译该模块）；`tools/ui/ui-smoke.mjs` **59/59**（单页工作台：启动只读一次、单一主视图、连接徽章、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、装饰灯预览色板、律动启停/暂停包/s 归零、实时预览徽章与回读开关、断开后主视图不空白）。旧 **29/29** 为 M7 独立律动页阶段的历史口径，不代表当前脚本。
 
 **仍未验**（M7 遗留，单页重构后未补验）：① 五种状态（最小化 / 暂停 / 停止 / 关窗隐藏 / 托盘退出）的 CPU、内存、包/s 曲线；② 登录/重启后自启并自动进律动、关闭开关后不再自启；③ 真机音频设备拔出/切换与老固件回退；④ 30 分钟 compact 门禁（M6 遗留）。
 
@@ -160,7 +160,7 @@
 - **前灯条方向与颗粒度修正（2026-12-02 深夜，用户真机复现「一呼百应」）**：现象是按最左键时真机前灯左→右，3D 却右→左。两处根因都在 `Case`：① 四段的 `z` 从 `-totalBar/2` 递增分配，而 `group` 绕 Y 转 -90° 后 internal **z 增大 = 屏幕左移**，锚点 0（物理最左）被放到了最右；改为 `z` 从 `+totalBar/2` 递减。② 灯条纹理原来按 canvas 横轴（256×8）画渐变，但 box 的 ±y 面 **u 沿 6 mm 高、v 沿灯条宽度**，颜色全挤在 6 mm 里，正面看每段只是个纯色块（「只分了 4 段」的观感来源）；改成 8×256 竖条、按 21 锚点等宽分格（段内 5/5/5/6 格，格间 1–2 px 羽化），与固件「21 锚点 + 99 镜像从灯 = 120 颗灯珠均光成 4 段」的实际排布一致。已用 mock 探针帧（anchor 0 纯白、其余全黑）确认白点落在灯条最左端；typecheck / oxlint(0) / vitest 22 全绿。
 - **上述修正的 USB 真机复验（2026-12-02 23:29，69.1.0，effect 43「一呼百应」，回读 31 fps）**：GUI 用 debug + `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`，页面内 30 ms 采样 `currentLiveFrame()` 的 21 锚点亮度（2160 帧，444 帧点亮）。按最左键后**最先亮的是 anchor 0/1（`0x2D` 索引 109/110），随后最左亮锚点索引 0 → 4 → 8 → 11 → 16 → 18 向右推进**，屏幕前灯条同步从最左端起点亮 —— 回读索引顺序 = VIA 坐标从左到右，渲染方向与颗粒度均与真机一致。**结论：`0x2D` 的 109–129 就是物理左→右，不要在前端翻转锚点顺序。**
 - **回读帧率优化（2026-12-02 深夜，USB 真机 69.1.0）**：旧实现 `sleep(120 ms)` + 整帧 64–73 ms → 实测 5–7 fps。改成绝对节拍（33 ms 周期，读帧耗时算在周期内，失败翻倍退让到 500 ms）+ `Session::read_all_led_colors_pipelined(8)`（先发 8 个 `0x2D` 查询再按序收，逐包校验回显 `start`/`count`，错位整帧作废并清在途响应）。**20 s 实测 607 帧 = 30.3 fps、0 失败，单帧中位 25.6 ms / 最慢 31.9 ms**（原来整帧 73 ms，单帧上限 13.7 fps）。**GUI 端到端已复验**：release（`custom-protocol`）连真机，CDP 读徽章连续 9 s 为 30/31 fps。复测：`cargo run --release -p nut108-cli --example readback_bench`。CLI `colors` 仍走一包一发一收；2.4G 仍窗口 1 + 1 Hz。
-- **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、30 fps 回读连跑数小时对固件主循环的影响、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/cdp.mjs`，release 构建须带 `--features tauri,custom-protocol`（否则会去连 dev server）。
+- **真机仍未验**：律动与键盘是否同一拍、暂停/停止/切歌/断连/最小化无残影、CPU 与 3D 帧率、30 fps 回读连跑数小时对固件主循环的影响、2.4G 回读 1 Hz 下的写事务并发。固件私有「拾音灯」（`MUS_CUT`）主机无模式读写通道；采样 8 次 `0x2D` 锚点恒为 `[10,0,10]`、键区全黑，无法靠回读镜像，只能另做主机侧示意。真机 GUI 用 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` + `tools/ui/cdp.mjs`，release 构建须带 `--features tauri,custom-protocol`（否则会去连 dev server）。
 
 ## 0.6 UI / 显示 / 文案修整（2026-12-03，无协议改动）
 
@@ -176,7 +176,7 @@
 | 文案 | 去开发口吻（「不会残留旧控件」「索引与推流一致」等）；「去白 desat」→「去饱和 desat」；「恢复默认应用设置」→「重置律动与自启」；「键」→「键位」、「矩阵」→「矩阵槽位」 |
 | 清理 | 删除 `pages/*`（5 个文件）、`components/Shell.tsx`、`components/PaneShell.tsx`——完整死代码闭环，删后 `tsc` 直接通过，净 -2300 行；新增 `components/WriteWarning.tsx` 把每个确认框重复的整段官方页面提示收成一行可展开 |
 
-**门禁（当时口径；当前 vitest 35）**：`tsc --noEmit`、oxlint(0)、vitest 22、`vite build` 通过；`tools/ui-smoke.mjs` **59/59**。
+**门禁（当时口径；当前 vitest 35）**：`tsc --noEmit`、oxlint(0)、vitest 22、`vite build` 通过；`tools/ui/ui-smoke.mjs` **59/59**。
 **未验**：本轮视觉改动没有真机复核（用户明确这一轮不做验收）。
 **别踩**：冒烟断言弹窗文本用 `textContent`，`<details>` 收起时内容仍在 DOM；改成 `innerText` 会挂。
 
@@ -187,7 +187,7 @@
 
 | 层 | 改动 |
 |---|---|
-| 资产 | 新增 `firmware/`：`update.bin`（正式版 69.2.1，69 692 B）、`stock.bin`（原厂，70 796 B）、`manifest.json`；`tools/sync-firmware.mjs` 只同步**正式版**（本地 dist 优先，缺了从 GitHub `/releases/latest` 下载并复核 `SHA256SUMS.txt`），`--check` 已进 CI |
+| 资产 | 新增 `firmware/`：`update.bin`（正式版 69.2.1，69 692 B）、`stock.bin`（原厂，70 796 B）、`manifest.json`；`tools/firmware/sync-firmware.mjs` 只同步**正式版**（本地 dist 优先，缺了从 GitHub `/releases/latest` 下载并复核 `SHA256SUMS.txt`），`--check` 已进 CI |
 | dfu crate | `catalog.rs`：编译期 `include_bytes!` 两份固件与清单；`catalog()` / `resolve(id)`；`NUT108_FIRMWARE_DIR` 可整份改用外部目录，**哈希不符直接报错，不静默回退** |
 | daemon | `firmware_catalog`（纯本地，不开设备）、`dfu_install { target: update\|stock, confirmed }`（目录解析 → 哈希复核 → 同一套页擦写）；未确认的拒绝发生在打开 USB 之前 |
 | app / CLI | 桥接转发两条命令；CLI 增 `dfu catalog` / `dfu install <update\|stock> --yes`（无 `--yes` 时纯本地拒绝） |
@@ -195,8 +195,8 @@
 | 版本检测 | `lib/firmwareVersion.ts`（semver + `rcN` 数值比较）+ `api/github.ts`（`/releases` 取 tag，30 min sessionStorage 缓存，CSP 只放开 `api.github.com`）；设备 `69.x` 旧于「内置/远端取高」时面板出「可更新到 X」并弹一次 Toast；**原厂固件不检测**；内置与远端都只认正式版（rc 不算目标，设备停在 rc 会提示刷正式版） |
 
 **门禁**：`cargo test --workspace`、`clippy --all-features -D warnings`、`fmt --check`、
-`node tools/sync-firmware.mjs --check`、`tsc`、oxlint、vitest 62、`vite build`、
-`tools/ui-smoke.mjs` **65/65**（新增 11 条 DFU 断言：一键更新可用性、危险确认、结果行、
+`node tools/firmware/sync-firmware.mjs --check`、`tsc`、oxlint、vitest 62、`vite build`、
+`tools/ui/ui-smoke.mjs` **65/65**（新增 11 条 DFU 断言：一键更新可用性、危险确认、结果行、
 高级折叠、确认词放行）。
 
 **未验**：内置固件的真机刷写（本轮只跑 mock 与目录/CLI 校验）。刷第一台真机时按
@@ -401,17 +401,17 @@ node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci
 
 ```bash
 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/debug/nut108-app.exe &
-CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/cdp-shot.mjs out.png 9223
+CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/ui/cdp-shot.mjs out.png 9223
 ```
 
-**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui-smoke.mjs` 共 **59 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui/ui-smoke.mjs` 共 **59 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
 
 ```bash
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
   --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
 CHROME_PID=$!
-node tools/ui-smoke.mjs 9224 .workbuddy     # 59 项断言，含「取消路径零写命令」
+node tools/ui/ui-smoke.mjs 9224 .workbuddy     # 59 项断言，含「取消路径零写命令」
 kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
 ```
 
@@ -428,7 +428,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | runtime | `actor.rs` | `Request::ApplyProfile`、`RuntimeClient::apply_profile`、`take_events()` |
 | CLI | `main.rs` | `profile` 全套子命令、`--portable`、应用前自动备份、`resolve_profile`（id 或唯一名称） |
 | app | `state.rs` / `commands.rs` / `lib.rs` / `main.rs` | `AppState`（会话/方案/布局/便携/律动）、31 个命令（M4 历史口径；当前 `commands.rs` 有 44 个 `#[tauri::command]`）、7 类事件、单实例、托盘（显示/退出）、关窗隐藏到托盘 |
-| app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`scripts/gen_icons.py` 可重生成） |
+| app | `tauri.conf.json` / `capabilities/default.json` / `icons/` / `build.rs` | 窗口 1280×800（最小 1100×720）、CSP、`core:default`、占位图标（`tools/gen/gen_icons.py` 可重生成） |
 | web | `api/` `store/` `components/` `lib/` | Tauri 客户端 + 浏览器 mock、Zustand 设备快照与草稿、全局确认框、四页面、3D/2D 共用布局（**M4 历史口径**：四页面；当前为单页工作台，见 §1 与 `ui-skeleton.md` §9） |
 | web | `eslint`→`oxlint`、`vitest` | lint 与单测门禁（原 typescript-eslint 不支持 TS 7） |
 | CI | `.github/workflows/ci.yml` | rust job 先构建 `web/dist`；clippy `--all-features`；web job 加 lint/test |
@@ -440,7 +440,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
 | Profile 应用后全量读回 + 真机回归整层改键与 RGB（M4 当时写通道 3，现为记录 0） | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
-| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 59/59 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 59/59 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
@@ -543,7 +543,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **exe 必须显式声明 Windows 子系统**：`main.rs` 顶部 `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`，否则 release 双击会先弹 cmd 控制台窗口。验证：PE 头 `e_lfanew+0x5C` 的 Subsystem，`2`=GUI、`3`=console。
 - **`custom-protocol` feature 决定「真打包」还是「连 dev server」**：`tauri::is_dev()` 的实现就是 `!cfg!(feature = "custom-protocol")`；不开它时 `generate_context!` 固定用 `devUrl`、`tauri-build` 也跳过嵌入 `web/dist`，于是 `--release` 出来的 exe 双击后仍去连 `localhost:1420`（本机常驻 Vite 时看不出问题，换机器/关掉 dev server 就是白屏 + `asset not found: index.html`）。2026-11-30 实测踩到，现已在 app crate 加 `custom-protocol = ["tauri?/custom-protocol"]`，release 用 `--features tauri,custom-protocol`。CDP 查 `location.href` 是 `http://tauri.localhost/` 才算打包正确。`tauri build` 会自动加这个 feature（实测 exe 13.46 MB），但手写 `cargo build` 时必须自己带。
 - **`tauri-plugin-dialog` 默认 feature 会撞 gtk**：默认开 `gtk3` 让 `rfd` 依赖 `gtk-sys 0.18`，而 `tauri 2.13` 用 `gtk 0.19`，两者都声明 `links = "gtk-3"` → cargo 解析直接失败（报「only one package may specify the same links value」）。v0.1 只发 Windows，用 `default-features = false` 即可；真要在 Linux 用，再开 `xdg-portal`。
-- **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
+- **GUI 独占时 CLI 不能碰设备**：`nut108 profile save` 等写盘命令也要先开设备，一样报 `device-busy`。要代用户在 GUI 里保存方案，走 CDP 点击（`tools/ui/cdp.mjs` 的 `evaluate`）+ React 受控 input 要用 `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set` 触发 `input` 事件才生效。
 - **方案会固化当时的错误**：改键改错后存了方案，错误就跟着方案复制到每次应用。改错键要先恢复设备 → 重存方案 → 才能应用。恢复路径见 `baseline/m1b-results.md` §11.3。
 - **律动采集不能和 HID 发送同线程**：WASAPI 回环缓冲只有几十 ms，`stream_frame` 单帧约 5 ms，debug 下 FFT 又慢，主线程一忙就覆盖丢样。现在 `nut108 rhythm` 用独立 `nut108-audio` 线程持续读，主线程只发 HID，队列满时丢帧不阻塞采集。实测 debug 只有 4–27 fps，**release 才稳定 29.6–29.9 fps**。
 - **`PollingShared` 的 buffer 不能照默认 10 ms**：调试构建会被调度抖动打穿；`wasapi.rs` 固定至少 50 ms（`default_period.max(500_000)`）。改小前先跑 60 s 看 `采集样本/s` 是否接近 96 k（48 kHz 双声道）。

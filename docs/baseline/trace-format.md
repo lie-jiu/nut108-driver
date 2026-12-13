@@ -80,7 +80,7 @@ fixtures/traces/
 ## 3.1 对拍
 
 ```bash
-python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
+python tools/gen/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
   fixtures/traces/hidapi-m1b.jsonl --ignore-cmd 0x21
 ```
 

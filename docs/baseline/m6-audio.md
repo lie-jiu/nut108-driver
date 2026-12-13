@@ -32,7 +32,7 @@
 ## 3. fixture（不是运行时自产）
 
 - `fixtures/audio/engine-vectors.f32le`：5600 帧、48 kHz、双声道固定 PCM（44 KB）。
-- `fixtures/audio/engine-vectors.json`：3 帧期望 `bands/levels/colors`，由 `scripts/gen_audio_fixture.py` 的 numpy 实现生成。
+- `fixtures/audio/engine-vectors.json`：3 帧期望 `bands/levels/colors`，由 `tools/gen/gen_audio_fixture.py` 的 numpy 实现生成。
 - 参考实现独立于 Rust：同一份第六版公式、`np.fft.rfft`、`np.hanning`、`np.percentile`、`colorsys`。
 - 测试按 10 ms 块喂入，覆盖攒窗 + 1600 hop；容差 `0.01 + 2%`，电平 ±1，RGB 每通道 ≤1。
 

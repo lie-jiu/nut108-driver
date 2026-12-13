@@ -8,7 +8,7 @@
   3. signalrgb.c           @ 同上（signalrgb_led_map / signalrgb_key_anchor / key_rank / anchor_key_count）
 
 用法：
-  python scripts/gen_layout_fixture.py \
+  python tools/gen/gen_layout_fixture.py \
       --via nut108-via-v3.json \
       --led nut108_keyboard.json \
       --signalrgb signalrgb.c \

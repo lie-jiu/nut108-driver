@@ -4,7 +4,7 @@
  *   cd web && pnpm dev                                   # vite 在 1420
  *   chrome --headless=new --disable-gpu \
  *     --remote-debugging-port=9224 --window-size=1440,920 about:blank &
- *   node tools/font-coverage.mjs 9224                     # 顺带截图到 .screenshots/font-coverage.png
+ *   node tools/ui/font-coverage.mjs 9224                     # 顺带截图到 .screenshots/font-coverage.png
  *
  * 判定逻辑：
  * - 子集字符集来自 `web/src/fonts/static-glyphs.txt`（构建字体时用的同一份清单）；
@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { connect, sleep } from "./cdp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "..");
+const ROOT = path.resolve(HERE, "..", "..");
 const port = process.argv[2] ?? "9224";
 const base = process.env.SMOKE_BASE_URL ?? "http://localhost:1420";
 const shotPath = path.join(ROOT, ".screenshots", "font-coverage.png");

@@ -2,7 +2,7 @@
 
 > 更新：2026-12-02。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
-> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](../ui-skeleton.md) §9。`tools/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](../HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
+> 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](../ui-skeleton.md) §9。`tools/ui/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](../HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
 >
@@ -29,8 +29,8 @@
 | M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.23 MiB）、便携 exe 12.98 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
 | M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；单页工作台底栏 `rhythm` 模式（后台线程 + 1 s 状态事件，托盘退出/断开才停，关窗只隐藏）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
-| M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(35)/build、UI 冒烟通过（脚本现 59 项断言，以 `tools/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
-| 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui-smoke.mjs` 59 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 35 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
+| M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(35)/build、UI 冒烟通过（脚本现 59 项断言，以 `tools/ui/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
+| 单页键盘工作台重构（2026-12-02 追加，M4 UI 范畴） | ☑ 代码完成 / UI 冒烟通过（mock 设备） | 启动即渲染 3D 键盘，未连接用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏 + 底部常驻灯效栏 + 右侧检查器/设置抽屉 + 宏抽屉/确认/Toast 叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除。`useWorkspace` 管本机 UI 偏好、选中键、灯效模式与 RGB 草稿，与设备数据的 `store/app.ts` 分离；灯效模式互斥、动态分组折叠、方向键装饰灯只在底栏弹层操作。`tools/ui/ui-smoke.mjs` 59 项断言覆盖单一主视图、选中键/草稿/确认/零写/读回、灯效互斥与折叠、宏抽屉覆盖、设置五分区、自启保存、律动启停、断连不空白；web vitest 35 项，数量以脚本/门禁输出为准。**未验**：真机 GUI 交互与叠层布局复核 |
 | M8 v0.3 DFU | ☑ 代码完成 / 真机验收通过（2026-12-02） | `nut108-dfu`：WB32 私有命令层（`GET_INFO`/`ERASE`/`WRITE_PAGE`/`READ`/`RESET`）、nusb 传输、SHA-256 镜像校验、整片备份（bin+json 元数据）、页擦写+读回校验、复位等待重枚举；CLI `nut108 dfu status\|info\|backup\|flash\|restore\|reset\|keyboot\|restore-esc`。真机：备份 256 KiB（`bc65304c…`）→ 与官方工具读回哈希一致 → 刷 69.0.3（268 页/5.3 s）→ 重枚举 → 整片恢复（1024 页/13.7 s）→ `keymap diff` 5 层 0 差异。离线 30 项单测。固件扩展调研完成 + 固件 69.1.0 已刷机验证（0x2D/0x2E 全通过），**驱动侧已接入（CLI `status`/`colors`、GUI 连接徽章与只读读色，当时冒烟 52/52）** |
 
 | UI 可读性与文案修整（2026-12-03 追加，M4 UI 范畴） | ☑ 代码完成 / 离线门禁通过 | 修正 6 处显示错误（方案时间按 UTC 截断、层号 0/1 基混用、宏条数硬编码、指向已移除热区的提示、设备效果裸数字、顶栏「未连接」重复）；`--faint` 对比度 3.3:1 → 4.6:1 并上调灯效栏字号；单色常亮 3 块不再空一列，律动栏 248 → 288px 且 desat 移入「频谱塑形」；色相/饱和度/亮度滑条改渐变（Mantine 9 的 `::before` 会盖掉 `styles.track`，只能覆盖 CSS）；输入框与下拉面板边框 0.14 → 0.22、focus 用 accent；确认框官方页面提示收成可折叠 `WriteWarning`；删除 `pages/*`、`Shell.tsx`、`PaneShell.tsx` 死代码（净 -2300 行）。`tsc` / oxlint(0) / vitest 35 / build 通过，冒烟 **59/59**。**未验**：真机视觉复核 |
@@ -122,7 +122,7 @@
 - 键位导出：[tools/nut108_via_dump.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_via_dump.py)
 - 刷机参考：[tools/nut108_flash.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_flash.py)
 
-`nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当前 `prototypes/python/` 只是历史骨架，不是完整协议真相来源。
+`nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当前 `docs/archive/python-prototype/` 只是历史骨架，不是完整协议真相来源。
 
 固定固件 commit 的协议文档确认：**130 颗逻辑灯 = 109 颗按键灯 + 21 颗侧灯锚点**；而 RGB record 使用 147 个矩阵槽位。两者不是同一套索引，必须分别建模。
 
@@ -250,7 +250,7 @@ nut108-driver/
     layout/             147 矩阵槽位 → 130 逻辑灯 → 109 键的映射与不变量
     profiles/           官方配置方案 JSON 样本
     audio/              v0.2 固定 PCM 与期望输出
-  prototypes/python/   历史骨架；不再扩展
+  docs/archive/python-prototype/   历史骨架；不再扩展
   THIRD_PARTY_NOTICES  VIA/前端/3D 依赖与资产来源
   docs/
     baseline/           官方功能事实、页面哈希、来源与不提交官方产物的说明
@@ -832,7 +832,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 6. 建 `THIRD_PARTY_NOTICES`，先记录 VIA App GPL-3.0 复用边界；不复用来源不明的品牌素材，也不把官方 Web Driver 资源当 GPL 资产。
 7. 固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本，与固件 commit 一并写入 `docs/baseline/sources.md`。
 
-> 已于 2026-11-28 完成：`prototypes/python/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。
+> 已于 2026-11-28 完成：`docs/archive/python-prototype/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。
 
 ### 14.2 M0 落地记录（2026-11-29）
 
@@ -872,7 +872,7 @@ MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable /
 | 写帧格式修正 | hidapi 必须写 **33 字节**（首字节 `0x00` 作 report id）；只写 32 字节时固件命令号错位、回 `0xFF` | `crates/nut108-runtime/src/hid.rs` |
 | 键位读取 | 5 层 × 147 单元，11 包/层（28 字节分块） | `nut108 keymap dump` |
 | 键位写入 | 用备份 `--force` 重写第 0 层，读回 diff=0；全 5 层仍与备份一致 | `nut108 keymap apply/diff` |
-| 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`scripts/gen_keycode_table.py` |
+| 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`tools/gen/gen_keycode_table.py` |
 | 备份格式 | `nut108.keymap/1`：`{schema, device, layers: [[键码名 ×147] ×N]}` | `nut108-cli` |
 | 拔插恢复 | `rgb fill` 写入中拔线报 transport error + 退出码 1；拔线态 probe 未找到设备；插回后能力/5 层键位/宏/灯效全一致 | `nut108 probe/keymap diff/rgb dump` |
 | 真机租约 | 并发 `keymap dump` + `probe`：后者退出码 1、报 `device-busy`；释放后恢复 | `nut108-runtime::lease` |

@@ -75,7 +75,7 @@ PYTHON=/c/Users/liejiu/.workbuddy/binaries/python/envs/default/Scripts/python.ex
 | `web/scripts/extract-font-chars.mjs` | 字符抽取（无依赖状态机，不引 TS 编译器） |
 | `web/scripts/subset_font.py` | 实例化 + 裁剪 |
 | `web/scripts/build-font-subset.mjs` | 一条命令串起两步 + Python 探测 |
-| `tools/font-coverage.mjs` | 构建后真机 UI 覆盖率校验（见 §5） |
+| `tools/ui/font-coverage.mjs` | 构建后真机 UI 覆盖率校验（见 §5） |
 | `web/.cache/fonts/` | 源字体缓存，**不入库** |
 
 `web/src/styles/fonts.css`（新增，被 `main.tsx` 引入）：
@@ -136,7 +136,7 @@ CI 的 `--frozen-lockfile` 仍成立），并新增 `font:chars` / `font:build` 
    **2026-12-10 提示**：新增「贪吃蛇」上下文后 `static-glyphs.txt` 已到 783 字符（含「贪 / 吃 / 蛇」），
    但本机没有 fontTools，`web/src/fonts/*.woff2` 还没重跑 `pnpm font:build`——在补跑之前，
    这几个新字会回退到系统字体（Windows 雅黑 / Linux Noto Sans CJK），不会出现豆腐块。
-2. **界面级**：`tools/font-coverage.mjs` 起 `vite preview` + headless Chrome，
+2. **界面级**：`tools/ui/font-coverage.mjs` 起 `vite preview` + headless Chrome，
    遍历 9 个模式与设置抽屉各页，收集 `document.body.innerText`，
    把每个字分成「子集命中 / 运行时数据 / 意外缺失」三类，有第三类即退出码 1。
 
@@ -144,7 +144,7 @@ CI 的 `--frozen-lockfile` 仍成立），并新增 `font:chars` / `font:build` 
 cd web && ./node_modules/.bin/vite preview --port 4173 &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu \
   --remote-debugging-port=9225 --window-size=1440,920 about:blank &
-SMOKE_BASE_URL=http://127.0.0.1:4173 node ../tools/font-coverage.mjs 9225
+SMOKE_BASE_URL=http://127.0.0.1:4173 node ../tools/ui/font-coverage.mjs 9225
 ```
 
 2026-12-06 实跑结果：

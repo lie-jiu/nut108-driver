@@ -151,7 +151,7 @@ App
 **Tauri events（Rust → JS）**：`device-state-changed`（快照 + `revision`）/ `keymap-updated` / `lighting-updated` / `rgb-updated` / `write-progress`（`stage` + `status` + `detail`）/ `write-failed`（`stage`、`message`、`may_have_partially_written`、`device_updated`）。
 
 规则：
-- 所有写设备动作在 JS 侧先走全局确认框（`useConfirm`），用户确认后才 `invoke` 写命令；**取消时零写命令**由 `tools/ui-smoke.mjs` 自动验证（对着 mock 设备，断言写命令调用次数为 0）。唯一例外是上色层（`apply_paint_layer`，固件 69.2.0+ `0x2F`）：它是所见即所得的编辑图层，点键即涂色、250 ms 防抖后直接下发，不弹确认；真正写 EEPROM 的「写入 147 格」仍走确认框。
+- 所有写设备动作在 JS 侧先走全局确认框（`useConfirm`），用户确认后才 `invoke` 写命令；**取消时零写命令**由 `tools/ui/ui-smoke.mjs` 自动验证（对着 mock 设备，断言写命令调用次数为 0）。唯一例外是上色层（`apply_paint_layer`，固件 69.2.0+ `0x2F`）：它是所见即所得的编辑图层，点键即涂色、250 ms 防抖后直接下发，不弹确认；真正写 EEPROM 的「写入 147 格」仍走确认框。
 - 确认框正文必须带官方页面占用说明（`WEBHID_WARNING`）：WebHID 句柄不参与文件租约，两边同写会互相覆盖。
 - `write-progress` 必带 `stage`，UI 据此决定能否关闭窗口、是否提示「可能部分写入」。
 - `write-failed` / `ApplyOutcome.report` 带 `failed_stage`、`may_have_partially_written`，分别对应「保留现场」「重读」「仅重试落盘」三种动作。
@@ -350,12 +350,12 @@ cargo clippy -p nut108-app --features tauri --all-targets
 # 冒烟（73 项；安全断言：写前确认 + 取消零写）
 cd web && pnpm dev &
 chrome --headless=new --disable-gpu --remote-debugging-port=9224 about:blank &
-node tools/ui-smoke.mjs 9224 .workbuddy
+node tools/ui/ui-smoke.mjs 9224 .workbuddy
 
 # 四视口截图 + 横向溢出
-node tools/ui-shot.mjs 1440x900 out/1440.png "http://localhost:1420/?view=2d"
-node tools/ui-shot.mjs 1024x768 out/1024.png "http://localhost:1420/?view=2d"
-node tools/ui-shot.mjs 375x820  out/375.png  "http://localhost:1420/?view=2d"
+node tools/ui/ui-shot.mjs 1440x900 out/1440.png "http://localhost:1420/?view=2d"
+node tools/ui/ui-shot.mjs 1024x768 out/1024.png "http://localhost:1420/?view=2d"
+node tools/ui/ui-shot.mjs 375x820  out/375.png  "http://localhost:1420/?view=2d"
 ```
 
 ### 10.5 上色页交互（2026-12-06）

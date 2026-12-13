@@ -1,6 +1,6 @@
 //! 内置固件目录：界面「一键更新 / 一键还原官方固件」的数据源。
 //!
-//! 两份固件（[`UPDATE`]、[`STOCK`]）与清单由 `tools/sync-firmware.mjs` 从
+//! 两份固件（[`UPDATE`]、[`STOCK`]）与清单由 `tools/firmware/sync-firmware.mjs` 从
 //! `nut108-signalrgb` 同步到仓库根的 `firmware/`，编译期 `include_bytes!` 进
 //! `nut108d.exe`。这样即使用户机器上没有固件仓库、也没有网络，一键流程照样可用。
 //!
@@ -241,7 +241,8 @@ fn entry_from_bundled(raw: &ManifestEntry) -> Entry {
             raw.size
         )),
         Some(bytes) if sha256_hex(bytes) != raw.sha256.to_ascii_lowercase() => Some(
-            "内置固件哈希与清单不符（仓库资产被改动过）；请重跑 tools/sync-firmware.mjs".into(),
+            "内置固件哈希与清单不符（仓库资产被改动过）；请重跑 tools/firmware/sync-firmware.mjs"
+                .into(),
         ),
         // 哈希自洽不等于「这是一份固件」：同步脚本曾把 HTTP 错误页存成 update.bin，
         // 那种文件长度和哈希都能对上清单，只有向量表能识破。

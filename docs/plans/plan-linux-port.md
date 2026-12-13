@@ -383,7 +383,7 @@ park_until_shutdown(&daemon);                       // 不再无条件 park_fore
 现状：前端**完全拿不到平台信息**（`web/src` 里没有任何 platform 判断）。最省事的做法不是引 `plugin-os`，而是：
 
 - `service/bootstrap.rs::BootstrapReply` 增加 `pub platform: String`（`std::env::consts::OS`），随启动一次性返回；
-- `web/src/types`（或 `store/app.ts` 里 `Bootstrap` 类型定义）补字段；`web/src/api/mock.ts:442` 的 `get_bootstrap` **必须同步补** `platform`，否则 `tools/ui-smoke.mjs` 的 59 项冒烟会因字段缺失走错分支；
+- `web/src/types`（或 `store/app.ts` 里 `Bootstrap` 类型定义）补字段；`web/src/api/mock.ts:442` 的 `get_bootstrap` **必须同步补** `platform`，否则 `tools/ui/ui-smoke.mjs` 的 59 项冒烟会因字段缺失走错分支；
 - `web/src` 在 bootstrap 响应里读 `platform`，`SettingsDrawer.tsx` 的 `:256` / `:329` / `:334` 三处文案按 `platform === "windows"` 切；
 - 权限说明块 Linux 版改写为"规则文件路径 + 重新加载命令"。
 

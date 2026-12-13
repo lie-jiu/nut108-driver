@@ -2,7 +2,7 @@
 
 本目录分三层：**根目录放还在维护的活文档**，`baseline/` 放协议基线与真机验收，`plans/` 放已执行的计划与调研（只作决策溯源），`releases/` 按版本收发布说明。
 
-> 2026-12-13 重新分目录：原先平铺在 `docs/` 下的 `plan.md`、`plan-*.md`、`ui-rebuild-plan.md`、`design-refresh-*.md`、`performance-optimization-plan.md`、`linux-port-research.md` 移入 `plans/`，`release-notes-*.md` 移入 `releases/`。活文档正文里仍直接写成 `plan.md`、`release-notes-0.x.y.md` 的引用，按这个对应关系去找即可；所有相对链接已改到新位置。
+> 2026-12-13 重新分目录：原先平铺在 `docs/` 下的 `plan.md`、`plan-*.md`、`ui-rebuild-plan.md`、`design-refresh-*.md`、`performance-optimization-plan.md`、`linux-port-research.md` 移入 `plans/`，`release-notes-*.md` 移入 `releases/`，`prototypes/python` 归档到 `archive/python-prototype/`。活文档正文里仍直接写成 `plan.md`、`release-notes-0.x.y.md` 的引用，按这个对应关系去找即可；所有相对链接已改到新位置。
 
 ## 活文档（改代码时同步改）
 
@@ -70,3 +70,9 @@
 | [diagrams/profile-apply.svg](diagrams/profile-apply.svg) | 方案应用的单事务分阶段流程 |
 | [diagrams/write-transaction.svg](diagrams/write-transaction.svg) | 写事务状态机 |
 | [mockups/keymap.html](mockups/keymap.html) | 改键页线框（浏览器直接打开） |
+
+## archive/ — 归档代码
+
+| 目录 | 内容 |
+|---|---|
+| [python-prototype/](archive/python-prototype/README.md) | 驱动最早期的 Python 骨架：律动参数与 `0x21`–`0x29` 分包条目可参考，**不可运行**，不再演进 |

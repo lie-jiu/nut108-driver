@@ -4,7 +4,7 @@
  *   cd web && pnpm dev                                   # vite 在 1420
  *   chrome --headless=new --disable-gpu \
  *     --remote-debugging-port=9224 --window-size=1440,920 about:blank &
- *   node tools/ui-smoke.mjs 9224 .workbuddy
+ *   node tools/ui/ui-smoke.mjs 9224 .workbuddy
  *   kill %2                                               # 按 PID 收尾，别 taskkill /IM chrome.exe
  *
  * 覆盖分组：启动 / 导航 / 改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机 / 设置 / 断开。

@@ -64,7 +64,7 @@ VIA 定义（@ `6925aee`，未变）：
 | `rubato` | crates.io `rubato` | 5.1.0（MIT） | 直接依赖；`Async::new_poly` + `FixedAsync::Output`，输出块 = 分析 hop |
 | `realfft` | crates.io `realfft` | 3.5.1（MIT OR Apache-2.0） | 直接依赖；2048 点 Hann 窗实数 FFT |
 | 算法基准 | 固件 `tools/nut108_stream.py::eff_audio()` @ `710da0d5` | — | 第六版参数与顺序；Rust 实现见 `crates/nut108-audio/src/analysis.rs` |
-| fixture 参考 | `scripts/gen_audio_fixture.py` | 2026-12-01 | numpy 独立实现，输出 `fixtures/audio/engine-vectors.{json,f32le}`；不由 Rust 生成 |
+| fixture 参考 | `tools/gen/gen_audio_fixture.py` | 2026-12-01 | numpy 独立实现，输出 `fixtures/audio/engine-vectors.{json,f32le}`；不由 Rust 生成 |
 
 GitHub 搜索结论：没有可直接复用的「NUT108 21 段 + 0x2A/0x2B」现成仓库；可复用的是底层
 WASAPI 绑定、重采样与 FFT 库。`cpal` / Cap / screenpipe 的 loopback 代码仅作错误处理与

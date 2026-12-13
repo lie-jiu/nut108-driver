@@ -1,5 +1,5 @@
 // 通过 CDP 在真实 Chrome 里跑官方 WebHID 抓包。
-// 用法：node tools/webhid-cdp-capture.mjs <ws-url> <out-file>
+// 用法：node tools/research/webhid-cdp-capture.mjs <ws-url> <out-file>
 // 只读：只发查询命令（0x01/0x11/0x0C/0x0D/0x28/0x21 + 0x12 分块），不写设备。
 
 import { writeFileSync } from "node:fs";

@@ -65,7 +65,7 @@ nut108 keymap diff keymap-before.json
 
 ## 5. 官方 WebHID 同包对拍
 
-用 `tools/webhid-cdp-capture.mjs` 在真实 Chrome 里通过 CDP 调 WebHID 抓包
+用 `tools/research/webhid-cdp-capture.mjs` 在真实 Chrome 里通过 CDP 调 WebHID 抓包
 （`requestDevice` 一次授权后，后续 `getDevices()` 直接复用）。产物：
 
 - 官方侧：`fixtures/traces/webhid-m1b.jsonl`（17 tx + 17 rx）
@@ -75,7 +75,7 @@ nut108 keymap diff keymap-before.json
 两侧握手次数不同不影响判定。
 
 ```bash
-python scripts/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
+python tools/gen/compare_traces.py fixtures/traces/webhid-m1b.jsonl \
   fixtures/traces/hidapi-m1b.jsonl --ignore-cmd 0x21
 # 结论：16 个事务逐字节一致
 ```
@@ -246,7 +246,7 @@ revision 只按 2→3→4 推进，没有反复闪断；重连后 `probe` 读数
 ## 10. M4 真机验证（2026-11-29 20:19–20:43）
 
 环境：Windows，debug 构建（`nut108-app` / `nut108`），GUI 窗口加载 vite dev（1420），
-通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` + `tools/cdp-shot.mjs` 观察窗口。
+通过 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` + `tools/ui/cdp-shot.mjs` 观察窗口。
 键盘 USB 有线连接，固件与 §1 相同。**没有做任何 GUI 点击写入**；写入全部走 CLI。
 
 ### 10.1 GUI 只读冒烟

@@ -28,7 +28,7 @@
 | 打包命令 | `docs/releases/release-notes-0.3.0.md §10` | `tauri build --bundles msi --ci -f tauri,custom-protocol` 已出 MSI + 便携 exe，内嵌校验通过 | 原样搬到 CI（CI 的 pnpm 正常，无需本机 `--config` 覆盖） |
 | 版本锚点 | `Cargo.toml`、`crates/nut108-app/tauri.conf.json`、`web/package.json` | 三处均为 `0.3.0`；tag `v0.3.0` 已存在（指向 `316bc62`） | 作为校验输入；发版前由烈酒手动打新 tag |
 | 发布说明模板 | `docs/releases/release-notes-0.3.0.md` | 产物表、SHA256、MSI 属性、已知限制、重打记录 | Release Notes 只做摘要 + 链接，不另写内容 |
-| 交互冒烟 | `tools/ui-smoke.mjs`（59 项） | mock 设备 + CDP，覆盖单页结构、灯效互斥、零写帧、抽屉、律动 | 阶段三试跑，不阻断（见 §4） |
+| 交互冒烟 | `tools/ui/ui-smoke.mjs`（59 项） | mock 设备 + CDP，覆盖单页结构、灯效互斥、零写帧、抽屉、律动 | 阶段三试跑，不阻断（见 §4） |
 | 门禁命令权威源 | `README.md` 本地构建段、`docs/HANDOFF.md` 坑清单 | `commands.rs` 需 `--features tauri`；`custom-protocol` 必需；`generate_context!` 要 `web/dist` | 直接引用，不重抄到新文档 |
 
 ## 2. 设计原则
@@ -78,7 +78,7 @@
 |---|---|---|
 | **P0 · 门禁不动，先接构建** | `on.push.tags` + `release` job 步骤 1–8；**先不启用发布步骤** | 推测试 tag `v0.3.1-rc1`：三个门禁 job 全绿；artifact 里有 MSI、便携 exe、`SHA256SUMS.txt`；`sha256sum -c` 全 OK；便携 exe 体积约 26 MB（不是 13 MB 白屏版） |
 | **P1 · 启用发布** | 打开步骤 9a + 9，接 Release Notes | 测试 tag 生成 prerelease；无后缀 tag 生成正式 release；Release 里三个产物齐全（MSI / 便携 exe / `SHA256SUMS.txt`，`sha256sum -c` 全 OK）；页面说明指向正确的 `release-notes-*.md`；重复推同一 tag 在步骤 9a 失败且不覆盖 |
-| **P2 · 可选，不阻断** | ① `tools/ui-smoke.mjs` 进 CI：起 `pnpm dev` + headless Chrome（CDP 9224）后跑 59 项，先设为 `continue-on-error`；稳定后再转必需。② 若构建耗时成为瓶颈，再考虑把 `web/dist` 由 web job 上传 artifact 供 rust/release 下载（当前 rust job 自行 build，保持独立，不动它）。③ 若需更结构化的变更日志，可引入 `git-cliff` 生成 `RELEASE_NOTES.md`（见 §6） | 冒烟 59/59 通过且日志留档；任何一次 dist 传递改动后 `custom-protocol` 门禁仍绿 |
+| **P2 · 可选，不阻断** | ① `tools/ui/ui-smoke.mjs` 进 CI：起 `pnpm dev` + headless Chrome（CDP 9224）后跑 59 项，先设为 `continue-on-error`；稳定后再转必需。② 若构建耗时成为瓶颈，再考虑把 `web/dist` 由 web job 上传 artifact 供 rust/release 下载（当前 rust job 自行 build，保持独立，不动它）。③ 若需更结构化的变更日志，可引入 `git-cliff` 生成 `RELEASE_NOTES.md`（见 §6） | 冒烟 59/59 通过且日志留档；任何一次 dist 传递改动后 `custom-protocol` 门禁仍绿 |
 
 **明确不进 CI 的验收项**（继续走 `docs/verification-runbook.md` 人工流程）：真机键位/RGB/DFU、GUI 点击写入、托盘退出看门狗、WebGL 上下文丢失、干净 Windows 安装卸载、30 分钟律动门禁。
 

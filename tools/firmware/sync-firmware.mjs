@@ -10,11 +10,11 @@
  * 与内置固件都以正式版为准，界面不会把 rc 当成「可更新目标」。
  *
  * 用法：
- *   node tools/sync-firmware.mjs                     # 本地仓库优先，必要时从 GitHub 正式版下载
- *   node tools/sync-firmware.mjs --repo D:/fw-repo   # 指定固件仓库
- *   node tools/sync-firmware.mjs --github            # 忽略本地 dist，强制从 GitHub 正式版取
- *   node tools/sync-firmware.mjs --update path.bin   # 手工指定更新包（文件名须带版本号）
- *   node tools/sync-firmware.mjs --check             # 只校验已提交的清单与 bin 是否一致
+ *   node tools/firmware/sync-firmware.mjs                     # 本地仓库优先，必要时从 GitHub 正式版下载
+ *   node tools/firmware/sync-firmware.mjs --repo D:/fw-repo   # 指定固件仓库
+ *   node tools/firmware/sync-firmware.mjs --github            # 忽略本地 dist，强制从 GitHub 正式版取
+ *   node tools/firmware/sync-firmware.mjs --update path.bin   # 手工指定更新包（文件名须带版本号）
+ *   node tools/firmware/sync-firmware.mjs --check             # 只校验已提交的清单与 bin 是否一致
  *
  * 取包规则（按优先级）：
  *   1. `--update <file>`；
@@ -44,7 +44,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const outDir = join(root, "firmware");
 const manifestPath = join(outDir, "manifest.json");
 const REPO_SLUG = "lie-jiu/nut108-signalrgb";
@@ -264,7 +264,7 @@ function buildManifest(update, stock) {
     schema: "nut108.firmware-catalog/1",
     source: "nut108-signalrgb",
     channel: "stable",
-    generated_by: "tools/sync-firmware.mjs",
+    generated_by: "tools/firmware/sync-firmware.mjs",
     generated_at: new Date().toISOString(),
     entries: [
       {
@@ -296,7 +296,7 @@ function buildManifest(update, stock) {
 /** `--check`：不联网，只验「清单 ↔ 已提交 bin」，再把本地仓库的正式版当参考。 */
 function verifyCommitted() {
   if (!existsSync(manifestPath)) {
-    throw new Error(`缺少 ${manifestPath}，先跑一次 node tools/sync-firmware.mjs`);
+    throw new Error(`缺少 ${manifestPath}，先跑一次 node tools/firmware/sync-firmware.mjs`);
   }
   const committed = JSON.parse(readFileSync(manifestPath, "utf8"));
   const problems = [];
@@ -339,7 +339,7 @@ function verifyCommitted() {
     for (const problem of problems) {
       console.error(`  - ${problem}`);
     }
-    console.error("跑 node tools/sync-firmware.mjs 后重新提交 firmware/");
+    console.error("跑 node tools/firmware/sync-firmware.mjs 后重新提交 firmware/");
     process.exitCode = 1;
     return;
   }

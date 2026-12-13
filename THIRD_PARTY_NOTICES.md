@@ -16,11 +16,11 @@
 | WB32 DFU 命令协议 | [WestberryTech/wb32-dfu-updater](https://github.com/WestberryTech/wb32-dfu-updater) @ `656f6a5`（`src_common/dfufwdevice.c`、`dfufw.c`、`config.h`） | Apache-2.0 | `crates/nut108-dfu` 按官方实现的帧布局、状态码与页刷写流程**重写为 Rust**（非逐行翻译）；保留 Apache-2.0 归属与许可声明 |
 
 `fixtures/layout/nut108-layout.json` 是从上述两份定义**派生**出来的索引映射表，
-不是原文件拷贝；生成脚本 `scripts/gen_layout_fixture.py` 一并提交，可复核。
+不是原文件拷贝；生成脚本 `tools/gen/gen_layout_fixture.py` 一并提交，可复核。
 
 ### 随包内置的固件二进制
 
-`firmware/` 下的两份 `.bin` 由 `tools/sync-firmware.mjs` 从 `nut108-signalrgb` 同步，
+`firmware/` 下的两份 `.bin` 由 `tools/firmware/sync-firmware.mjs` 从 `nut108-signalrgb` 同步，
 编译期 `include_bytes!` 嵌进 `nut108d.exe`，供界面「一键更新 / 一键还原官方固件」使用
 （细节见 `firmware/README.md`）：
 

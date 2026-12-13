@@ -23,7 +23,7 @@
 | Linux 托盘 | 新增 StatusNotifierItem + DBusMenu（`ksni`，纯 Rust / zbus，不引 GTK + libappindicator）。左键拉起界面，菜单「显示主窗口 / 状态行 / 退出」与 Windows 同文案同顺序；`--no-tray` 在 Linux 上真正生效；托盘建在 `serve()` bind 之后，第二实例不会留两个图标；会话总线连不上就降级成无图标并提示 `nut108d --stop` |
 | 服务重启 | `nut108d.service` 加 `KillMode=process`，`tray_common::spawn_ui` 在 Linux 上 `process_group(0)`。两条缺任一，`systemctl --user stop/restart nut108d` 都会把用户正开着的窗口收掉 |
 | DFU 校验 | 刷写前校验固件**向量表**：初始 SP 须落 SRAM、Reset 须落应用区且带 Thumb 位，带芯片上界时再按实际 36 KiB / 256 KiB 收紧。哈希自洽但向量表不符的包在 catalog 里直接标记不可用并写明原因，坏包走不到「确认刷写」，一个 `ERASE` 都不发 |
-| 固件同步脚本 | `tools/sync-firmware.mjs` 的 `curl` 加 `-f`（错误页不再落盘），`SHA256SUMS.txt` 由可选改为强制（缺清单 / 缺条目 / 哈希格式错一律中止），下载、本地复制、`stock.bin` 三处落盘前都查向量表 |
+| 固件同步脚本 | `tools/firmware/sync-firmware.mjs` 的 `curl` 加 `-f`（错误页不再落盘），`SHA256SUMS.txt` 由可选改为强制（缺清单 / 缺条目 / 哈希格式错一律中止），下载、本地复制、`stock.bin` 三处落盘前都查向量表 |
 | 权限 | udev 规则补 `input` 子系统的 `uaccess`，贪吃蛇读物理键不再需要 root |
 
 ## 2. 版本锚点
@@ -53,7 +53,7 @@ MSI 每次打包哈希都会变（WiX 写时间戳），以本次 `SHA256SUMS.tx
 |---|---|
 | 门禁（手动触发 run 49096680856） | ✅ `rust (stable)` / `rust (1.92.0)` / `linux` / `web` / `fixtures` 全绿；`release` job 按设计跳过 |
 | Linux 出包 | ✅ `release-linux` 成功，artifact `driver-linux` 97.3 MB（deb / rpm / AppImage） |
-| 前端（0.4.0 之后提交记录） | ✅ tsc 0 错、oxlint 0 警告、vitest 86 通过、`tools/ui-smoke.mjs` 73/73 |
+| 前端（0.4.0 之后提交记录） | ✅ tsc 0 错、oxlint 0 警告、vitest 86 通过、`tools/ui/ui-smoke.mjs` 73/73 |
 | Rust（Linux 本机） | ✅ `cargo test --workspace` 339 passed（托盘新增 8 条）、clippy workspace ✅、fmt ✅ |
 | 托盘（Arch + 会话总线） | ✅ 启动日志出现 `RegisteredStatusNotifierItem`；`dbusmenu.GetLayout` 5 项标签/顺序/灰色属性正确；`Activate` 拉起界面并握手；点「退出」走 `lifecycle::shutdown`，进程 exit 0、总线名消失 |
 | 真机（Windows） | ⚠️ 0.4.0 之后新增的贪吃蛇逐项复验尚未做 —— 见 `HANDOFF.md`，需要装 0.4.1 后手工点一遍 |

@@ -92,7 +92,7 @@ dev 构建没有 CSP（`devUrl` 是 Vite 自己发响应，Tauri 注不进头）
 | 125% 缩放下 3D 清晰度、release 占用与 5 分钟 CPU 曲线 | 未测（布局采样已过） |
 | MSI 安装范围 | perMachine（要管理员）；如要做免管理员安装，需改 WiX 模板/安装模式 |
 | MSI 语言 | en-US；中文安装界面待补语言包 |
-| 图标 | 占位图（`scripts/gen_icons.py` 生成），正式发布前替换 |
+| 图标 | 占位图（`tools/gen/gen_icons.py` 生成），正式发布前替换 |
 | WebView2 | 依赖系统自带运行时；安装包未内嵌/未做检测提示（M5 待办） |
 | 代码签名 | 无 Authenticode 签名，SmartScreen 会拦一次 |
 | 自动更新 | 未做（`tauri-plugin-updater` 计划在 M5 之后） |

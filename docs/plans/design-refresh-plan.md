@@ -340,7 +340,7 @@ pnpm build       # tsc -b && vite build
 逐条任务的做法以第 3–7 章为准。
 
 落地后又按实测反馈补了一轮：灯效栏从「固定高度 + 栏内滚动」改成「内容自适应高度」（见 §10.2 第 9 条），
-并新增 `tools/ui-shot.mjs` 用于指定视口截图与横向溢出检查。
+并新增 `tools/ui/ui-shot.mjs` 用于指定视口截图与横向溢出检查。
 
 ### 10.1 落地清单
 
@@ -376,8 +376,8 @@ pnpm test        # vitest 6 文件 33 用例全过（新增 theme.test.ts 11 例
 pnpm build       # 通过；dist 字体资源约 17 MB（Noto Sans SC 120 分片 × 400/500 两档，woff+woff2 各一份）
 
 # 截图 + 横向溢出检查（需页面带 --remote-debugging-port 跑着）
-node tools/ui-shot.mjs 1440x900 out/1440.png "http://127.0.0.1:5178/?theme=amber"
-node tools/ui-shot.mjs 375x820  out/375.png
+node tools/ui/ui-shot.mjs 1440x900 out/1440.png "http://127.0.0.1:5178/?theme=amber"
+node tools/ui/ui-shot.mjs 375x820  out/375.png
 ```
 
 | 检查 | 结果 |
@@ -413,4 +413,4 @@ node tools/ui-shot.mjs 375x820  out/375.png
 | `web/src/components/KeyboardStage.tsx` | 画布方向键导航、焦点环 |
 | `web/src/components/keyboard3d/via-keyboard.tsx` | 外壳/灯光/选中色/未连接灯条跟随主题 |
 | `web/src/components/LightingBar.tsx`、`MacroDrawer.tsx` | 符号图标换 SVG、主 CTA 结构 |
-| `tools/ui-shot.mjs` | 指定视口截图（CDP 设备模拟）+ 横向溢出检查 |
+| `tools/ui/ui-shot.mjs` | 指定视口截图（CDP 设备模拟）+ 横向溢出检查 |

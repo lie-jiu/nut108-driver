@@ -686,7 +686,7 @@ connect(pipe)
 | P4 收尾 | 关窗真退出、草稿代持、自启迁移、双 exe 打包与签名 | 关窗后任务管理器无 UI 进程；重开 ≤ 300 ms 且无 HID 读 |
 
 每阶段结束都跑：`cargo test --workspace`、`cargo clippy --all-features -- -D warnings`、
-`pnpm --dir web typecheck/lint/test/build`、`node tools/ui-smoke.mjs`，加上真机清单
+`pnpm --dir web typecheck/lint/test/build`、`node tools/ui/ui-smoke.mjs`，加上真机清单
 （连接 / 改键 / 灯效 / RGB / 宏 / 方案 / 律动 / DFU 各一次）。
 
 P2 是唯一有「不可回滚风险」的阶段（写命令走了新路径）。做法：保留 `--use-daemon=false`
