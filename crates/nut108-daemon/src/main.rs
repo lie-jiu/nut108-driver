@@ -3,7 +3,7 @@
 //! 不链接 Tauri / WebView2 / React / Three.js。持有设备会话、音乐律动、逐键上色、
 //! 配置持久化与系统托盘；界面进程只通过命名管道调它。
 //!
-//! 线程模型（见 `docs/plans/plan-dual-process.md` §4.1）：
+//! 线程模型（IPC 契约见 `nut108-ipc`；原双进程计划已清理，结论索引见 `docs/plans/README.md`）：
 //!
 //! ```text
 //! 主线程        tao 消息循环 + 托盘（不建窗口）

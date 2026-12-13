@@ -1,8 +1,8 @@
 # 文档索引
 
-本目录分三层：**根目录放还在维护的活文档**，`baseline/` 放协议基线与真机验收，`plans/` 放已执行的计划与调研（只作决策溯源），`releases/` 按版本收发布说明。
+根目录是**还在维护的活文档**，`baseline/` 是协议基线与真机验收，`plans/` 只保留总计划。
 
-> 2026-12-13 重新分目录：原先平铺在 `docs/` 下的 `plan.md`、`plan-*.md`、`ui-rebuild-plan.md`、`design-refresh-*.md`、`performance-optimization-plan.md`、`linux-port-research.md` 移入 `plans/`，`release-notes-*.md` 移入 `releases/`。活文档正文里仍直接写成 `plan.md`、`release-notes-0.x.y.md` 的引用，按这个对应关系去找即可；所有相对链接已改到新位置。同一批整理里删除了早期的 Python 原型，见文末。
+> 2026-12-13 收拢过一轮：执行期计划与非必要的发布说明已清理，原文都在 git 历史里（见 [plans/README.md](plans/README.md)）。活文档里仍写着 `plan.md` 之类旧名字的地方，按那个索引找。
 
 ## 活文档（改代码时同步改）
 
@@ -15,6 +15,7 @@
 | [fonts.md](fonts.md) | 字体子集：字符清单、抽取与 `pyftsubset` 流程 |
 | [firmware-update.md](firmware-update.md) | 内置固件的来源、同步方式与一键更新 / 还原 |
 | [verification-runbook.md](verification-runbook.md) | 真机验证流程与逐项清单 |
+| [plans/plan.md](plans/plan.md) | 决策记录（D1–D16）与里程碑口径；其他文档引用「plan.md §X」即指此文件 |
 
 ## baseline/ — 协议基线与真机验收
 
@@ -34,35 +35,6 @@
 | [linux-s0-results.md](baseline/linux-s0-results.md) | Linux S0 探针结果（hidraw 33 字节写的前提验证） |
 | [battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性调研：硬件事实与「不可行」结论 |
 
-## plans/ — 已执行的计划与调研
-
-这些文档记录**当时的判断和理由**，功能落地后不再更新；现状以代码和 `HANDOFF.md` 为准。
-
-| 文档 | 主题 |
-|---|---|
-| [plan.md](plans/plan.md) | 总实施计划：里程碑 M0–M8、状态看板、决策与工程默认 |
-| [plan-dual-process.md](plans/plan-dual-process.md) | 双进程架构：`nut108d` + 界面壳、IPC 协议、托盘归属 |
-| [plan-linux-port.md](plans/plan-linux-port.md) | Linux 移植 S0–S6 阶段与决策点 |
-| [linux-port-research.md](plans/linux-port-research.md) | Linux 移植的前期调研（hidraw、音频、打包形态） |
-| [plan-live-led-preview.md](plans/plan-live-led-preview.md) | 实时灯效预览：帧镜像与 `0x2D` 回读方案 |
-| [plan-github-actions.md](plans/plan-github-actions.md) | tag 驱动出包与发布：门禁、版本校验、产物约定 |
-| [performance-optimization-plan.md](plans/performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
-| [ui-rebuild-plan.md](plans/ui-rebuild-plan.md) | 工作台重构：结构、组件边界与迁移步骤 |
-| [design-refresh-brief.md](plans/design-refresh-brief.md) | 视觉改造需求（拍板结论） |
-| [design-refresh-plan.md](plans/design-refresh-plan.md) | 视觉改造实施记录与偏差 |
-
-## releases/ — 发布说明
-
-| 文档 | 版本 |
-|---|---|
-| [release-notes-0.4.1.md](releases/release-notes-0.4.1.md) | 0.4.1（当前） |
-| [release-notes-0.4.0.md](releases/release-notes-0.4.0.md) | 0.4.0：Linux 产物（deb / rpm / AppImage） |
-| [release-notes-0.3.3.md](releases/release-notes-0.3.3.md) | 0.3.3 |
-| [release-notes-0.3.2.md](releases/release-notes-0.3.2.md) | 0.3.2 |
-| [release-notes-0.3.1.md](releases/release-notes-0.3.1.md) | 0.3.1 |
-| [release-notes-0.3.0.md](releases/release-notes-0.3.0.md) | 0.3.0 |
-| [release-notes-0.1.0.md](releases/release-notes-0.1.0.md) | 0.1.0 |
-
 ## 图与线框
 
 | 资源 | 用途 |
@@ -70,6 +42,10 @@
 | [diagrams/profile-apply.svg](diagrams/profile-apply.svg) | 方案应用的单事务分阶段流程 |
 | [diagrams/write-transaction.svg](diagrams/write-transaction.svg) | 写事务状态机 |
 | [mockups/keymap.html](mockups/keymap.html) | 改键页线框（浏览器直接打开） |
+
+## 发布内容不进仓库
+
+版本更新说明**只写在 GitHub Release 正文**（由 `.github/workflows/ci.yml` 从 tag 生成），仓库里不再有 `docs/release-notes-*.md`。历史上的 0.1.0–0.4.1 记录已清理，需要对照时看各 Release 页面或 git 历史。
 
 ## 已删除的历史代码：Python 原型
 

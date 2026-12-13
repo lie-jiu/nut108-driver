@@ -35,7 +35,7 @@ pnpm-debug.log*
 .workbuddy/
 .workbuddy-ai/
 
-# 编辑器私有目录与分享产物（计划文档已迁到 docs/ui-rebuild-plan.md）
+# 编辑器私有目录与分享产物（编辑器内的旧计划稿已并入 docs/，索引见 docs/plans/README.md）
 .trae/
 .trae-html-share-packages/
 

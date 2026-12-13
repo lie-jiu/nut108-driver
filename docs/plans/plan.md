@@ -26,7 +26,7 @@
 | M2 改键与宏 | ☑ 完成 | keymap codec / 键码解析 / CLI 完成；宏写入读回一致并**播放验证通过**（`01 01..` 前缀、容量 1380、IME 会吞 Enter） |
 | M3 灯效/RGB/休眠 | ☑ 完成 | 灯效读写+保存（容差校验）、4 记录读取、记录 0 整记录写回 0 差异（物理生效）、休眠读写；1/2/3 只读 |
 | M4 Profile 与四模块 GUI | ☑ 真机 5/5 通过 | 已落：`runtime::profile_store`（原子写/独立锁/损坏隔离/官方降级导入/上限 10）、`runtime::apply`（单事务分阶段应用 + 进度）、actor 命令 `ApplyProfile`、CLI `profile` 全套子命令 + `--portable`、Tauri 命令/事件/托盘/单实例、前端四模块（3D/2D + 写入前弹窗）、前端 lint/test 门禁。**2026-11-30 真机 GUI 点击写入验收**：改键、灯效（H200 紫色）、逐键 RGB（物理生效）、宏、方案应用（读回逐项一致）**五项通过**，CLI 交叉核对全绿（键位 5 层一致、RGB 147 格 0 差异）；宏页「+ 动作」黑屏已定位为键码目录重复 `raw` 值（Mantine `Select` 抛错卸载 React 树），后端/前端双重去重 + `PageBoundary` 修复并加单测，用户真机复测宏可用。**2026-11-30 修复轮**：检查报告 10 项问题已修复（键位索引错位 / 写入错误提示 / RGB 记录草稿隔离等），三项 P0 真机通过：键位错位复核关键边界键（73 ISO 变体剔除、74=Enter、phantom=109）、RGB 记录 1–3 不污染草稿、147 格写入中拔线立即错误提示且 `profile restore` 全阶段读回一致（keymap 5 层 + RGB 逐字节）。**新增限制**：写入中拔线后 WM_CLOSE 失效需强杀（actor 阻塞在 HID 读），列 M5 排查项。**仍未验**：取消弹窗真机零写帧、低性能自动降级、1080p+125% 真机上的人工焦点/aria 过审、109 键全量逐键对照（仅复核边界键）。**2026-11-30 收尾补强（M4 历史口径）**：关窗加 3 秒退出看门狗（actor 阻塞在 HID 读也能退出；2026-12-01 起关窗只隐藏、看门狗仅挂托盘退出）、监听 `webglcontextlost` 自动回退 2D、2D 视图套真机键帽配色、导入/导出/恢复接 `tauri-plugin-dialog` 原生对话框（浏览器预览回退填路径）、三种视口×五页零溢出采样。**打包修正**：release 一直没嵌前端（`tauri` 未开 `custom-protocol`，`is_dev()` 恒 true → 仍连 `localhost:1420`），已加同名 feature 并用 `--features tauri,custom-protocol` 构建，release 体积 13.5 MB（12.8 MiB）。证据：`baseline/m1b-results.md` §10–§12、`verification-runbook.md` |
-| M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.23 MiB）、便携 exe 12.98 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 `release-notes-0.1.0.md` |
+| M5 v0.1 发布 | ◐ 产物已出 | 已就绪：`tauri-plugin-dialog`、**打包修正**（`custom-protocol`）、tauri-cli 2.13 + MSI（5.23 MiB）、便携 exe 12.98 MiB、SHA256、退出看门狗、三视口采样。**未做**：NSIS、安装/卸载实测、干净 Windows 验收、WebView2 检测、代码签名、中文语言包、正式图标、完整实机矩阵。详见 GitHub Release「v0.1.0」（仓库不再存 release-notes 文档） |
 | M6 音频引擎与推流 | ◐ 代码完成 / 实机短跑通过 | `nut108-audio`：`Capture`/`Processor`、2048 FFT、第六版 21 段（tilt / 85 分位 / 空间+时间平滑 / 平滑后桥接）、rubato 重采样；`core` 补 `0x2A`/`0x2B` 与固件版本能力；actor `StartStream/StreamFrame/StopStream`；CLI `rhythm`（compact/full、Ctrl-C 交还）；单页工作台底栏 `rhythm` 模式（后台线程 + 1 s 状态事件，托盘退出/断开才停，关窗只隐藏）。离线 fixture 11 项全过；release 实机 60 s = **29.6 fps / 148 包/s / 0 队列丢帧**，GUI 开关 29.9 fps / 149 包/s。**未验**：30 分钟连续、音频设备拔出/切换、老固件真机回退 |
 | M6.5 方向键装饰灯控制（2026-12-01 追加） | ☑ 代码完成 / 真机命令通过 | 固件 69.0.3-rc1 新增 `0x2C`（D2 脉冲：50 ms 切下一档 / 100 ms 加亮度），驱动侧 `SrgbCommand::SetArrowLight` + `ArrowLightAction` + `capabilities.supports_arrow_light`（≥69.0.3）、runtime `pulse_arrow_light`、Tauri `pulse_arrow_light` / `device_capabilities`、GUI 灯效页「方向键装饰」分区、CLI `nut108 light arrow mode\|brightness`。真机：`probe` 回 69.0.3 / `0x2C true`，三条 `0x2C` 命令成功且设备仍在线，刷前刷后 5 层键位 0 差异。**未验**：肉眼确认换档/加亮、按 `Fn+[` 后 D2 不卡高（无读回通道） |
 | M7 v0.2 音乐律动 | ◐ 代码完成 / 离线门禁通过 | 回环设备选择、fps/gain/desat/tilt/floor/peak、启停/暂停/继续、21 段电平柱、fps/包/s/累计统计（2026-12-02 起律动并入单页工作台底栏 `rhythm` 模式，不再独立成页，功能语义不变）。`settings.json` 原子持久化（普通模式数据目录 / `--portable` 程序目录）；Windows HKCU Run 项自启开关与「普通/律动」启动模式，设备未就绪停在暂停态且失败只提示一次。断连不自动续播；暂停保持最后一帧且包/s 为 0，停止发 `0x26` 交还固件。CLI/GUI 共用 `AudioConfig::validate()` 范围；运行中改参数用「保存并重启」立即生效。Rust 全测 + clippy `--all-features`、前端 typecheck/oxlint/vitest(35)/build、UI 冒烟通过（脚本现 59 项断言，以 `tools/ui/ui-smoke.mjs` 当前输出为准）。**未验**：真机五种状态 CPU/内存/包/s 曲线、登录重启自启与老固件回退 |
@@ -812,78 +812,9 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 14. 执行顺序与完成定义
 
-**立即执行顺序**
+**执行顺序**：M0 基线 → M1a fake transport → M1b 实机 smoke → M2 改键/宏 → M3 灯效/RGB/休眠 → M4 Profile 与四模块 GUI → M5 打包 → M6/M7 音频与律动 → M8 刷机。DFU 放在键位/宏/Profile 备份稳定之后；音频不进入 v0.1 验收。
 
-1. 完成 M0 官方基线快照、原始 trace、索引映射与工作区。
-2. M1a 打通 fake transport、actor 与进程租约；M1b 尽快做实机 smoke。
-3. M2 改键/宏 → M3 灯效/RGB/休眠 → M4 Profile 与四模块 GUI（M4 前 M1b 必须完成）。
-4. v0.1 发布后，再开始音频 fixture 与 M6 回环 spike。
-5. DFU 必须等键位/宏/Profile 备份稳定后再做。
-
-### 14.1 下一步清单（M0 第 1 天）
-
-按顺序做完再回来更新 §0 状态看板：
-
-1. 建 `docs/baseline/`：保存官方页面 build ID、页面哈希、四模块控件清单、自行整理的配置/宏 schema、错误文案。**基线必须离线可读**，但不提交官方打包产物。记录来源和抓取日期。
-2. 手写根 `Cargo.toml` 的 `[workspace]`，再分别 `cargo new --lib crates/nut108-core` 等；`cargo add` 后提交 `Cargo.lock`，先用 Rust 1.92 与 stable 跑通 `fmt` / `clippy -D warnings` / `test` 空测试。`cargo new --workspace` 不是合法参数。
-3. `pnpm create vite web --template react-ts` 后按 §5.2 固定 React 19.3 / R3F 9.8 / Drei 10.7 / Three 0.187 / Mantine 9.8 / Vite 8 / TS 7；模板默认 React 19 不要再降级。提交 `pnpm-lock.yaml`、`.nvmrc` 与 `packageManager`；再接 Mantine 与最小 3D 键盘。3D spike 可与 M1a 并行。
-4. 建 `fixtures/traces/`：先保存固件固定 commit 推导的完整 33 字节写帧、32 字节读帧、来源、固件类型/版本和协议版本；官方 WebHID 抓包在 M1b 同格式补齐。再由 trace 生成 `fixtures/via/` 派生样本，**不能只保存自己脚本的输出**。
-5. 建 `fixtures/layout/`：固定 147 矩阵槽位、130 逻辑灯、109 键帽、21 锚点的映射与数量/唯一性测试，特别验证 99 个镜像侧灯、孤儿灯和未映射槽位，具体数量以映射表为准、不先假定。
-6. 建 `THIRD_PARTY_NOTICES`，先记录 VIA App GPL-3.0 复用边界；不复用来源不明的品牌素材，也不把官方 Web Driver 资源当 GPL 资产。
-7. 固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本，与固件 commit 一并写入 `docs/baseline/sources.md`。
-
-> 已于 2026-11-28 完成：`prototypes/python/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。（该目录已于 2026-12-13 删除。）
-
-### 14.2 M0 落地记录（2026-11-29）
-
-| 项 | 产物 | 状态 |
-|---|---|---|
-| 官方基线 | `docs/baseline/official-web-driver.md`、`sources.md` | ✅ 含命令矩阵、16 项灯效表、宏编码骨架、错误文案、页面哈希 |
-| trace 格式 | `docs/baseline/trace-format.md` + `fixtures/traces/*.jsonl` | ✅ 固件派生 14 帧 + VIA 骨架 15 帧，离线校验测试通过 |
-| 索引映射 | `docs/baseline/layout-derivation.md` + `fixtures/layout/nut108-layout.json` | ✅ 147/230/130/109/21/99/17 全部由脚本校验 |
-| Cargo 工作区 | 根 `Cargo.toml` + 5 个 crate | ✅ `fmt` / `clippy -D warnings` / `test` 在 stable 与 1.92 双工具链通过 |
-| hidapi spike | `nut108-runtime::devices::enumerate_nut108` | ✅ GNU 目标编译并枚举通过 |
-| 前端 spike | `web/`（React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7） | ✅ 类型检查与 `vite build` 通过；3D 懒加载、2D 回退、按需渲染已接 |
-| 许可模板 | `THIRD_PARTY_NOTICES.md` | ✅ 数据来源、依赖许可、只参考未复制清单 |
-| Tauri 最小编译 | `nut108-app` 的 `tauri` feature | ✅ VS Build Tools 2022 17.14.45（MSVC 14.44 + SDK 10.0.26100）装好后 `cargo check -p nut108-app --features tauri` 通过 |
-| 官方 WebHID 抓包 | — | ⏭ 按计划在 M1b 采集 |
-
-工具链现状（2026-11-29）：VS Build Tools 2022 17.14.45 已装（MSVC 14.44.35207 + Windows SDK 10.0.26100），
-MSVC 目标下 `cargo test` 与 Tauri 编译均可用；GNU 工具链（stable / 1.92 两套）保留为交叉验证，需把 WinLibs 的 `mingw64/bin` 加进 PATH。
-
-### 14.3 M1a 落地记录（2026-11-29）
-
-| 交付 | 位置 | 验收点 |
-|---|---|---|
-| `HidTransport` 抽象（33 写 / 32 读，短帧可见） | `nut108-core::transport` | 短帧、错命令、超时、unhandled 均有测试 |
-| 握手与能力探测（协议、层数、宏条数/容量、固件分支） | `nut108-runtime::session` | `0x28` 回 `[2]` 判 SignalRGB；`0xFE`/`0xFF`/超时一律降级 Stock，不让握手失败 |
-| 脚本文传输 | `nut108-runtime::fake` | 脚本用尽即超时；多余读帧立刻暴露 |
-| actor（单线程、串行、快照 + revision 事件） | `nut108-runtime::actor` | 写事务唯一出口 `end_transaction`，成功/读回不符/断连都离开 `Servicing` |
-| 跨进程租约（设备 / ProfileStore 分开加锁） | `nut108-runtime::lease` | 第二个句柄拿锁返回 `DeviceBusy`；用 std 文件锁（Rust 1.89+），不引第三方 crate |
-| 集成测试 | `crates/nut108-runtime/tests/m1a.rs` | 8 个用例覆盖 ready/写回/读回不符/断连/未握手/握手失败/revision 单调/租约竞争 |
-
-测试总数从 42 增至 **63**；GNU 与 MSVC、stable 与 1.92 四组组合均通过。
-
-### 14.4 M1b 与 M2 键位（2026-11-29，实机）
-
-| 项 | 结果 | 位置 |
-|---|---|---|
-| 真机 probe | `342D:E554`、VIA 协议 12、SignalRgb、5 层、16 宏 / 1380 字节 | `docs/baseline/m1b-results.md` |
-| 写帧格式修正 | hidapi 必须写 **33 字节**（首字节 `0x00` 作 report id）；只写 32 字节时固件命令号错位、回 `0xFF` | `crates/nut108-runtime/src/hid.rs` |
-| 键位读取 | 5 层 × 147 单元，11 包/层（28 字节分块） | `nut108 keymap dump` |
-| 键位写入 | 用备份 `--force` 重写第 0 层，读回 diff=0；全 5 层仍与备份一致 | `nut108 keymap apply/diff` |
-| 键码解析 | 199 个基础键码 + 432 个扩展键码（magic/lighting/quantum）+ 127 个别名，来自 QMK `6ed61c6` | `core::keycode`、`tools/gen/gen_keycode_table.py` |
-| 备份格式 | `nut108.keymap/1`：`{schema, device, layers: [[键码名 ×147] ×N]}` | `nut108-cli` |
-| 拔插恢复 | `rgb fill` 写入中拔线报 transport error + 退出码 1；拔线态 probe 未找到设备；插回后能力/5 层键位/宏/灯效全一致 | `nut108 probe/keymap diff/rgb dump` |
-| 真机租约 | 并发 `keymap dump` + `probe`：后者退出码 1、报 `device-busy`；释放后恢复 | `nut108-runtime::lease` |
-| 官方页面占用 | 页面连接下 23 次 probe + keymap dump/diff 均正常；CLI 文件租约不覆盖 WebHID 句柄，页面开启时写入冲突未测、风险保留 | `docs/baseline/m1b-results.md` §8 |
-| 自动重连 | 已实现：actor 空闲节拍轮询重开设备 + `Ready` 只读心跳（1 s / 2 s 默认，`ReconnectPolicy` 可调）；重连只重新握手、不重放写；打不开设备不推进 revision。6 个 fake 用例覆盖，真机长驻心跳稳定 | `crates/nut108-runtime/src/actor.rs`、`tests/m1b_reconnect.rs` |
-| 自动重连真机复核 | **通过**（2026-11-29 19:17）：`nut108 watch` 拔线 → `Disconnected rev=2`（保留「上次:NUT108」）→ 插回 → `Connecting rev=3` → `Ready rev=4`；等待期间每 5 s 只报「无变化」，不推进 revision | `nut108 watch` |
-
-官方 WebHID 对拍已完成：`fixtures/traces/webhid-m1b.jsonl` 与 `hidapi-m1b.jsonl` 的 16 个事务
-（0x01/0x11/0x0C/0x0D/0x28 + 第 0 层 11 个 0x12）逐字节一致；`0x21` 在 SignalRGB 固件上返回
-`[0x21,0,0,0]`（即 GET_QMK_VERSION），实证了厂商开关与 SignalRGB 命令撞号。
-验收与全部实测结论见 `docs/baseline/m1b-results.md`；收尾实测在 §8、自动重连在 §8.2，宏与灯效实测分别在 §6 / §7。
+**逐日落地记录已迁出**：M0–M2 的产出、测试数、真机结论与工具链变化全部记在 [HANDOFF](../HANDOFF.md) 与 `baseline/`（[m1b-results](../baseline/m1b-results.md)、[trace-format](../baseline/trace-format.md)、[layout-derivation](../baseline/layout-derivation.md)）。本节只留顺序与完成定义，过程留痕不再重复。
 
 每完成一个里程碑，单独提交一次（Conventional Commits + 中文描述），并在 §0 状态看板打勾；不要把多个里程碑混进一个提交。
 

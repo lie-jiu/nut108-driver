@@ -193,7 +193,7 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | `fixtures/` | 布局映射、原始帧（JSONL）、音频向量与派生样本 |
 | `firmware/` | 内置固件（`update.bin` / `stock.bin` + 清单），由 `tools/firmware/sync-firmware.mjs` 从固件仓库同步，编译期内嵌进 `nut108d` |
 | `packaging/` | Linux 打包物料：udev 规则、`postinst` 与 systemd 用户单元 |
-| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明 |
+| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 只留决策记录与已清理计划的索引 |
 
 ## 文档
 
@@ -205,15 +205,14 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | [设计说明](docs/design.md) · [实施计划](docs/plans/plan.md) | 能力矩阵、协议边界、crate 选型与里程碑 |
 | [业务逻辑](docs/business-logic.md) | 写事务、actor、索引映射、方案应用与错误语义 |
 | [界面骨架](docs/ui-skeleton.md) | 单页工作台结构与交互约定（§9 为当前形态） |
-| [双进程架构](docs/plans/plan-dual-process.md) | `nut108d` + 界面壳：职责边界、IPC 协议、状态恢复、托盘归属与迁移路线 |
 | [官方驱动基线](docs/baseline/official-web-driver.md) | 官方命令矩阵、灯效表、宏编码与错误文案 |
 | [真机实测](docs/baseline/m1b-results.md) | 逐项验证结论与未决项 |
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
 | [DFU 刷机](docs/baseline/m8-dfu.md) · [固件更新](docs/firmware-update.md) · [验证手册](docs/verification-runbook.md) | 私有协议、一键更新 / 还原、备份 / 刷写 / 回滚与真机验收流程 |
-| [发布说明](docs/releases/) | 各版本产物、SHA256、版本锚点与人工验收边界 |
-| [Linux 适配计划](docs/plans/plan-linux-port.md) · [复验记录](docs/baseline/linux-verification.md) | S0–S6 阶段、决策点与逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
+| [Linux 复验记录](docs/baseline/linux-verification.md) | S0–S6 逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
+| [已清理的计划索引](docs/plans/README.md) | 双进程、Linux 移植、UI 重构、视觉改造、性能、CI 发布：主题、结论落点与 git 取回方式 |
 
-`docs/plans/` 是已执行的计划与调研留痕，只作决策溯源，不作为工作入口；`docs/releases/` 按版本逐份收录。
+计划执行完即清理，`docs/plans/` 只留决策记录 `plan.md`；**发布内容不进仓库**，只写在 GitHub Release。
 
 ## 开发
 
@@ -260,7 +259,7 @@ cargo build --release -p nut108-app --features tauri,custom-protocol
 报错并提示先跑 `cargo build -p nut108-daemon`。`binaries/` 是生成物，已 gitignore——
 **不要**提交它，一份陈旧的守护进程会让打出来的包静默带旧版本。
 
-tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 zip + `SHA256SUMS.txt` 预发行版，版本校验与产物约定见 [docs/plans/plan-github-actions.md](docs/plans/plan-github-actions.md)。
+tag 推送（`v*`）会触发 CI 三段门禁并自动产出 MSI + 便携 zip + `SHA256SUMS.txt` 预发行版。**版本更新内容只写在 GitHub Release 正文里**（由 CI 从 tag 与源码版本生成），仓库不再存 `release-notes` 文档，历史版本看各 Release 页面。
 
 从旧版升级时，指向 `nut108-app.exe` 的开机自启项会在首次启动发布版守护进程时自动改写为 `nut108d.exe`（`autostart::migrate`，幂等）。
 

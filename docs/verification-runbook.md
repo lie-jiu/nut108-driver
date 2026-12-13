@@ -174,7 +174,7 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 | 官方页面占用时取消弹窗零写帧               | 真机 + 浏览器同时开，点写入弹窗选「取消」         | `nut108 keymap diff` 无变化 |
 | 1080p / 125% 缩放、键盘焦点与标签      | 缩放已用 CDP 三视口采样（见 HANDOFF §6）；真机只补 Tab 焦点环、`aria-label`、125% 下 3D 清晰度 | 无错位、焦点可见                 |
 | release 占用与 5 分钟 CPU 曲线      | release 构建 + `typeperf` 采进程计数器 | 空闲回落、无句柄泄漏               |
-| MSI（0.1.0）                | **已出包**：`release/0.1.0/`，SHA256 与属性见 `release-notes-0.1.0.md` | 剩：干净 Windows 安装/卸载实测 |
+| MSI（0.1.0）                | **已出包**：`release/0.1.0/`，SHA256 与属性见 0.1.0 的 Release 页面 | 剩：干净 Windows 安装/卸载实测 |
 | 打包版 3D / cmd 窗口           | **已实测**：发布目录里的 exe 双击不弹 cmd（PE Subsystem=2）；CDP 过单页工作台（顶栏 + 3D 画布 + 底栏灯效栏 + 抽屉），3D canvas 正常、无 loading/回退 | 真机再确认一次 |
 
 ## 10. 记录模板（回填 m1b-results.md）

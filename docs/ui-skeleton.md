@@ -274,7 +274,7 @@ VIA 的 KLE 定义里有一项 `3,12\n\n\n0,1`：ISO Enter 布局的备用键，
 
 ## 10. 2026-12-05 工作台 2.0（全面重构；2026-12-09 补充对齐与改键页）
 
-按 `.trae/documents/ui-rebuild-plan.md` 重写：UI 库从 Mantine 换成 **Tailwind v4 + Radix UI**，
+在原 UI 重构计划指导下重写（计划已清理，见 [plans/README.md](plans/README.md)）：UI 库从 Mantine 换成 **Tailwind v4 + Radix UI**，
 布局从「底栏承载一切」换成「顶栏 + 模式导航 + 3D 舞台 + 底部配置坞」。§9 描述的单页工作台
 （底栏模式 tab、装饰灯/灯色 Popover、宏抽屉、设置里的方案区）已全部下线。
 

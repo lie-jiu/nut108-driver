@@ -4,8 +4,8 @@
 
 > **⚠️ 架构已改（2026-12-06）：单进程 → 双进程。**
 > 本文档正文仍按**单进程**描述（`nut108-app` 持有设备会话、托盘、律动线程）。
-> 现状以 [plan-dual-process.md](plans/plan-dual-process.md) 为准：§10 P0、§11 P1a、
-> §12 P1b、§13 P2 是逐阶段的落地记录与实测。
+> 现状以 `crates/nut108-ipc` / `crates/nut108-daemon` 与 [business-logic.md](business-logic.md) 为准。
+> 当年逐阶段（P0 / P1a / P1b / P2）的落地记录已随计划清理，原文见 [plans/README.md](plans/README.md)。
 >
 > 具体变化：
 >
@@ -144,7 +144,7 @@
 
 ## 0.5 实时灯效预览（P1/P2 已实现，USB 真机初步验收）
 
-**3D 的键帽底色仍来自记录 0 的 HS 示意，但现在多了一层由实时帧驱动的键下光晕与前灯条**——律动颜色不再只停在后端。计划与实现记录见 [`plan-live-led-preview.md`](plans/plan-live-led-preview.md)：
+**3D 的键帽底色仍来自记录 0 的 HS 示意，但现在多了一层由实时帧驱动的键下光晕与前灯条**——律动颜色不再只停在后端。实现细节与当年方案见 [plans/README.md](plans/README.md) 的 `plan-live-led-preview.md` 条目：
 
 | 层 | 落点 |
 |---|---|
@@ -393,7 +393,7 @@ node ../../web/node_modules/@tauri-apps/cli/tauri.js build --bundles msi --ci
 # 首次会自动下载 WiX 3.14 到 ~/.tauri，之后离线可重复构建
 ```
 
-产物、SHA256、MSI 属性与已知限制记在 [release-notes-0.1.0.md](releases/release-notes-0.1.0.md)。
+产物、SHA256、MSI 属性与已知限制见 0.1.0 的 GitHub Release 页面（历史发布文档已清理）。
 
 验证是不是真的嵌入了：CDP 连上后 `location.href` 应为 `http://tauri.localhost/`；若仍是 `localhost:1420`，就是漏了 `custom-protocol`。
 
@@ -487,7 +487,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | 视口采样 | 1536×864@1.25 / 1100×720 / 1280×800 × 五页，零溢出（M4 历史口径，单页后未重采） | 已采样 |
 | 打包（真嵌入） | 发现 release 一直没嵌前端：`tauri` 的 `custom-protocol` feature 未开 → `is_dev()` 恒 true。新增同名 feature，release 改 `--features tauri,custom-protocol` | 已修，CDP 确认 `http://tauri.localhost/` |
 | release 体积 | `target/release/nut108-app.exe` **13.5 MB（12.8 MiB）**（嵌入前端 dist 2.8 MB：three 813 KB / 主包 555 KB / 3D 225 KB / GLB 1.05 MB），低于 25 MB 目标 | 已记录 |
-| MSI + 校验和 | tauri-cli 2.13 出 `NUT108 Driver_0.1.0_x64_en-US.msi`（5.23 MiB，perMachine、`UpgradeCode 937b71b5-…`）；便携 exe 12.98 MiB、GUI 子系统、内嵌前端；SHA256 见 `release-notes-0.1.0.md`，本地产物在 `release/0.1.0/`（gitignore） | 已出，安装/卸载未验 |
+| MSI + 校验和 | tauri-cli 2.13 出 `NUT108 Driver_0.1.0_x64_en-US.msi`（5.23 MiB，perMachine、`UpgradeCode 937b71b5-…`）；便携 exe 12.98 MiB、GUI 子系统、内嵌前端；SHA256 见 0.1.0 的 Release 页面，本地产物在 `release/0.1.0/`（gitignore） | 已出，安装/卸载未验 |
 
 `tauri-plugin-dialog` 的坑：默认 feature 会开 `gtk3` → `rfd` 拉 `gtk-sys 0.18`，与 `tauri 2.13` 的 `gtk 0.19` 撞 `links = "gtk-3"`，`cargo check` 直接解析失败。v0.1 只发 Windows，固定 `default-features = false` 即可（Windows 后端不依赖 gtk）。
 
@@ -568,19 +568,13 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | [baseline/m8-dfu.md](baseline/m8-dfu.md) | WB32 私有 DFU 协议、备份/刷写/回滚与真机验收 |
 | [baseline/m8-firmware-ext.md](baseline/m8-firmware-ext.md) | 读色 / 连接方式 / 电量调研：可行性、`0x2D`/`0x2E` 线格式、待固件侧确认清单 |
 | [verification-runbook.md](verification-runbook.md) | 2026-11-30 修复轮的真机验证流程（10 项修复 + 遗留项） |
-| [release-notes-0.1.0.md](releases/release-notes-0.1.0.md) | 0.1.0 产物、SHA256、MSI 属性、已知限制与许可 |
 | [baseline/sources.md](baseline/sources.md) | 上游 URL + commit + SHA256（固件基线 2026-12-01 更新至 `710da0d5`） |
-| [plan-live-led-preview.md](plans/plan-live-led-preview.md) | 实时灯效预览：律动帧镜像 / `0x2D` 回读（USB 30 fps）/ 底部漫反射，P1/P2 已实现 |
-| [release-notes-0.3.0.md](releases/release-notes-0.3.0.md) | 0.3.0 产物、SHA256、12-03/12-04/12-05 三次重打与当前包 |
-| [release-notes-0.3.1.md](releases/release-notes-0.3.1.md) | 0.3.1 相对 0.3.0 的变化、版本锚点、CI 产物与人工验收边界 |
-| [plan-github-actions.md](plans/plan-github-actions.md) | tag 驱动出包与发布：门禁复用、版本校验、产物约定、发布动作选型与验收 |
-| [design-refresh-brief.md](plans/design-refresh-brief.md) / [design-refresh-plan.md](plans/design-refresh-plan.md) | 视觉改造需求与实施记录（拍板结论、阶段执行、偏差） |
-| [performance-optimization-plan.md](plans/performance-optimization-plan.md) | 性能候选清单与三批实施记录 |
+| [plans/README.md](plans/README.md) | 已清理计划的索引（双进程、Linux 移植、UI 重构、视觉改造、性能、CI 发布）：主题与结论落点、git 取回方式 |
 | [baseline/battery-health-research.md](baseline/battery-health-research.md) | 充电上限可行性：硬件事实与不可行结论 |
 
 ## 9. Linux
 
-> 计划与逐条真机证据：`plan-linux-port.md` / `baseline/linux-verification.md`。
+> 逐条真机证据：`baseline/linux-verification.md`；移植计划已清理，原文与结论索引见 [plans/README.md](plans/README.md)。
 > 这一节只记"以后会踩到"的东西。
 
 ### 9.1 已经定下来的事实
