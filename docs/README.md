@@ -2,7 +2,7 @@
 
 本目录分三层：**根目录放还在维护的活文档**，`baseline/` 放协议基线与真机验收，`plans/` 放已执行的计划与调研（只作决策溯源），`releases/` 按版本收发布说明。
 
-> 2026-12-13 重新分目录：原先平铺在 `docs/` 下的 `plan.md`、`plan-*.md`、`ui-rebuild-plan.md`、`design-refresh-*.md`、`performance-optimization-plan.md`、`linux-port-research.md` 移入 `plans/`，`release-notes-*.md` 移入 `releases/`，`prototypes/python` 归档到 `archive/python-prototype/`。活文档正文里仍直接写成 `plan.md`、`release-notes-0.x.y.md` 的引用，按这个对应关系去找即可；所有相对链接已改到新位置。
+> 2026-12-13 重新分目录：原先平铺在 `docs/` 下的 `plan.md`、`plan-*.md`、`ui-rebuild-plan.md`、`design-refresh-*.md`、`performance-optimization-plan.md`、`linux-port-research.md` 移入 `plans/`，`release-notes-*.md` 移入 `releases/`。活文档正文里仍直接写成 `plan.md`、`release-notes-0.x.y.md` 的引用，按这个对应关系去找即可；所有相对链接已改到新位置。同一批整理里删除了早期的 Python 原型，见文末。
 
 ## 活文档（改代码时同步改）
 
@@ -71,8 +71,15 @@
 | [diagrams/write-transaction.svg](diagrams/write-transaction.svg) | 写事务状态机 |
 | [mockups/keymap.html](mockups/keymap.html) | 改键页线框（浏览器直接打开） |
 
-## archive/ — 归档代码
+## 已删除的历史代码：Python 原型
 
-| 目录 | 内容 |
+驱动最早期的 Python 骨架（`main.py`、`proto/via.py`、`proto/srgb.py`、`engine/audio.py`、`web/index.html`）已于 2026-12-13 删除：它**跑不起来**（`main.py` 的 import 从改名后失效、`engine/audio.py` 的 `_run()` 未实现），也已被 Rust 实现完全取代。需要原文时从 git 历史取回（`git show 9741d12^:prototypes/python/`，或删除前的任一提交）。
+
+其中仍值得记住的事实，现行落点如下：
+
+| 内容 | 现在看哪里 |
 |---|---|
-| [python-prototype/](archive/python-prototype/README.md) | 驱动最早期的 Python 骨架：律动参数与 `0x21`–`0x29` 分包条目可参考，**不可运行**，不再演进 |
+| HID 传输：raw HID、usage page `0xFF60` / usage `0x61`、32 字节报告**无 report id**，主机写 33 字节（`0x00`+负载）、读 32 字节 | `crates/nut108-core/src/protocol.rs`、[baseline/m1b-runbook.md](baseline/m1b-runbook.md) |
+| 流式上色每包 9 颗灯（`led_count >= 10` 固件直接回错误码），130 逻辑灯 = 109 键 + 21 侧灯锚点，compact 只推 21 个锚点 | [nut108-signalrgb 的 protocol.md](https://github.com/lie-jiu/nut108-signalrgb/blob/main/docs/protocol.md)、`crates/nut108-core/src/protocol.rs` |
+| 律动默认参数：`gain 1.0`、`desat 0.25`、`fps 30`、`attack 0.42`、`ref_fall 0.60`，参考电平取 85 分位 | `crates/nut108-audio/src/analysis.rs`、[nut108-signalrgb 的 audio.md](https://github.com/lie-jiu/nut108-signalrgb/blob/main/docs/audio.md) |
+| VIA 顶层命令、custom channel 编号（`rgb_matrix = 3`，私有 `0x01`–`0x04`）、5 层 7×21 矩阵 | [baseline/official-web-driver.md](baseline/official-web-driver.md)、`crates/nut108-runtime` |

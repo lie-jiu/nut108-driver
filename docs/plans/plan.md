@@ -122,7 +122,7 @@
 - 键位导出：[tools/nut108_via_dump.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_via_dump.py)
 - 刷机参考：[tools/nut108_flash.py](https://github.com/lie-jiu/nut108-signalrgb/blob/710da0d5efb251740d2389f0e546ade2d1a5be0d/tools/nut108_flash.py)
 
-`nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当前 `docs/archive/python-prototype/` 只是历史骨架，不是完整协议真相来源。
+`nut108-via` 的 commit、布局 JSON 与 keycode 表版本在 M0 固定，记录到 `docs/baseline/sources.md`。当时的 `prototypes/python/`（2026-12-13 已删除）只是历史骨架，不是完整协议真相来源。
 
 固定固件 commit 的协议文档确认：**130 颗逻辑灯 = 109 颗按键灯 + 21 颗侧灯锚点**；而 RGB record 使用 147 个矩阵槽位。两者不是同一套索引，必须分别建模。
 
@@ -250,7 +250,7 @@ nut108-driver/
     layout/             147 矩阵槽位 → 130 逻辑灯 → 109 键的映射与不变量
     profiles/           官方配置方案 JSON 样本
     audio/              v0.2 固定 PCM 与期望输出
-  docs/archive/python-prototype/   历史骨架；不再扩展
+  prototypes/python/   历史骨架；不再扩展（2026-12-13 已删除）
   THIRD_PARTY_NOTICES  VIA/前端/3D 依赖与资产来源
   docs/
     baseline/           官方功能事实、页面哈希、来源与不提交官方产物的说明
@@ -832,7 +832,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 6. 建 `THIRD_PARTY_NOTICES`，先记录 VIA App GPL-3.0 复用边界；不复用来源不明的品牌素材，也不把官方 Web Driver 资源当 GPL 资产。
 7. 固定 `nut108-via` 的 commit、布局 JSON 与 keycode 表版本，与固件 commit 一并写入 `docs/baseline/sources.md`。
 
-> 已于 2026-11-28 完成：`docs/archive/python-prototype/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。
+> 已于 2026-11-28 完成：`prototypes/python/README.md` 中“三页交给 VIA”“audio.py 算法已调好”的过时表述已修正，明确标注 import 失效与 `_run()` 未实现。（该目录已于 2026-12-13 删除。）
 
 ### 14.2 M0 落地记录（2026-11-29）
 

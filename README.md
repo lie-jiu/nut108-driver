@@ -193,8 +193,7 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | `fixtures/` | 布局映射、原始帧（JSONL）、音频向量与派生样本 |
 | `firmware/` | 内置固件（`update.bin` / `stock.bin` + 清单），由 `tools/firmware/sync-firmware.mjs` 从固件仓库同步，编译期内嵌进 `nut108d` |
 | `packaging/` | Linux 打包物料：udev 规则、`postinst` 与 systemd 用户单元 |
-| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明、`archive/` 归档代码 |
-| `docs/archive/python-prototype/` | 已归档的 Python 骨架，不可运行，仅作律动参数与旧协议条目参考 |
+| `docs/` | 活文档在根（交接、设计、业务逻辑、界面、字体、刷机、验证手册）；`baseline/` 协议与真机验收、`plans/` 历史计划、`releases/` 发布说明 |
 
 ## 文档
 

@@ -31,7 +31,7 @@
 | Electron/TS | `setDisplayMediaRequestHandler(audio:'loopback')` | WebHID | 可行但 150 MB |
 | Python | `PyAudioWPatch`（比现用的 `soundcard` 稳） | `hidapi` | 现状，产物形态吃亏 |
 
-详细 crate 清单、里程碑与风险见 [plan.md](plans/plan.md)。Python 原型保留在 `docs/archive/python-prototype/`，仅作历史骨架；完整协议与算法基准以 plan 中固定的官方页面和固件 commit 为准。
+详细 crate 清单、里程碑与风险见 [plan.md](plans/plan.md)。早期 Python 原型已删除（不可运行、已被 Rust 取代），其中仍然有用的协议与律动参数事实记在 [docs/README.md](README.md#已删除的历史代码python-原型)；完整协议与算法基准以 plan 中固定的官方页面和固件 commit 为准。
 
 ## 1. 先看轮子
 
@@ -91,7 +91,6 @@ crates/
   nut108-cli/      probe / keymap / macro / light / rgb / sleep / status / colors / raw / watch / profile / rhythm / dfu
   nut108-app/      Tauri 2 commands/events、托盘、单实例
 web/               React 19 + TypeScript 7 + Vite 8 + Mantine 9 + R3F 9 3D 键盘
-docs/archive/python-prototype/ 旧原型：历史骨架，不再发版
 ```
 
 关键约束：
