@@ -264,36 +264,33 @@ fn entry_from_bundled(raw: &ManifestEntry) -> Entry {
 
 fn entry_from_external(raw: &ManifestEntry, dir: &Path) -> Entry {
     let path = dir.join(&raw.file);
-    let mut problem = None;
-    match std::fs::read(&path) {
-        Err(error) => {
-            problem = Some(format!("读取 {} 失败：{error}", path.display()));
-        }
+    let problem = match std::fs::read(&path) {
+        Err(error) => Some(format!("读取 {} 失败：{error}", path.display())),
         Ok(bytes) => {
             if bytes.len() as u64 != u64::from(raw.size) {
-                problem = Some(format!(
+                Some(format!(
                     "{} 大小与清单不符：{} 字节，清单写 {} 字节",
                     path.display(),
                     bytes.len(),
                     raw.size
-                ));
+                ))
             } else {
                 let actual = sha256_hex(&bytes);
                 if actual != raw.sha256.to_ascii_lowercase() {
-                    problem = Some(format!(
+                    Some(format!(
                         "{} 的 SHA-256 与清单不符：实际 {}…，清单 {}…",
                         path.display(),
                         &actual[..12],
                         &raw.sha256[..12.min(raw.sha256.len())]
-                    ));
+                    ))
                 } else {
                     // 哈希对得上只证明「文件没被换过」，还要看它像不像固件。
-                    problem = crate::image::vector_table_problem(&bytes)
-                        .map(|reason| format!("{}：{reason}", path.display()));
+                    crate::image::vector_table_problem(&bytes)
+                        .map(|reason| format!("{}：{reason}", path.display()))
                 }
             }
         }
-    }
+    };
     Entry {
         id: raw.id.clone(),
         label: raw.label.clone(),

@@ -387,7 +387,7 @@ fn build_led_map(
         }
         #[cfg(target_os = "linux")]
         let index = {
-            let Some(evdev) = hid_to_evdev(code as u16) else {
+            let Some(evdev) = hid_to_evdev(code) else {
                 continue;
             };
             evdev as usize
@@ -514,7 +514,7 @@ fn key_loop(map: LedMap, engine: Arc<Mutex<SnakeEffect>>, stop: Arc<AtomicBool>)
 
 #[cfg(target_os = "linux")]
 fn handle_events(buf: &[u8], map: &LedMap, engine: &Arc<Mutex<SnakeEffect>>, mods: &mut u8) {
-    for chunk in buf.chunks_exact(EVENT_SIZE) {
+    for chunk in buf.as_chunks::<EVENT_SIZE>().0 {
         let kind = u16::from_ne_bytes([chunk[16], chunk[17]]);
         if kind != EV_KEY {
             continue;
@@ -530,14 +530,13 @@ fn handle_events(buf: &[u8], map: &LedMap, engine: &Arc<Mutex<SnakeEffect>>, mod
             continue;
         }
         // Ctrl/Alt/Gui 组合留给系统与快捷键；Shift 不挡。
-        if value == 1 && *mods == 0 {
-            if let Some(&Some(led)) = map.get(code as usize) {
-                if let Ok(mut engine) = engine.lock() {
-                    if engine.set_food_led(led) {
-                        diag::info(format!("贪吃蛇物理键放苹果：led {led}"));
-                    }
-                }
-            }
+        if value == 1
+            && *mods == 0
+            && let Some(&Some(led)) = map.get(code as usize)
+            && let Ok(mut engine) = engine.lock()
+            && engine.set_food_led(led)
+        {
+            diag::info(format!("贪吃蛇物理键放苹果：led {led}"));
         }
     }
 }
@@ -575,13 +574,12 @@ fn open_event_files() -> Vec<File> {
             continue;
         }
         let path = format!("/dev/input/{node}");
-        match OpenOptions::new()
+        if let Ok(file) = OpenOptions::new()
             .read(true)
             .custom_flags(O_NONBLOCK)
             .open(&path)
         {
-            Ok(file) => files.push(file),
-            Err(_) => {}
+            files.push(file);
         }
     }
     files

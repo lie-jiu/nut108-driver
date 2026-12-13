@@ -258,7 +258,9 @@ mod tests {
         // 典型坏包：curl 没加 -f，404 页面被存成 .bin。
         let html = b"<!DOCTYPE html><html><body>404</body></html>".to_vec();
         let image = FirmwareImage::from_bytes(html).expect("非空就能构造");
-        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        let error = image
+            .validate_vector_table(&chip_info())
+            .expect_err("必须拒绝");
         assert!(error.to_string().contains("SRAM"), "{error}");
     }
 
@@ -274,7 +276,9 @@ mod tests {
     fn sp_above_chip_sram_is_rejected() {
         // 0x2000A000 在通用窗口内，但超过这颗芯片 36 KiB 的 SRAM（上界 0x20009000）。
         let image = image_with_vectors(0x2000_A000, 0x0800_01B9);
-        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        let error = image
+            .validate_vector_table(&chip_info())
+            .expect_err("必须拒绝");
         assert!(error.to_string().contains("SRAM 上界"), "{error}");
     }
 
@@ -288,14 +292,18 @@ mod tests {
     fn reset_beyond_chip_flash_is_rejected() {
         // 在通用 16 MiB 窗口内，但超出这颗芯片 256 KiB 的 flash。
         let image = image_with_vectors(0x2000_0400, 0x0804_01B9);
-        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        let error = image
+            .validate_vector_table(&chip_info())
+            .expect_err("必须拒绝");
         assert!(error.to_string().contains("应用区"), "{error}");
     }
 
     #[test]
     fn reset_without_thumb_bit_is_rejected() {
         let image = image_with_vectors(0x2000_0400, 0x0800_01B8);
-        let error = image.validate_vector_table(&chip_info()).expect_err("必须拒绝");
+        let error = image
+            .validate_vector_table(&chip_info())
+            .expect_err("必须拒绝");
         assert!(error.to_string().contains("Thumb"), "{error}");
     }
 
