@@ -216,7 +216,7 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 
 ## 开发
 
-前置：Rust 1.92+（MSRV，Windows 推荐 MSVC 链接器）、Node.js 26+、pnpm 12.30+。`Cargo.lock` 与 `pnpm-lock.yaml` 均已提交。
+前置：Rust 1.94+（MSRV，Windows 推荐 MSVC 链接器）、Node.js 26+、pnpm 12.30+。`Cargo.lock` 与 `pnpm-lock.yaml` 均已提交。
 
 ```bash
 # 门禁

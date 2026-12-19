@@ -19,7 +19,7 @@
 
 定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）+ `realfft` 3.5（v0.2）+ `tauri` 2.13；GUI 使用 React 19.3 + TypeScript 7 + Mantine 9.8 + React Three Fiber 9.8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。v0.3 的 DFU 用 `nusb` 0.2.9 做 USB 传输，WB32 私有命令层按官方 Apache-2.0 工具移植（标准 DFU 栈不适用，见 plan.md D7 / baseline/m8-dfu.md）。
 
-工具链以 **Rust 1.92 / edition 2024** 为最低版本（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7 这一组兼容版本；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
+工具链以 **Rust 1.94 / edition 2024** 为最低版本（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要求 Rust 1.94；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7 这一组兼容版本；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
 
 各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
 
@@ -134,7 +134,7 @@ v0.1 对标官方 Web Driver 的四个主模块，不再把配置类页面全部
 2. **HID 被占用**：VIA 或另一个驱动/CLI 进程占用设备时写入会失败。v0.1 用 `std::fs` 独占文件锁（必要时命名互斥量）保证单进程访问，未取得租约直接返回 `DeviceBusy`，提示关闭占用者，不并发重试。
 3. **电量/无线通道（初稿风险，已关闭）**：`md_*` 无线模块的电源管理命令当时没有文档；2026-12-02 已确认 `0x2E` 可返回电量/连接方式，蓝牙无 raw HID、USB 有线电量不可信，见 `baseline/m8-firmware-ext.md`。
 4. **方向参数**：QMK VIA 通道不暴露 effect flags，要做只能加命令，收益低，先不做。
-5. **工具链与打包**：Rust 最低 1.92（Tauri 2.13 要求），CI 同时验证 1.92 与 stable；前端固定 React 19/R3F 9 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 默认走 C 编译链，CI 用 `windows-latest` 自带 MSVC；`windows-native` 可去 C 链，但 #189 未修，暂不默认。回环首选 `wasapi`，`flexaudio` 只做 spike，用 trait 隔离。
+5. **工具链与打包**：Rust 最低 1.94（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要求），CI 同时验证 1.94 与 stable；前端固定 React 19/R3F 9 兼容组并提交锁文件。Tauri 需 WebView2 运行时（Win10 1803+ 普遍自带），缺失时引导安装；`hidapi` 默认走 C 编译链，CI 用 `windows-latest` 自带 MSVC；`windows-native` 可去 C 链，但 #189 未修，暂不默认。回环首选 `wasapi`，`flexaudio` 只做 spike，用 trait 隔离。
 6. **键位与灯索引**：`nut108-via-v3.json` 第 6 行有 21 个 `h: 0.5` 伪键（侧灯条占位），渲染时不能当真键；同时 RGB record 是 147 个矩阵槽位、流式是 130 颗逻辑灯、键帽是 109 个。三套索引必须用类型隔离，映射表随 fixture 测试。
 7. **协议命令号冲突**：`0x21` 在 SignalRGB 固件是 `GET_QMK_VERSION`，在官方 Other 页是厂商设置。v0.1 只做只读识别，按 `firmware_kind` 分流，确认前不提供写入口。
 

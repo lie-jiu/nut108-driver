@@ -276,7 +276,7 @@
 **M8 代码完成 + 真机验收通过（2026-12-02）**：`nut108-dfu` + `nut108 dfu` 子命令（状态/芯片信息/整片备份/带 SHA-256 的刷写/恢复/复位/keyboot）；离线 30 项测试通过；真机走通备份 256 KiB → 刷 69.0.3 → 重枚举 → 整片恢复 → `keymap diff` 0 差异，官方工具读回哈希一致。注意：`dfu-core` 不适用 WB32，实际用的是 `nusb` + 官方私有命令层移植。**M8 第二批（69.1.0）已接入**：`0x2D` 读色与 `0x2E` 设备状态（CLI `status`/`colors`、GUI 连接徽章与只读灯色预览），真机 USB 链路通过、冒烟 59/59。
 **当前 UI（2026-12-09）**：单页键盘工作台——顶栏 + 48px 模式导航（9 个一级上下文，2026-12-10 增「贪吃蛇」，带脏点与 `Ctrl/⌘+1…9`）+ 3D 舞台 + 固定 224px 配置坞，无页面跳转；改键面板已并入坞（舞台不再有右侧浮层，选中键特写居中），刷机是独立页（左教程 / 右操作）。内容走 `--shell-max: 1360px` 居中容器，主按钮固定在坞右侧动作列。未连接时用打包布局照常预览。见 [`ui-skeleton.md`](ui-skeleton.md) §10；§9 只留结构演进。旧「四页面 / 五页」导航均为历史口径。
 提交/推送/工作区状态以 `git status` 为准，文档不记录易漂移的哈希。
-Rust 测试在 MSVC 与 GNU、stable 与 1.92 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
+Rust 测试在 MSVC 与 GNU、stable 与 1.94 四组组合、clippy `--all-features` 均通过；前端 typecheck / lint / test / build 通过。
 
 **M6 当前状态（2026-12-01）**
 
@@ -363,8 +363,8 @@ export PATH="/c/Users/liejiu/AppData/Local/Microsoft/WinGet/Packages/BrechtSande
 cargo +stable-x86_64-pc-windows-msvc fmt --all --check
 cargo +stable-x86_64-pc-windows-msvc clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo +stable-x86_64-pc-windows-msvc test --workspace --locked
-cargo +1.92.0-x86_64-pc-windows-gnu test --workspace --locked   # MSRV
-cargo +1.92.0-x86_64-pc-windows-gnu check -p nut108-app --features tauri --locked
+cargo +1.94.0-x86_64-pc-windows-gnu test --workspace --locked   # MSRV
+cargo +1.94.0-x86_64-pc-windows-gnu check -p nut108-app --features tauri --locked
 cargo +stable-x86_64-pc-windows-msvc test -p nut108-app --features tauri --locked   # commands.rs 只在 tauri feature 下编译
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```

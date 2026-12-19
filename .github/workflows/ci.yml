@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # stable 开发用；1.92 是声明的 MSRV，不允许静默漂移
-        toolchain: [stable, "1.92.0"]
+        # stable 开发用；1.94 是声明的 MSRV，不允许静默漂移
+        toolchain: [stable, "1.94.0"]
     steps:
       - uses: actions/checkout@v7
 

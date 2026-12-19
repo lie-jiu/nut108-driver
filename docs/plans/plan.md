@@ -139,7 +139,7 @@
 | D7 | DFU | v0.3 单独里程碑；**WB32 用私有命令协议（vendor class + bulk 端点），标准 DFU/DfuSe 栈不适用**：USB 传输复用 `nusb`，命令层按官方 Apache-2.0 工具 `wb32-dfu-updater` 移植；WB32 入口/退出与固件包校验留在项目侧；官方 `wb32-dfu-updater_cli` 作为交叉验证与回退路径；不自动下载未知固件；不自动写选项字节解读保护 |
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
-| D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.92 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
+| D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.94 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
 | D11 | 前端版本 | **React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7**；VIA 只作交互参考，不再跟随其 React 18 基线；提交 `pnpm-lock.yaml` |
 | D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID；官方 Web Driver 的 WebHID 句柄不受租约约束，GUI 写入前必须弹窗提示关闭官方页面 |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写固件渲染用的记录 0**（官方 `setKeyColor=07 00 03 00 ...`，2026-11-29 真机验证；旧决策「写通道 3」是误读子命令号，写 3 读 3 自洽但物理不亮）；1/2/3 仅只读备份与 fixture，不提供覆盖入口 |
@@ -173,11 +173,11 @@
 | 测试 | `insta` 1.49 + `proptest` 1.12 | M0 dev-deps | 协议快照与 codec 往返；CI 用 `cargo-nextest` |
 | 许可/审计 | `cargo-deny` | CI | 挡 GPL-2.0-only 等不兼容许可证与 advisory |
 
-**版本策略**：上表是 2026-11-29 的实际解析目标；M0 用 `cargo add` 后提交 `Cargo.lock`，CI 同时跑 `cargo +1.92 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
+**版本策略**：上表是 2026-11-29 的实际解析目标；M0 用 `cargo add` 后提交 `Cargo.lock`，CI 同时跑 `cargo +1.94 check --locked` 和 stable。升级单独提交，若新依赖要求更高 Rust，必须显式提升 MSRV，不允许静默漂移。
 
 > **落地状态说明（2026-12-02 核对）**：上表「引入方式」列标 M6/M8 的（wasapi/rubato/realfft/flexaudio/tauri-plugin-updater）属 v0.2/v0.3 规划，尚未引入；`dfu-core` 经 M8 核实**不适用 WB32，已由 `nusb` 取代**；标 M0 但 lock 里实际没有的 `directories`（改用 std 拼 `%LOCALAPPDATA%`）、`atomicwrites`（用 std 文件锁 + 原子替换）、`ts-rs`（TS 类型手工维护）、`insta`/`proptest`（用 vitest 与内置单测）、`tracing-subscriber`/`tracing-appender`（仅 `tracing`）、CI 的 `cargo-nextest`/`cargo-deny`（用 `cargo test`/手工审计）均为规划未落地，**当前 CI 门禁以 `.github/workflows/ci.yml` 为准**。已落地且版本匹配：hidapi 2.6.7、crossbeam-channel 0.5.17、clap 4.6.10、tauri 2.13.0、single-instance 2.5.5、tracing、nusb 0.2.9、sha2 0.11.2。
 
-MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1.100+，`rust-toolchain.toml` 固定 stable 并声明组件）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
+MSRV **1.94**、edition 2024（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要求 Rust 1.94；开发用 stable 1.100+，`rust-toolchain.toml` 固定 stable 并声明组件）。前端同样提交 `pnpm-lock.yaml`，CI 使用 `--frozen-lockfile`。
 
 便携 exe 目标 **≤25 MB（含 React 与 3D 资源）**，是优化目标而非删功能硬门禁；M5 必须记录实际体积、构成和超限原因。不捆绑语言运行时，但依赖系统 WebView2。
 
@@ -568,7 +568,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 **验收**
 
-- 干净环境按文档构建，CI 在 Rust 1.92 与 stable 上全绿，前端 `--frozen-lockfile` 通过。
+- 干净环境按文档构建，CI 在 Rust 1.94 与 stable 上全绿，前端 `--frozen-lockfile` 通过。
 - 固件侧 trace 能从仓库离线重放；fixture 期望值来自原始字节或固件源码，不由运行时编码器生成。
 - 布局映射数量、双向唯一性、侧灯锚点过滤与孤儿灯测试通过。
 - R3F spike 验证懒加载、按需渲染、2D 回退，以及 React 19/R3F 9 的 sRGB、StrictMode、`useRef` 兼容性；未完成不阻塞 M1a，但 M4 前必须完成。
@@ -777,7 +777,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 
 ## 12. CI 与发布
 
-- PR 当前门禁（已落地）：Windows Rust 1.92 与 stable 双工具链 `fmt` / `cargo check --workspace --all-targets --locked` / `cargo test --locked` / `cargo check -p nut108-app --features tauri --locked`；stable 上 `clippy -D warnings --workspace --all-targets --all-features`；前端 `typecheck` / `lint`（oxlint）/ `test`（vitest）/ `vite build` / `pnpm install --frozen-lockfile`；fixture JSON 与 py_compile 校验。Rust job 在 Tauri 检查前先构建 `web/dist`（`generate_context!` 编译期嵌入）。
+- PR 当前门禁（已落地）：Windows Rust 1.94 与 stable 双工具链 `fmt` / `cargo check --workspace --all-targets --locked` / `cargo test --locked` / `cargo check -p nut108-app --features tauri --locked`；stable 上 `clippy -D warnings --workspace --all-targets --all-features`；前端 `typecheck` / `lint`（oxlint）/ `test`（vitest）/ `vite build` / `pnpm install --frozen-lockfile`；fixture JSON 与 py_compile 校验。Rust job 在 Tauri 检查前先构建 `web/dist`（`generate_context!` 编译期嵌入）。
 - PR 目标门禁（仍未接入）：`cargo nextest`、release build、`cargo deny check`、`ts-rs` 生成 diff 与 `insta` 快照校验。`ts-rs` 当前未引入：前端类型手写在 `web/src/api/types.ts`，与 Rust serde 输出靠 code review 对齐，是已知漂移风险。
 - 依赖锁校验：`cargo check --locked`、`pnpm install --frozen-lockfile`；依赖升级不得绕过锁文件；`cargo deny` 挡 GPL-2.0-only 与 advisory。
 - tag：构建便携 exe + MSI，生成 SHA256，上传 Release，并附对应 commit 的源码归档。
@@ -793,7 +793,7 @@ VIA `0xFF` 为 unhandled，`0xFE` 为 error，均不能当作成功。只读查�
 | 宏编码只靠猜测 | 写坏宏缓冲 | 原始 trace + 固件推导向量双来源对拍，读回验证 |
 | 实现与 fixture 同源，错得一致 | 测试全绿但实机失败 | 至少一组官方抓包或独立固件向量；M4 真机回归 |
 | 效果列表/键码表版本漂移 | UI 与固件不一致 | 固定 JSON commit，版本写入 Profile |
-| Rust/前端依赖无锁漂移 | 构建或 3D 组合突然不可用 | MSRV 1.92 双工具链、Cargo.lock、pnpm-lock、兼容组合门禁 |
+| Rust/前端依赖无锁漂移 | 构建或 3D 组合突然不可用 | MSRV 1.94 双工具链、Cargo.lock、pnpm-lock、兼容组合门禁 |
 | R3F 9 行为变化 | 键帽颜色偏、effect 双跑 | 显式 sRGB、幂等 effect、M0 与 VIA 截图对拍 |
 | VIA 移植带入 Redux | 架构污染、状态双源 | 只搬渲染层，接线层重写；禁止 react-redux |
 | 147/130/109 索引混用 | 写错灯或 3D 错位 | 强类型索引 + 映射 fixture + 双向唯一性测试 |
