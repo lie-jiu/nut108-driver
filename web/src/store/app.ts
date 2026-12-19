@@ -4,8 +4,6 @@ import { asApiError, call, subscribe } from "../api/client";
 import { fetchLatestFirmware, type LatestFirmware } from "../api/github";
 import type {
   AppSettings,
-  ApplyOutcome,
-  ApplyProgress,
   ArrowLightAction,
   Bootstrap,
   DeviceCache,
@@ -19,7 +17,6 @@ import type {
   DfuStatus,
   FirmwareCatalog,
   HsColor,
-  ImportOutcome,
   KeyDiff,
   KeyLayout,
   KeycodeEntry,
@@ -27,12 +24,13 @@ import type {
   LightingState,
   MacroAction,
   MacroView,
-  ProfileSummary,
+  PaintCell,
+  PaintPreset,
+  PaintPresetListing,
   RhythmDeviceInfo,
   RhythmStatus,
   SnakeStatus,
   Snapshot,
-  WriteFailed,
 } from "../api/types";
 import { RHYTHM_BAND_COUNT, RHYTHM_DEFAULTS, SNAKE_DEFAULTS, type LedFrame } from "../api/types";
 import { clearLiveFrame, setLiveFrame } from "./liveFrame";
@@ -170,8 +168,9 @@ interface AppStore {
   settings: AppSettings;
   /** 可选的输出回环设备（Windows WASAPI）。 */
   rhythmDevices: RhythmDeviceInfo[];
-  profiles: ProfileSummary[];
-  brokenProfiles: string[];
+  /** 逐键上色预设（主机侧文件，只含锁定格，不来自设备回读）。 */
+  paintPresets: PaintPreset[];
+  brokenPresets: string[];
   version: string;
   dataDir: string;
   portable: boolean;
@@ -180,7 +179,6 @@ interface AppStore {
   busy: string | null;
   lastError: string | null;
   toast: Toast | null;
-  progress: ApplyProgress | null;
   /** DFU：应用/DFU 模式在线情况（纯枚举，不打开设备）。 */
   dfuStatus: DfuStatus | null;
   /** DFU：bootloader 芯片信息。 */
@@ -230,14 +228,10 @@ interface AppStore {
   saveAndRestartRhythm: (settings: AppSettings) => Promise<boolean>;
   resetSettings: () => Promise<boolean>;
   loadRhythmDevices: () => Promise<void>;
-  saveProfile: (name: string) => Promise<string | null>;
-  renameProfile: (id: string, name: string) => Promise<void>;
-  duplicateProfile: (id: string, name: string) => Promise<void>;
-  deleteProfile: (id: string) => Promise<void>;
-  exportProfile: (id: string, path: string) => Promise<void>;
-  importProfile: (path: string) => Promise<ImportOutcome | null>;
-  applyProfile: (id: string) => Promise<ApplyOutcome | null>;
-  restoreProfile: (path: string) => Promise<ApplyOutcome | null>;
+  refreshPaintPresets: () => Promise<void>;
+  savePaintPreset: (name: string, cells: PaintCell[]) => Promise<string | null>;
+  renamePaintPreset: (id: string, name: string) => Promise<void>;
+  deletePaintPreset: (id: string) => Promise<void>;
   notify: (kind: ToastKind, text: string) => void;
   clearToast: () => void;
   setBusy: (label: string | null) => void;
@@ -358,9 +352,9 @@ export const useApp = create<AppStore>((set, get) => {
     notify("error", shaped.message);
   }
 
-  async function refreshProfiles(): Promise<void> {
-    const listing = await call<{ profiles: ProfileSummary[]; broken: string[] }>("profile_list");
-    set({ profiles: listing.profiles, brokenProfiles: listing.broken });
+  async function refreshPaintPresets(): Promise<void> {
+    const listing = await call<PaintPresetListing>("paint_preset_list");
+    set({ paintPresets: listing.presets, brokenPresets: listing.broken });
   }
 
   /**
@@ -421,8 +415,8 @@ export const useApp = create<AppStore>((set, get) => {
       startup_mode: "normal",
     },
     rhythmDevices: [],
-    profiles: [],
-    brokenProfiles: [],
+    paintPresets: [],
+    brokenPresets: [],
     version: "",
     dataDir: "",
     portable: false,
@@ -430,7 +424,6 @@ export const useApp = create<AppStore>((set, get) => {
     busy: null,
     lastError: null,
     toast: null,
-    progress: null,
     dfuStatus: null,
     dfuInfo: null,
     dfuProgress: null,
@@ -603,8 +596,6 @@ export const useApp = create<AppStore>((set, get) => {
           snapshot: payload.snapshot,
           layout: toKeyboardLayout(payload.layout),
           keycodes: payload.keycodes,
-          profiles: payload.profiles,
-          brokenProfiles: payload.broken_profiles,
           version: payload.version,
           dataDir: payload.data_dir,
           portable: payload.portable,
@@ -675,17 +666,6 @@ export const useApp = create<AppStore>((set, get) => {
                   }
                   void tryAutostart();
                 }
-              }),
-            );
-            unsubs.push(
-              await subscribe<ApplyProgress>("write-progress", (progress) => {
-                set({ progress });
-              }),
-            );
-            unsubs.push(
-              await subscribe<WriteFailed>("write-failed", (failed) => {
-                set({ lastError: failed.message });
-                get().notify("error", failed.message);
               }),
             );
             unsubs.push(
@@ -1160,112 +1140,44 @@ export const useApp = create<AppStore>((set, get) => {
       }
     },
 
-    saveProfile: async (name) => {
+    refreshPaintPresets: async () => {
       try {
-        const profile = await guard(set, "正在读取设备并保存方案…", () =>
-          call<{ id: string; name: string }>("profile_save", { name }),
+        await refreshPaintPresets();
+      } catch (error) {
+        failure(error);
+      }
+    },
+
+    savePaintPreset: async (name, cells) => {
+      try {
+        const preset = await guard(set, "正在保存上色预设…", () =>
+          call<PaintPreset>("paint_preset_save", { name, cells }),
         );
-        await refreshProfiles();
-        notify("success", `已保存方案「${profile.name}」`);
-        return profile.id;
+        await refreshPaintPresets();
+        notify("success", `已保存上色预设「${preset.name}」`);
+        return preset.id;
       } catch (error) {
         failure(error);
         return null;
       }
     },
 
-    renameProfile: async (id, name) => {
+    renamePaintPreset: async (id, name) => {
       try {
-        await guard(set, "正在重命名…", () => call("profile_rename", { id, name }));
-        await refreshProfiles();
+        await guard(set, "正在重命名…", () => call("paint_preset_rename", { id, name }));
+        await refreshPaintPresets();
       } catch (error) {
         failure(error);
       }
     },
 
-    duplicateProfile: async (id, name) => {
+    deletePaintPreset: async (id) => {
       try {
-        await guard(set, "正在复制…", () => call("profile_duplicate", { id, name }));
-        await refreshProfiles();
-        notify("success", `已复制为「${name}」`);
+        await guard(set, "正在删除…", () => call("paint_preset_delete", { id }));
+        await refreshPaintPresets();
+        notify("success", "上色预设已删除");
       } catch (error) {
         failure(error);
-      }
-    },
-
-    deleteProfile: async (id) => {
-      try {
-        await guard(set, "正在删除…", () => call("profile_delete", { id }));
-        await refreshProfiles();
-        notify("success", "方案已删除");
-      } catch (error) {
-        failure(error);
-      }
-    },
-
-    exportProfile: async (id, path) => {
-      try {
-        const saved = await guard(set, "正在导出…", () =>
-          call<string>("profile_export", { id, path }),
-        );
-        notify("success", `已导出到 ${saved}`);
-      } catch (error) {
-        failure(error);
-      }
-    },
-
-    importProfile: async (path) => {
-      try {
-        const outcome = await guard(set, "正在导入…", () =>
-          call<ImportOutcome>("profile_import", { path }),
-        );
-        await refreshProfiles();
-        notify(
-          "success",
-          `已导入「${outcome.profile.name}」${outcome.degraded ? "（仅键位）" : ""}`,
-        );
-        return outcome;
-      } catch (error) {
-        failure(error);
-        return null;
-      }
-    },
-
-    applyProfile: async (id) => {
-      try {
-        const outcome = await guard(set, "正在应用方案（键位 → 宏 → 灯效 → RGB → 休眠）…", () =>
-          call<ApplyOutcome>("profile_apply", { id }),
-        );
-        await get().refreshDeviceData();
-        if (outcome.report.complete) {
-          notify("success", "方案已全部应用并读回一致");
-        } else {
-          notify(
-            "error",
-            `应用在「${outcome.report.failed_stage ?? "未知"}」阶段失败；备份：${outcome.backup_path ?? "—"}`,
-          );
-        }
-        return outcome;
-      } catch (error) {
-        failure(error);
-        return null;
-      }
-    },
-
-    restoreProfile: async (path) => {
-      try {
-        const outcome = await guard(set, "正在恢复备份…", () =>
-          call<ApplyOutcome>("profile_restore", { path }),
-        );
-        await get().refreshDeviceData();
-        notify(
-          outcome.report.complete ? "success" : "error",
-          outcome.report.complete ? "备份已恢复" : "恢复未完成，见阶段明细",
-        );
-        return outcome;
-      } catch (error) {
-        failure(error);
-        return null;
       }
     },
   };

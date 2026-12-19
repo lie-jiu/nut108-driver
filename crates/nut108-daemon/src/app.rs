@@ -23,7 +23,7 @@ use nut108_runtime::ReconnectPolicy;
 use nut108_runtime::actor::RuntimeClient;
 use nut108_runtime::connect::data_dir as runtime_data_dir;
 use nut108_runtime::lease::FileLease;
-use nut108_runtime::profile_store::ProfileStore;
+use nut108_runtime::paint_preset::PaintPresetStore;
 use nut108_runtime::settings::{self as app_settings, AppSettings};
 use nut108_runtime::{DeviceState, Snapshot};
 
@@ -255,7 +255,7 @@ pub struct Daemon {
     snake: Mutex<Option<SnakeSession>>,
     /// 当前固件灯效回读会话。
     led_preview: Mutex<Option<LedPreviewSession>>,
-    profiles: ProfileStore,
+    presets: PaintPresetStore,
     shutdown: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -271,7 +271,7 @@ impl std::fmt::Debug for Daemon {
 }
 
 impl Daemon {
-    /// 装配：解析布局、定位数据目录、打开方案存储与设置。
+    /// 装配：解析布局、定位数据目录、打开上色预设存储与设置。
     ///
     /// `shutdown` 由平台层提供：Windows 走 `EventLoopProxy`，其余直接退出进程。
     pub fn new(
@@ -286,10 +286,10 @@ impl Daemon {
         let preview = Arc::new(PreviewLayout::from_layout(&parsed)?);
         let layout = parsed.key_layout()?;
 
-        let profiles = if portable {
-            ProfileStore::open_portable(&program_dir()?)?
+        let presets = if portable {
+            PaintPresetStore::open_portable(&program_dir()?)?
         } else {
-            ProfileStore::open_default()
+            PaintPresetStore::open_default()
         };
 
         let data_dir = runtime_data_dir();
@@ -324,7 +324,7 @@ impl Daemon {
             rhythm: Mutex::new(None),
             snake: Mutex::new(None),
             led_preview: Mutex::new(None),
-            profiles,
+            presets,
             shutdown,
         })
     }
@@ -380,10 +380,10 @@ impl Daemon {
         &self.led_preview
     }
 
-    /// 方案存储。
+    /// 上色预设存储。
     #[must_use]
-    pub fn profiles(&self) -> &ProfileStore {
-        &self.profiles
+    pub fn presets(&self) -> &PaintPresetStore {
+        &self.presets
     }
 
     /// 设置快照。

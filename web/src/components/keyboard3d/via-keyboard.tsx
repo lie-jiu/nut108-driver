@@ -22,7 +22,7 @@ import {
 import * as THREE from "three";
 
 import { findArrowCluster } from "../../lib/arrowCluster";
-import { PAINT_MIME, isEraseDrag, parsePaintDrag } from "../../lib/paintDrag";
+import { hasPaintDrag, isEraseDrag, parsePaintDrag, readPaintDrag } from "../../lib/paintDrag";
 import { themeOf, type ThemePalette } from "../../lib/theme";
 import type { HsColor } from "../../api/types";
 import type { KeyboardKey, KeyboardLayout } from "../../store/app";
@@ -1587,13 +1587,15 @@ function PaintDropCatcher({
   useEffect(() => {
     const element = gl.domElement;
     const onDragOver = (event: DragEvent): void => {
-      if (event.dataTransfer?.types.includes(PAINT_MIME)) {
+      if (hasPaintDrag(event.dataTransfer)) {
         event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = "copy";
+        }
       }
     };
     const onDrop = (event: DragEvent): void => {
-      const raw = event.dataTransfer?.getData(PAINT_MIME);
+      const raw = readPaintDrag(event.dataTransfer);
       if (!raw) {
         return;
       }

@@ -2,15 +2,13 @@
  * 浏览器预览用的假设备。
  *
  * 只在 `pnpm dev` 且没有 Tauri 宿主时启用：让 UI 能完整点通（改键、灯效、宏、
- * 方案），不冒充真机验收。所有数值都标了来源或明确写成示例。
+ * 上色预设），不冒充真机验收。所有数值都标了来源或明确写成示例。
  */
 /* oxlint-disable no-underscore-dangle -- 调试句柄沿用 `__TAURI_INTERNALS__` 的双下划线惯例 */
 import fixture from "../../../fixtures/layout/nut108-layout.json";
 
 import type {
   AppSettings,
-  ApplyOutcome,
-  ApplyReport,
   Bootstrap,
   DeviceCapabilities,
   DeviceInfo,
@@ -22,8 +20,9 @@ import type {
   LightingState,
   MacroAction,
   MacroView,
-  ProfileListing,
-  ProfileSummary,
+  PaintCell,
+  PaintPreset,
+  PaintPresetListing,
   RhythmDeviceInfo,
   RhythmStatus,
   SnakeStatus,
@@ -90,19 +89,6 @@ if (typeof window !== "undefined") {
   (window as unknown as { __nut108Mock?: unknown }).__nut108Mock = { calls };
 }
 
-interface MockProfile {
-  id: string;
-  name: string;
-  updated_at: string;
-  source: "capture" | "import" | "official-import" | "duplicate";
-  partial: boolean;
-  keymap: number[][];
-  lighting: LightingState;
-  rgb: HsColor[];
-  macros: MacroAction[][];
-  sleep: number;
-}
-
 const state = {
   connected: false,
   revision: 1,
@@ -142,7 +128,7 @@ const state = {
   ] as RhythmDeviceInfo[],
   /** 方向键装饰灯：外部芯片没有读回通道，这里只记「按了几次」便于肉眼核对。 */
   arrowLight: { mode: 0, brightness: 0 },
-  profiles: [] as MockProfile[],
+  paintPresets: [] as PaintPreset[],
 };
 
 let rhythmTimer: ReturnType<typeof setInterval> | null = null;
@@ -519,47 +505,7 @@ const KEYCODES: KeycodeEntry[] = [
   })),
 ];
 
-let nextId = 1;
-
-function summary(profile: MockProfile): ProfileSummary {
-  return {
-    id: profile.id,
-    name: profile.name,
-    updated_at: profile.updated_at,
-    source: profile.source,
-    partial: profile.partial,
-    device: {
-      vendor_id: device.vendor_id,
-      product_id: device.product_id,
-      rows: 7,
-      cols: 21,
-      layers: LAYERS,
-      firmware_kind: device.firmware_kind,
-    },
-  };
-}
-
-function cloneKeymap(): number[][] {
-  return state.keymap.map((layer) => [...layer]);
-}
-
-function applyReport(stages: ApplyReport["stages"]): ApplyReport {
-  const failed = stages.find((stage) => !stage.ok);
-  return {
-    stages,
-    complete: !failed,
-    ...(failed ? { failed_stage: failed.stage } : {}),
-    may_have_partially_written: Boolean(failed),
-  };
-}
-
-function findProfile(id: string): MockProfile {
-  const profile = state.profiles.find((item) => item.id === id);
-  if (!profile) {
-    fail("profile", `方案 ${id} 不存在`);
-  }
-  return profile;
-}
+let nextPresetId = 1;
 
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   calls[command] = (calls[command] ?? 0) + 1;
@@ -569,8 +515,6 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         snapshot: snapshot(),
         version: "0.0.0-mock",
         layout: toKeyLayout(),
-        profiles: state.profiles.map(summary),
-        broken_profiles: [],
         portable: false,
         // 预览按 Windows 呈现：ui-smoke 的断言都建立在 Windows 文案上，
         // Linux 分支只在真机上生效（`platform === "linux"`）。
@@ -909,78 +853,47 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       state.sleep = Number(args?.["minutes"] ?? 0);
       return state.sleep as T;
     }
-    case "profile_list": {
-      const payload: ProfileListing = { profiles: state.profiles.map(summary), broken: [] };
+    case "paint_preset_list": {
+      const payload: PaintPresetListing = { presets: state.paintPresets, broken: [] };
       return payload as T;
     }
-    case "profile_show":
-      return findProfile(String(args?.["id"])) as T;
-    case "profile_save": {
+    case "paint_preset_save": {
       const name = String(args?.["name"] ?? "未命名");
-      const profile: MockProfile = {
-        id: `mock-${nextId++}`,
+      const cells = ((args?.["cells"] as PaintCell[] | undefined) ?? []).filter(
+        (cell) =>
+          Number.isInteger(cell.cell) && cell.cell >= 0 && cell.cell < MATRIX_CELLS,
+      );
+      if (cells.length === 0) {
+        return fail("preset", "预设不含任何上色格") as never;
+      }
+      const now = new Date().toISOString();
+      const preset: PaintPreset = {
+        format: "nut108.paint-preset",
+        version: 1,
+        id: `mock-pp-${nextPresetId++}`,
         name,
-        updated_at: new Date().toISOString(),
-        source: "capture",
-        partial: false,
-        keymap: cloneKeymap(),
-        lighting: state.lighting,
-        rgb: [...state.rgb],
-        macros: state.macros.map((macro) => [...macro]),
-        sleep: state.sleep,
+        created_at: now,
+        updated_at: now,
+        cells,
       };
-      state.profiles = [profile, ...state.profiles];
-      return profile as T;
+      state.paintPresets = [preset, ...state.paintPresets];
+      return preset as T;
     }
-    case "profile_rename": {
-      const profile = findProfile(String(args?.["id"]));
-      profile.name = String(args?.["name"] ?? profile.name);
-      profile.updated_at = new Date().toISOString();
-      return profile as T;
+    case "paint_preset_rename": {
+      const id = String(args?.["id"] ?? "");
+      const preset = state.paintPresets.find((item) => item.id === id);
+      if (!preset) {
+        return fail("preset", `预设 ${id} 不存在`) as never;
+      }
+      preset.name = String(args?.["name"] ?? preset.name);
+      preset.updated_at = new Date().toISOString();
+      return preset as T;
     }
-    case "profile_duplicate": {
-      const source = findProfile(String(args?.["id"]));
-      const copy: MockProfile = {
-        ...source,
-        id: `mock-${nextId++}`,
-        name: String(args?.["name"] ?? `${source.name} 副本`),
-        source: "duplicate",
-        updated_at: new Date().toISOString(),
-        keymap: source.keymap.map((layer) => [...layer]),
-      };
-      state.profiles = [copy, ...state.profiles];
-      return copy as T;
-    }
-    case "profile_delete": {
-      const id = String(args?.["id"]);
-      state.profiles = state.profiles.filter((profile) => profile.id !== id);
+    case "paint_preset_delete": {
+      const id = String(args?.["id"] ?? "");
+      state.paintPresets = state.paintPresets.filter((preset) => preset.id !== id);
       return undefined as T;
     }
-    case "profile_export":
-      return `（浏览器预览无法导出）${String(args?.["path"] ?? "")}` as T;
-    case "profile_import":
-      return fail("io", "浏览器预览无法读取本地文件") as never;
-    case "profile_apply": {
-      const profile = findProfile(String(args?.["id"]));
-      state.keymap = profile.keymap.map((layer) => [...layer]);
-      state.lighting = profile.lighting;
-      state.rgb = [...profile.rgb];
-      state.macros = profile.macros.map((macro) => [...macro]);
-      state.sleep = profile.sleep;
-      const outcome: ApplyOutcome = {
-        report: applyReport([
-          { stage: "keymap", ok: true, skipped: false, detail: "5 层读回一致" },
-          { stage: "macros", ok: true, skipped: false, detail: "读回一致" },
-          { stage: "lighting", ok: true, skipped: false, detail: "读回一致" },
-          { stage: "rgb", ok: true, skipped: false, detail: "147 格读回一致" },
-          { stage: "sleep", ok: true, skipped: false, detail: "7 分钟" },
-        ]),
-        backup_path: "（浏览器预览不落盘）",
-      };
-      return outcome as T;
-    }
-    case "profile_restore":
-      return fail("io", "浏览器预览无法读取本地文件") as never;
     case "app_data_dir":
       return "（浏览器预览，无数据目录）" as T;
     case "device_state":

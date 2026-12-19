@@ -4,7 +4,7 @@
 //! 每连接串行（`conn::serve` 保证），设备调用在 `service/*` 里挪到线程池。
 //!
 //! P1 覆盖读路径 + 连接管理，P2 补齐写设备（改键、灯效、RGB、上色层、宏、休眠）。
-//! 方案应用、律动与 DFU 在 P3/P4 搬过来，现在明确返回「未知方法」而不是假数据。
+//! 律动、DFU、上色预设与设置也都在这里分发（旧方案/自动备份已删除）；未知方法明确报错。
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -279,60 +279,33 @@ async fn handle(
         "app_data_dir" => ok(id, &daemon.data_dir()),
         "device_state" => ok(id, &daemon.snapshot().device_state),
 
-        // ---- 设置与方案（只读）----
+        // ---- 设置（只读）与上色预设 ----
         "get_app_settings" => ok(id, &service::settings::get(daemon)),
         "update_app_settings" => {
             let params: SettingsParams = request.params()?;
             ok(id, &service::settings::update(daemon, params.settings)?)
         }
         "reset_app_settings" => ok(id, &service::settings::reset(daemon)?),
-        "profile_list" => ok(id, &service::profile::list(daemon)?),
-        "profile_show" => {
-            let params: IdParams = request.params()?;
-            ok(id, &service::profile::show(daemon, &params.id)?)
-        }
-        "profile_save" => {
-            let params: NameParams = request.params()?;
-            ok(id, &service::profile::save(daemon, params.name).await?)
-        }
-        "profile_rename" => {
-            let params: RenameParams = request.params()?;
+        // 上色预设：主机侧文件，不读写设备；只存用户锁定的格子与颜色。
+        "paint_preset_list" => ok(id, &service::preset::list(daemon)?),
+        "paint_preset_save" => {
+            let params: PresetSaveParams = request.params()?;
             ok(
                 id,
-                &service::profile::rename(daemon, &params.id, &params.name)?,
+                &service::preset::save(daemon, params.name, params.cells)?,
             )
         }
-        "profile_duplicate" => {
-            let params: RenameParams = request.params()?;
+        "paint_preset_rename" => {
+            let params: PresetRenameParams = request.params()?;
             ok(
                 id,
-                &service::profile::duplicate(daemon, &params.id, &params.name)?,
+                &service::preset::rename(daemon, &params.id, &params.name)?,
             )
         }
-        "profile_delete" => {
+        "paint_preset_delete" => {
             let params: IdParams = request.params()?;
-            service::profile::delete(daemon, &params.id)?;
+            service::preset::delete(daemon, &params.id)?;
             ok(id, &())
-        }
-        "profile_export" => {
-            let params: PathParams = request.params()?;
-            ok(
-                id,
-                &service::profile::export(daemon, &params.id, &params.path)?,
-            )
-        }
-        "profile_import" => {
-            let params: ImportParams = request.params()?;
-            ok(id, &service::profile::import(daemon, &params.path)?)
-        }
-        // 整份写事务：几十秒起步，客户端用 `LONG_TIMEOUT`。
-        "profile_apply" => {
-            let params: IdParams = request.params()?;
-            ok(id, &service::apply::apply(daemon, params.id).await?)
-        }
-        "profile_restore" => {
-            let params: ImportParams = request.params()?;
-            ok(id, &service::apply::restore(daemon, params.path).await?)
         }
 
         other => Err(ApiError::protocol(format!("未知方法：{other}"))),
@@ -429,43 +402,29 @@ struct PulseParams {
     action: ArrowLightAction,
 }
 
-/// 带 `name` 的参数（新建方案）。
+/// 带 `id` 的参数（删除上色预设）。
 #[derive(Debug, Deserialize)]
-struct NameParams {
-    /// 方案名。
-    name: String,
+struct IdParams {
+    /// 预设 id。
+    id: String,
 }
 
-/// 改名/复制：`id` + 新名字。
+/// `paint_preset_save` 的参数。
 #[derive(Debug, Deserialize)]
-struct RenameParams {
-    /// 方案 id。
+struct PresetSaveParams {
+    /// 预设名。
+    name: String,
+    /// 锁定的矩阵格与颜色。
+    cells: Vec<nut108_runtime::paint_preset::PaintCell>,
+}
+
+/// `paint_preset_rename` 的参数。
+#[derive(Debug, Deserialize)]
+struct PresetRenameParams {
+    /// 预设 id。
     id: String,
     /// 新名字。
     name: String,
-}
-
-/// 导出：方案 id + 目标路径（界面用文件对话框选）。
-#[derive(Debug, Deserialize)]
-struct PathParams {
-    /// 方案 id。
-    id: String,
-    /// 目标文件路径。
-    path: String,
-}
-
-/// 导入：源文件路径。
-#[derive(Debug, Deserialize)]
-struct ImportParams {
-    /// 源文件路径。
-    path: String,
-}
-
-/// 带 `id` 的参数（方案 id）。
-#[derive(Debug, Deserialize)]
-struct IdParams {
-    /// 方案 id。
-    id: String,
 }
 
 /// `apply_layer` 的参数。

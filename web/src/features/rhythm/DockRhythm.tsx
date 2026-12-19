@@ -77,7 +77,7 @@ export function DockRhythm() {
   async function restoreDefaults(): Promise<void> {
     const ok = await confirm({
       title: "恢复默认律动设置？",
-      body: "将律动参数恢复为固件默认（30 fps / gain 0.6 / desat 0.25 / tilt 16 dB / floor 0 / peak 1），回环设备改为跟随默认输出，并关闭开机自启。不会改动方案、键位或 EEPROM；若律动正在运行，会按默认参数重启一次。",
+      body: "将律动参数恢复为固件默认（30 fps / gain 0.6 / desat 0.25 / tilt 16 dB / floor 0 / peak 1），回环设备改为跟随默认输出，并关闭开机自启。不会改动键位、上色预设或 EEPROM；若律动正在运行，会按默认参数重启一次。",
       confirmLabel: "恢复默认",
     });
     if (!ok) {

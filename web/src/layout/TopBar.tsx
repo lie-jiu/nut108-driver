@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 
-import { STAGE_LABEL, type DeviceState } from "../api/types";
+import type { DeviceState } from "../api/types";
 import type { SettingsSection } from "../features/settings/sections";
 import { resolveFirmwareUpdateState } from "../lib/firmwareVersion";
 import { useApp } from "../store/app";
@@ -46,7 +46,6 @@ export function TopBar({ onOpenSettings, onOpenMacros, webglAvailable }: Props) 
   const connect = useApp((state) => state.connect);
   const disconnect = useApp((state) => state.disconnect);
   const busy = useApp((state) => state.busy);
-  const progress = useApp((state) => state.progress);
   const deviceStatus = useApp((state) => state.deviceStatus);
   const refreshDeviceStatus = useApp((state) => state.refreshDeviceStatus);
   const firmwareCatalog = useApp((state) => state.firmwareCatalog);
@@ -94,9 +93,6 @@ export function TopBar({ onOpenSettings, onOpenMacros, webglAvailable }: Props) 
     }
     return parts.join(" · ");
   })();
-
-  const progressText =
-    progress && progress.status === "started" ? ` · ${STAGE_LABEL[progress.stage]}` : "";
 
   // 「有新固件」从常驻 Toast 改成顶栏胶囊：不用点开任何页面就知道，也不会挡住舞台。
   const update = useMemo(
@@ -203,7 +199,6 @@ export function TopBar({ onOpenSettings, onOpenMacros, webglAvailable }: Props) 
         {busy ? (
           <span className="hidden text-xs text-ink-2 lg:inline" role="status">
             {busy}
-            {progressText}
           </span>
         ) : null}
 

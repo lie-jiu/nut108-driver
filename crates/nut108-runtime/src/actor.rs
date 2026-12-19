@@ -20,7 +20,6 @@ use nut108_core::types::{
     LightingState,
 };
 
-use crate::apply::{ApplyContext, ApplyPlan, ApplyProgress, ApplyReport};
 use crate::session::{Handshake, Session};
 use crate::stream::{StreamMode, StreamPlan};
 use crate::{DeviceState, ReconnectPolicy, Revision, Snapshot};
@@ -140,19 +139,6 @@ pub enum Request {
         keys: Vec<Keycode>,
         /// 回执：返回差异，空表示一致。
         reply: Sender<Result<Vec<KeyDiff>>>,
-    },
-    /// 应用一份 Profile 的全部内容（键位 → 宏 → 灯效 → RGB → 休眠）。
-    ///
-    /// 整个应用是**一次**写事务：中途不退出 `Servicing`，进度通过 `progress`
-    /// 逐阶段上报（GUI 转 `write-progress`/`write-failed`）。任一阶段失败
-    /// 立即停止，已写阶段保留，不自动回滚。
-    ApplyProfile {
-        /// 待应用内容。
-        plan: ApplyPlan,
-        /// 进度通道；接收端丢弃不影响应用。
-        progress: Sender<ApplyProgress>,
-        /// 回执：逐阶段结果。
-        reply: Sender<Result<ApplyReport>>,
     },
     /// 开始律动推流：接管灯效并选择 compact/full。
     StartStream {
@@ -449,29 +435,6 @@ impl<T: HidTransport> Actor<T> {
         let result = action(self);
         self.end_transaction();
         result
-    }
-
-    /// 应用整份方案：单次事务内按阶段执行并上报进度。
-    fn apply_profile(
-        &mut self,
-        plan: ApplyPlan,
-        progress: Sender<ApplyProgress>,
-    ) -> Result<ApplyReport> {
-        self.transaction(|actor| {
-            let context = ApplyContext {
-                macro_capacity: actor.macro_capacity,
-                layers: actor.layers,
-                rows: MATRIX_ROWS,
-                cols: MATRIX_COLS,
-                fast: actor.session.via_protocol() >= 8,
-            };
-            Ok(crate::apply::run(
-                &mut actor.session,
-                &plan,
-                context,
-                &progress,
-            ))
-        })
     }
 
     fn read_sleep(&mut self) -> Result<u8> {
@@ -879,13 +842,6 @@ impl<T: HidTransport> Actor<T> {
             Request::WriteLayer { layer, keys, reply } => {
                 let _ = reply.send(self.write_layer(layer, keys));
             }
-            Request::ApplyProfile {
-                plan,
-                progress,
-                reply,
-            } => {
-                let _ = reply.send(self.apply_profile(plan, progress));
-            }
             Request::StartStream {
                 prefer_compact,
                 reply,
@@ -1188,19 +1144,6 @@ impl RuntimeClient {
     /// 写一层键位并读回；返回差异（空 = 一致）。
     pub fn write_layer(&self, layer: u8, keys: Vec<Keycode>) -> Result<Vec<KeyDiff>> {
         self.call(|reply| Request::WriteLayer { layer, keys, reply })
-    }
-
-    /// 应用整份方案；进度通过 `progress` 回调，返回逐阶段结果。
-    pub fn apply_profile(
-        &self,
-        plan: ApplyPlan,
-        progress: Sender<ApplyProgress>,
-    ) -> Result<ApplyReport> {
-        self.call(|reply| Request::ApplyProfile {
-            plan,
-            progress,
-            reply,
-        })
     }
 
     /// 开始律动推流，返回实际采用的模式。

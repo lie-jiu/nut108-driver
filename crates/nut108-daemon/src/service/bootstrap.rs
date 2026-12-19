@@ -12,7 +12,6 @@ use nut108_core::types::{DeviceCapabilities, DeviceStatus, HsColor, Keymap, Ligh
 use nut108_ipc::ApiError;
 use nut108_ipc::api::SessionSnapshot;
 use nut108_runtime::Snapshot;
-use nut108_runtime::profile_store::ProfileSummary;
 use nut108_runtime::settings::AppSettings;
 use serde::Serialize;
 
@@ -48,10 +47,6 @@ pub struct BootstrapReply {
     pub version: String,
     /// 109 键布局。
     pub layout: KeyLayout,
-    /// 已保存方案。
-    pub profiles: Vec<ProfileSummary>,
-    /// 损坏方案（已隔离）。
-    pub broken_profiles: Vec<String>,
     /// 是否便携模式。
     pub portable: bool,
     /// 运行平台：`std::env::consts::OS` 的原样值（`windows` / `linux` / `macos`）。
@@ -64,7 +59,7 @@ pub struct BootstrapReply {
     pub last_error: Option<String>,
     /// 键码目录。
     pub keycodes: Vec<KeycodeEntry>,
-    /// 数据目录（方案与备份所在）。
+    /// 数据目录（设置、上色预设与日志所在）。
     pub data_dir: String,
     /// 设置。
     pub settings: AppSettings,
@@ -81,7 +76,6 @@ pub async fn build(daemon: &Arc<Daemon>) -> Result<BootstrapReply, ApiError> {
     } else {
         Snapshot::disconnected()
     };
-    let listing = service::profile::list(daemon)?;
 
     // 一次性把槽位里的东西取出来：`std::sync::Mutex` 不可重入，
     // 如果在结构体字面量里再调 `daemon.snapshot()`（它也要锁槽位）会自锁。
@@ -102,23 +96,15 @@ pub async fn build(daemon: &Arc<Daemon>) -> Result<BootstrapReply, ApiError> {
     };
     let session = daemon.snapshot();
 
-    // 与旧命令层口径一致：数据目录取方案目录的父级（便携模式下就是程序目录）。
-    let data_dir = daemon.profiles().root().parent().map_or_else(
-        || daemon.profiles().root().display().to_string(),
-        |path| path.display().to_string(),
-    );
-
     Ok(BootstrapReply {
         snapshot,
         version: daemon.version().to_owned(),
         layout: daemon.layout().clone(),
-        profiles: listing.profiles,
-        broken_profiles: listing.broken,
         portable: daemon.portable(),
         platform: std::env::consts::OS.to_owned(),
         last_error,
         keycodes: catalog::entries(),
-        data_dir,
+        data_dir: daemon.data_dir().to_owned(),
         settings: service::settings::get(daemon),
         session,
         cache,

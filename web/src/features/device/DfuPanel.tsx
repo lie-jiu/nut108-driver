@@ -203,7 +203,7 @@ export function DfuPanel() {
             "",
             "刷回原厂后：音乐律动、装饰灯、逐键上色这些扩展能力将不可用，",
             "对应界面会置灰提示升级。刷写覆盖整个应用区且不可撤销。",
-            "键位与灯效设置留在 EEPROM，若表现异常请重新应用一次方案。",
+            "键位与灯效设置留在 EEPROM，若表现异常请按需重新设置。",
           ].join("\n"),
       confirmLabel: isUpdate ? "开始更新" : "开始还原",
       danger: !isUpdate,

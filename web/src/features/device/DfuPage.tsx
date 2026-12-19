@@ -94,9 +94,10 @@ export function DfuPage({ embedded = false }: { embedded?: boolean }) {
               <h3 className="text-sm text-ink">⓪ 刷之前先做两步（回滚全靠它）</h3>
               <ul className="flex list-none flex-col gap-1 pl-0 text-xs leading-relaxed text-faint">
                 <li>
-                  ① 存一份当前配置：顶部「方案」页保存到本机，或 CLI{" "}
+                  ① 备份键位：先从托盘退出守护进程，再用 CLI{" "}
                   <span className="num">nut108 keymap dump --out keymap.json</span>
-                  （CLI 要先从托盘退出守护进程）。
+                  存一份 5 层键位（需要时用 <span className="num">nut108 keymap apply</span>{" "}
+                  写回）。
                 </li>
                 <li>
                   ② 整片备份 flash：右侧「高级选项 → 备份整片 flash」。它是唯一能把键盘

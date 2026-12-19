@@ -1,4 +1,4 @@
-//! 跨进程租约：设备独占与 ProfileStore 互斥都走这里。
+//! 跨进程租约：设备独占与上色预设存储互斥都走这里。
 //!
 //! Windows 用 `LockFileEx`（fs4 封装），Linux/macOS 用 `flock`。
 //! 租约随文件句柄关闭自动释放 —— 进程崩溃也不会留下死锁。
@@ -14,15 +14,15 @@ use nut108_core::error::{Error, Result};
 pub enum LeaseKind {
     /// 设备独占（GUI 与 CLI 同时只允许一个持有）。
     Device,
-    /// ProfileStore 写入互斥。
-    Profile,
+    /// 上色预设存储写入互斥。
+    Preset,
 }
 
 impl LeaseKind {
     fn prefix(self) -> &'static str {
         match self {
             Self::Device => "device",
-            Self::Profile => "profile",
+            Self::Preset => "preset",
         }
     }
 }
@@ -116,10 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn device_and_profile_leases_are_independent() {
+    fn device_and_preset_leases_are_independent() {
         let dir = temp_dir("independent");
         let _device = FileLease::acquire(&dir, LeaseKind::Device, "id").expect("设备租约");
-        let _profile = FileLease::acquire(&dir, LeaseKind::Profile, "id").expect("配置租约");
+        let _preset = FileLease::acquire(&dir, LeaseKind::Preset, "id").expect("预设租约");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

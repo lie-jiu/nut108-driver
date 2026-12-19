@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DockLighting } from "../features/lighting/DockLighting";
 import { useModeSwitch } from "../features/lighting/useModeSwitch";
+import { PaintPresetPicker } from "../features/paint/PaintPresetPicker";
 import { PaintSwatches } from "../features/paint/PaintSwatches";
 import { DockRhythm } from "../features/rhythm/DockRhythm";
 import { DockSnake } from "../features/snake/DockSnake";
+import { useApp } from "../store/app";
 import { useWorkspace, type WorkspaceMode } from "../store/workspace";
 import { ChevronDownIcon, MusicIcon, SnakeIcon, SparkIcon } from "../ui/icons";
 import { DockActionsContext } from "./DockActions";
@@ -72,7 +74,7 @@ function modeMeta(mode: WorkspaceMode) {
  * 折叠式模式选择器：默认只占一行「当前模式」按钮。
  *
  * 展开层绝对定位浮在配置页之上，不参与布局，所以展开/收起不会改变配置页高度，
- * 键盘与画布尺寸也就不会跟着跳。改键、上色、方案、设备、刷机都不在这里。
+ * 键盘与画布尺寸也就不会跟着跳。改键、上色、上色预设、设备、刷机都不在这里。
  */
 function ModePicker() {
   const mode = useWorkspace((state) => state.mode);
@@ -176,27 +178,30 @@ function ModePicker() {
   );
 }
 
-/** 底栏常驻的上色通道：色块拖到键帽 / 灯条上，立刻锁定该格并下发。 */
+/** 底栏常驻的上色通道：色块只拖不点（点击提示拖动），旁边是上色预设入口。 */
 function DockPaintStrip() {
   const paintColor = useWorkspace((state) => state.paintColor);
-  const setPaintColor = useWorkspace((state) => state.setPaintColor);
   const paintErase = useWorkspace((state) => state.paintErase);
-  const setPaintErase = useWorkspace((state) => state.setPaintErase);
+  const notify = useApp((state) => state.notify);
 
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-2">
+    <div className="flex min-w-0 shrink-0 items-center gap-2 select-none">
       <span className="hidden shrink-0 text-xs text-faint xl:inline">拖色到键帽上色</span>
       <PaintSwatches
         active={paintColor}
         eraseActive={paintErase}
         draggable
+        showActive={false}
         compact
         nowrap
-        onPick={setPaintColor}
+        onPick={() => {
+          notify("info", "按住色块拖到键帽上松手即可上色；点击不会选中颜色。");
+        }}
         onErase={() => {
-          setPaintErase(true);
+          notify("info", "把删除色拖到键帽上即可清除该键上色。");
         }}
       />
+      <PaintPresetPicker />
     </div>
   );
 }

@@ -40,6 +40,10 @@ pub enum Error {
     #[error("配置错误: {0}")]
     Profile(String),
 
+    /// 上色预设存储错误。
+    #[error("预设错误: {0}")]
+    Preset(String),
+
     /// 序列化/反序列化错误。
     #[error("序列化错误: {0}")]
     Serde(#[from] serde_json::Error),
@@ -79,6 +83,7 @@ impl Error {
             Self::Permission(_) => "permission",
             Self::Layout(_) => "layout",
             Self::Profile(_) => "profile",
+            Self::Preset(_) => "preset",
             Self::Serde(_) => "serde",
             Self::Io(_) => "io",
             Self::Audio(_) => "audio",

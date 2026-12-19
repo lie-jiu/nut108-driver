@@ -11,7 +11,7 @@ import { Select } from "../../ui/Select";
 import { Switch } from "../../ui/Switch";
 import { DockDevice } from "../device/DockDevice";
 import { DfuPage } from "../device/DfuPage";
-import { DockProfiles } from "../profiles/DockProfiles";
+import { PaintPresets } from "../paint/PaintPresets";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./sections";
 
 type SectionKey = SettingsSection;
@@ -65,7 +65,7 @@ function Row({
   );
 }
 
-/** 设置抽屉：通用 / 自启 / 方案 / 设备 / 刷机 / 关于 / 许可。 */
+/** 设置抽屉：通用 / 自启 / 上色预设 / 设备 / 刷机 / 关于 / 许可。 */
 export function SettingsDrawer({
   open,
   onClose,
@@ -140,7 +140,7 @@ export function SettingsDrawer({
         }
       }}
       title="设置"
-      description="本机偏好、方案管理与设备维护；模式配置在底栏"
+      description="本机偏好、上色预设与设备维护；模式配置在底栏"
       testId="settings-drawer"
       widthClass="w-[min(980px,96vw)]"
     >
@@ -183,7 +183,7 @@ export function SettingsDrawer({
             <section data-testid="settings-section-general">
               <SectionHead
                 title="通用设置"
-                desc="只影响本机的视图与操作偏好，不会写入键盘，也不会改动方案。"
+                desc="只影响本机的视图与操作偏好，不会写入键盘，也不会改动上色预设。"
               />
               <Row label="键盘视图" hint="3D 不可用或渲染失败时自动退回 2D，功能不丢">
                 <div className="flex items-center rounded-sm border border-stroke p-0.5" role="group" aria-label="键盘视图">
@@ -385,13 +385,13 @@ export function SettingsDrawer({
             </section>
           ) : null}
 
-          {section === "profiles" ? (
-            <section data-testid="settings-section-profiles">
+          {section === "presets" ? (
+            <section data-testid="settings-section-presets">
               <SectionHead
-                title="方案"
-                desc="把设备当前状态保存到本机、导出或应用；应用与恢复都会写设备，需要二次确认。"
+                title="上色预设"
+                desc="把逐键上色的锁定格与颜色存成本机预设，随时应用；只保存你锁定的键，不读设备 RGB，也不会把灯效颜色读进去。"
               />
-              <DockProfiles />
+              <PaintPresets />
             </section>
           ) : null}
 
@@ -415,7 +415,7 @@ export function SettingsDrawer({
             <section data-testid="settings-section-about">
               <SectionHead
                 title="关于 NUT108"
-                desc="社区维护的 NUT108 键盘主机侧驱动：改键、灯效、宏、方案与音乐律动。"
+                desc="社区维护的 NUT108 键盘主机侧驱动：改键、灯效、宏、逐键上色与音乐律动。"
               />
               <div className="mb-4 flex items-center gap-3">
                 <span
@@ -535,7 +535,7 @@ export function SettingsDrawer({
                 <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs text-ink-2">
                   <li>
                     本软件按「现状」提供，不附带任何明示或暗示担保；写键位、灯效、宏与
-                    EEPROM 存在磨损和数据丢失风险，请先保存方案与备份。
+                    EEPROM 存在磨损和数据丢失风险，请先备份键位并谨慎操作。
                   </li>
                   <li>
                     不要同时打开官方网页驱动或其他 WebHID 工具。WebHID 句柄不参与文件租约，

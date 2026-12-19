@@ -1,7 +1,7 @@
 /**
  * 前端交互冒烟：验证现行工作台（顶栏 + 3D 舞台 + 底栏折叠模式选择器 + 设置抽屉）。
  * 2026-12-11 `61c2695` 后：模式只有 lighting / rhythm / snake；宏在顶栏浮层，
- * 方案 / 设备 / 刷机在设置抽屉，DfuPage 以 embedded 方式内嵌在「刷机」分区。
+ * 上色预设 / 设备 / 刷机在设置抽屉，DfuPage 以 embedded 方式内嵌在「刷机」分区。
  *
  *   cd web && pnpm dev                                   # vite 在 1420
  *   chrome --headless=new --disable-gpu \
@@ -9,7 +9,7 @@
  *   node tools/ui/ui-smoke.mjs 9224 .workbuddy
  *   kill %2                                               # 按 PID 收尾，别 taskkill /IM chrome.exe
  *
- * 覆盖分组：启动 / 导航 / 改键 / 灯效 / 上色 / 律动 / 宏 / 方案 / 设备 / 刷机 / 设置 / 断开。
+ * 覆盖分组：启动 / 导航 / 改键 / 灯效 / 上色 / 律动 / 宏 / 上色预设 / 设备 / 刷机 / 设置 / 断开。
  *
  * 安全断言（**不允许删减**）：
  * - 每个写设备动作都先弹确认框，弹窗写明官方网页驱动风险与本次改动范围；
@@ -227,22 +227,33 @@ try {
   await sleep(800);
   check("确认后写入宏一次", (await calls("write_macros")) === 1);
 
-  /* ------------------------------ 方案（设置抽屉） ------------------------------ */
-  await go("view=2d");
-  await openSettingsSection("profiles");
-  await clickTestId("profile-save");
-  await waitFor('[data-testid="profile-prompt-dialog"]', 3000);
-  await clickTestId("profile-prompt-confirm");
-  await sleep(800);
-  check("保存方案调用一次", (await calls("profile_save")) === 1);
-  check("方案列表出现新方案", (await count('[data-testid^="profile-row-"]')) >= 1);
-  await cdp.evaluate(`document.querySelector('[data-testid^="profile-row-"]')?.click()`);
+  /* ------------------------------ 上色预设（底栏色盘旁） ------------------------------ */
+  await go("view=2d&ctx=lighting");
+  await cdp.evaluate(`document.querySelector('.kb2d-key')?.click()`);
   await sleep(300);
-  await clickTestId("profile-apply");
-  const profileConfirmed = await confirmDialog(true);
-  check("应用方案先弹确认框并标危险", profileConfirmed.opened && /覆盖/.test(profileConfirmed.body));
-  await sleep(1200);
-  check("确认后应用方案一次", (await calls("profile_apply")) === 1);
+  await cdp.evaluate(
+    `document.querySelector('[data-testid="key-inspector"] button[aria-label^="选择颜色"]')?.click()`,
+  );
+  await sleep(400);
+  check("底栏色盘旁有预设入口", await exists('[data-testid="paint-preset-trigger"]'));
+  await clickTestId("paint-preset-trigger");
+  await sleep(400);
+  check("点击预设入口展开浮层列表", await exists('[data-testid="paint-preset-popover"]'));
+  await clickTestId("paint-preset-add");
+  await waitFor('[data-testid="paint-preset-prompt-dialog"]', 3000);
+  await clickTestId("paint-preset-prompt-confirm");
+  await sleep(800);
+  check("＋保存上色预设调用一次", (await calls("paint_preset_save")) === 1);
+  await clickTestId("paint-preset-trigger");
+  await sleep(400);
+  check("预设列表出现新预设", (await count('[data-testid^="paint-preset-option-"]')) >= 1);
+  await cdp.evaluate(`document.querySelector('[data-testid^="paint-preset-option-"]')?.click()`);
+  await sleep(400);
+  check("选中预设后自动关闭列表", !(await exists('[data-testid="paint-preset-popover"]')));
+  const presetToast = await text(".toast");
+  check("应用上色预设给出提示", /已应用上色预设/.test(presetToast), presetToast);
+  await openSettingsSection("presets");
+  check("设置抽屉也有上色预设管理面板", await exists('[data-testid="paint-presets-panel"]'));
   await closeSettings();
 
   /* ------------------------------ 设备（设置抽屉） ------------------------------ */

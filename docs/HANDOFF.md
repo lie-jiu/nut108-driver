@@ -8,12 +8,12 @@
 >   （`lighting / rhythm / snake`，`Ctrl/⌘+1…3`）、舞台右侧综合检查器、顶栏宏浮层、
 >   设置抽屉（通用 / 自启 / 方案 / 设备 / 刷机 / 关于 / 许可）。**刷机不是独立页**，
 >   `DfuPage` 在设置抽屉 `flash` 分区内嵌。权威描述见 [ui-skeleton.md §11](ui-skeleton.md)。
-> - **命令数**：`bridge.rs` / `generate_handler!` 当前为 **58 个** Tauri 命令（下方「52」是旧数）。
+> - **Windows 拖拽上色坑**：`tauri.conf.json` 窗口必须保留 `"dragDropEnabled": false`。Tauri 默认会替换 WebView2 的拖放处理器，导致 HTML5 `dragover`/`drop` 不触发、底栏色块拖到键帽无反应；同时拖拽载荷双写 `application/x-nut108-paint` 与 `text/plain` 兜底（`web/src/lib/paintDrag.ts`）。底栏色块点击只提示「拖动上色」、不改变选中态；预设入口在底栏色盘旁（`PaintPresetPicker`），设置抽屉「上色预设」保留重命名/删除管理。
+> - **命令数**：`bridge.rs` / `generate_handler!` 当前为 **52 个** Tauri 命令（删除 10 个 profile 命令、新增 4 个 paint_preset 命令；下方「52/58」等为历史口径）。
+> - **配置方案与自动备份已删除（2026-12-19）**：移除 `nut108-runtime` 的 `profile_store.rs` / `apply.rs`、daemon 的 `service/profile.rs` / `service/apply.rs`、CLI 的 `profile` 子命令、应用前自动备份与界面「方案」分区；改由**逐键上色预设**替代：`nut108-runtime/src/paint_preset.rs`（`%LOCALAPPDATA%\nut108\paint-presets`，便携模式程序目录，上限 20 份），RPC `paint_preset_list/save/rename/delete`，设置抽屉「上色预设」分区（`web/src/features/paint/PaintPresets.tsx`）。预设**只保存上色层锁定的格子与颜色，不读设备 RGB**；损坏文件 `.broken.<ts>.json` 会被 `list()` 跳过，不再反复隔离改名。DFU 整片备份 / 一键还原不受影响。
 > - **`beforeBuildCommand`**：当前 `tauri.conf.json` 为 `cargo build --release -p nut108-daemon`，
 >   并非置空；前端仍需先 `pnpm --dir web build`（该命令不构建前端）。下方「已置空 / 写 pnpm」两条已失效。
-> - **测试数**：`tools/ui/ui-smoke.mjs` 现有 74 个 `check()`（2026-12-19 已把模式数改为 3、
->   宏/方案/设备/刷机入口改为现行位置）；vitest 数量以 `pnpm test` 输出为准。
->   下方 59/73/35 等均为各阶段历史快照。
+> - **测试数**：`tools/ui/ui-smoke.mjs` 的「方案」段已改为「上色预设」段；vitest 数量以 `pnpm test` 输出为准（当前 97）。
 > - **`release-linux`**：除 tag 外也接受 `workflow_dispatch`（只出包、不发布）。
 > - **字体字形**：`web/src/fonts/static-glyphs.json` 当前 `totalChars = 783`、`hanziCount = 664`；
 >   下方 693 / 750 / 634 均为旧快照。

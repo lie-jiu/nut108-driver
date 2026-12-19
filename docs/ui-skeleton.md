@@ -146,7 +146,7 @@ App
 
 ## 5. 交互契约
 
-**Tauri commands（JS → Rust）**：`get_bootstrap`（启动一次拿全：快照、109 键布局、方案列表、键码目录）/ `get_snapshot` / `connect_device` / `disconnect_device` / `read_keymap` / `apply_layer` / `read_lighting` / `apply_lighting` / `read_rgb` / `apply_rgb` / `read_macros` / `write_macros` / `read_sleep` / `write_sleep` / `profile_list|show|save|rename|duplicate|delete|export|import|apply|restore`。权威列表是 `crates/nut108-app/src/lib.rs` 的 `generate_handler!`。命令只传意图与草稿，**不传原始 HID 字节**。
+**Tauri commands（JS → Rust）**：`get_bootstrap`（启动一次拿全：快照、109 键布局、键码目录；旧 `profiles` 字段已随方案功能删除）/ `get_snapshot` / `connect_device` / `disconnect_device` / `read_keymap` / `apply_layer` / `read_lighting` / `apply_lighting` / `read_rgb` / `apply_rgb` / `read_macros` / `write_macros` / `read_sleep` / `write_sleep` / `paint_preset_list|save|rename|delete`。权威列表是 `crates/nut108-app/src/lib.rs` 的 `generate_handler!`。命令只传意图与草稿，**不传原始 HID 字节**。
 
 **Tauri events（Rust → JS）**：`device-state-changed`（快照 + `revision`）/ `keymap-updated` / `lighting-updated` / `rgb-updated` / `write-progress`（`stage` + `status` + `detail`）/ `write-failed`（`stage`、`message`、`may_have_partially_written`、`device_updated`）。
 

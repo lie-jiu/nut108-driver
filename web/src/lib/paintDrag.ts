@@ -5,9 +5,36 @@
 import type { HsColor } from "../api/types";
 
 export const PAINT_MIME = "application/x-nut108-paint";
+/** 兼容 MIME：部分 WebView 对自定义 MIME 的 dragover/drop 支持不一致，同时写 text/plain。 */
+const PAINT_FALLBACK_MIME = "text/plain";
 
 /** 删除色在 dataTransfer 里的标记。 */
 export const PAINT_ERASE_VALUE = "erase";
+
+/** 写入拖拽载荷（双 MIME）。 */
+export function writePaintDrag(dataTransfer: DataTransfer, color: HsColor | null): void {
+  const payload = serializePaintDrag(color);
+  dataTransfer.setData(PAINT_MIME, payload);
+  dataTransfer.setData(PAINT_FALLBACK_MIME, payload);
+  dataTransfer.effectAllowed = "copy";
+}
+
+/** 当前拖拽是否带我们的上色载荷（dragover 阶段读不到数据，只能看 types）。 */
+export function hasPaintDrag(dataTransfer: DataTransfer | null): boolean {
+  if (!dataTransfer) {
+    return false;
+  }
+  const types = Array.from(dataTransfer.types).map((type) => type.toLowerCase());
+  return types.includes(PAINT_MIME) || types.includes(PAINT_FALLBACK_MIME);
+}
+
+/** 读取拖拽载荷；优先自定义 MIME，读不到时回落 text/plain。 */
+export function readPaintDrag(dataTransfer: DataTransfer | null): string {
+  if (!dataTransfer) {
+    return "";
+  }
+  return dataTransfer.getData(PAINT_MIME) || dataTransfer.getData(PAINT_FALLBACK_MIME) || "";
+}
 
 export function serializePaintDrag(color: HsColor | null): string {
   return color ? JSON.stringify({ h: color.h, s: color.s }) : PAINT_ERASE_VALUE;

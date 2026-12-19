@@ -12,13 +12,8 @@ export interface FileFilter {
   extensions: string[];
 }
 
-const PLAN_FILE: FileFilter[] = [
-  { name: "NUT108 方案 / 官方键位配置", extensions: ["json"] },
-  { name: "所有文件", extensions: ["*"] },
-];
-
 /** 选择要读取的单个文件；取消或非 Tauri 环境返回 `null`。 */
-export async function pickOpenFile(filters: FileFilter[] = PLAN_FILE): Promise<string | null> {
+export async function pickOpenFile(filters: FileFilter[]): Promise<string | null> {
   if (!isTauri) {
     return null;
   }
@@ -30,7 +25,7 @@ export async function pickOpenFile(filters: FileFilter[] = PLAN_FILE): Promise<s
 /** 选择保存路径；取消或非 Tauri 环境返回 `null`。 */
 export async function pickSaveFile(
   defaultPath: string,
-  filters: FileFilter[] = PLAN_FILE,
+  filters: FileFilter[],
 ): Promise<string | null> {
   if (!isTauri) {
     return null;

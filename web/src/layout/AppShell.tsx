@@ -21,7 +21,7 @@ import { TopBar } from "./TopBar";
  * 工作台外壳：顶栏 → 3D 舞台（含综合检查器浮层）→ 底部配置坞。
  *
  * 顶部模式导航已移除：模式收进底栏的折叠式选择器，改键/上色在舞台右侧综合浮层，
- * 方案/设备/刷机迁入设置抽屉，宏是独立浮层。
+ * 上色预设/设备/刷机迁入设置抽屉，宏是独立浮层。
  */
 export function AppShell() {
   const bootstrap = useApp((state) => state.bootstrap);

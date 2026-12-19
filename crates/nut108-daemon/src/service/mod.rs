@@ -4,7 +4,6 @@
 //! 而 `conn::serve` 的串行语义与 actor 的串行语义在这里对齐：
 //! 同一条连接上的请求顺序 == actor 收到命令的顺序。
 
-pub mod apply;
 pub mod bootstrap;
 pub mod device;
 pub mod dfu;
@@ -13,7 +12,7 @@ pub mod keymap;
 pub mod lifecycle;
 pub mod lighting;
 pub mod macros;
-pub mod profile;
+pub mod preset;
 pub mod rhythm;
 pub mod settings;
 pub mod sleep;

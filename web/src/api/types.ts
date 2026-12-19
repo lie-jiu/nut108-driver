@@ -1,7 +1,7 @@
 /**
  * 与 Rust 侧 serde 输出一一对应的类型。
  *
- * 命名刻意保持 snake_case：Rust 的 `KeyLayout` / `Profile` 直接序列化，
+ * 命名刻意保持 snake_case：Rust 的 `KeyLayout` / `PaintPreset` 直接序列化，
  * 前端再做一层 camelCase 转换只会制造两套字段名。
  */
 
@@ -159,24 +159,27 @@ export interface KeyLayout {
   height: number;
 }
 
-export interface DeviceScope {
-  vendor_id: number;
-  product_id: number;
-  rows: number;
-  cols: number;
-  layers: number;
-  firmware_kind: FirmwareKind;
+export interface PaintCell {
+  /** 矩阵格 0–146。 */
+  cell: number;
+  h: number;
+  s: number;
 }
 
-export type ProfileSource = "capture" | "import" | "official-import" | "duplicate";
-
-export interface ProfileSummary {
+/** 一份逐键上色预设（主机侧文件；只含锁定的格子，不来自设备回读）。 */
+export interface PaintPreset {
+  format: string;
+  version: number;
   id: string;
   name: string;
+  created_at: string;
   updated_at: string;
-  source: ProfileSource;
-  partial: boolean;
-  device: DeviceScope;
+  cells: PaintCell[];
+}
+
+export interface PaintPresetListing {
+  presets: PaintPreset[];
+  broken: string[];
 }
 
 export interface HsColor {
@@ -325,8 +328,6 @@ export interface Bootstrap {
   snapshot: Snapshot;
   version: string;
   layout: KeyLayout;
-  profiles: ProfileSummary[];
-  broken_profiles: string[];
   portable: boolean;
   /**
    * 运行平台：`std::env::consts::OS`（`windows` / `linux` / `macos`）。
@@ -342,11 +343,6 @@ export interface Bootstrap {
   /** 双进程架构新增；单进程的旧后端没有这两块。 */
   session?: SessionSnapshot;
   cache?: DeviceCache;
-}
-
-export interface ProfileListing {
-  profiles: ProfileSummary[];
-  broken: string[];
 }
 
 export type MacroAction =
@@ -366,52 +362,6 @@ export interface MacroView {
 export interface MacroWriteResult {
   verified: boolean;
   bytes: number;
-}
-
-export type WriteStage = "keymap" | "macros" | "lighting" | "rgb" | "sleep";
-
-export type StageStatus = "started" | "finished" | "failed";
-
-export interface ApplyProgress {
-  stage: WriteStage;
-  status: StageStatus;
-  detail?: string;
-}
-
-export interface StageReport {
-  stage: WriteStage;
-  ok: boolean;
-  skipped: boolean;
-  detail?: string;
-}
-
-export interface ApplyReport {
-  stages: StageReport[];
-  complete: boolean;
-  failed_stage?: WriteStage;
-  may_have_partially_written: boolean;
-}
-
-export interface ApplyOutcome {
-  report: ApplyReport;
-  backup_path?: string;
-}
-
-export interface WriteFailed {
-  stage: WriteStage;
-  message: string;
-  may_have_partially_written: boolean;
-  device_updated: boolean;
-}
-
-export interface ImportOutcome {
-  profile: {
-    id: string;
-    name: string;
-    source: ProfileSource;
-  };
-  degraded: boolean;
-  warnings: string[];
 }
 
 export interface ApiError {
@@ -510,14 +460,6 @@ export interface DfuInstallReport extends DfuFlashReport {
 /** 官方页面占用提示：所有写操作弹窗都必须带这段说明。 */
 export const WEBHID_WARNING =
   "官方网页驱动（WebHID）不参与本驱动的文件租约，两边同时写入会互相覆盖，可能导致键位、宏或灯效错乱。写入前请关闭官方驱动页面；本应用无法自动检测它是否打开。";
-
-export const STAGE_LABEL: Record<WriteStage, string> = {
-  keymap: "键位",
-  macros: "宏",
-  lighting: "灯效",
-  rgb: "RGB",
-  sleep: "休眠",
-};
 
 /** 官方 16 项灯效（effect 是 QMK rgb_matrix 效果 ID）。 */
 export const LIGHTING_EFFECTS: Array<{ effect: number; label: string }> = [

@@ -19,7 +19,8 @@
         "minWidth": 1100,
         "minHeight": 720,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -36,7 +37,7 @@
     "copyright": "(c) 2026 lie-jiu · GPL-3.0-or-later",
     "category": "Utility",
     "shortDescription": "NUT108 键盘原生驱动",
-    "longDescription": "NUT108 键盘的原生驱动：5 层改键、宏、灯效、逐键上色、休眠与配置方案，USB 有线，替代官方网页驱动。",
+    "longDescription": "NUT108 键盘的原生驱动：5 层改键、宏、灯效、逐键上色与上色预设、休眠与音乐律动，USB 有线，替代官方网页驱动。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

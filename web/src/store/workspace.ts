@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
-import type { HsColor } from "../api/types";
+import type { HsColor, PaintCell } from "../api/types";
 import { MATRIX_CELLS } from "../lib/layout";
+import { paintDraftFromCells } from "../lib/paintPreset";
 import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "../lib/theme";
 
 export type ViewMode = "3d" | "2d";
@@ -281,6 +282,8 @@ interface WorkspaceStore extends UiPreferences {
   /** 解除单格锁定（颜色保留；模型按未锁定处理，不再点亮该键）。 */
   unlockKey: (matrixCell: number) => void;
   setPaintEnabled: (enabled: boolean) => void;
+  /** 载入一份上色预设到草稿（只替换锁定格与颜色，并打开上色层开关）。 */
+  applyPaintPreset: (cells: PaintCell[]) => void;
   fillRgb: (color: HsColor) => void;
   clearRgb: () => void;
   resetPreferences: () => void;
@@ -396,6 +399,10 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   },
   setPaintEnabled: (enabled) => {
     set({ paintEnabled: enabled });
+  },
+  applyPaintPreset: (cells) => {
+    const { colors, locked } = paintDraftFromCells(cells);
+    set({ rgbDraft: colors, paintLocked: locked, paintEnabled: true, paintErase: false });
   },
   fillRgb: (color) => {
     set({

@@ -5,7 +5,7 @@
 //! 业务类型（灯效、RGB、宏动作、方向键动作）全部由守护进程反序列化——
 //! 「界面进程不含设备逻辑」在这里是一条**可编译检查**的边界，不是口号。
 //!
-//! 58 个命令全部是转发（2026-12-06 起没有「未实现」桩）。超时按命令性质分三档：
+//! 52 个命令全部是转发（2026-12-06 起没有「未实现」桩）。超时按命令性质分三档：
 //! 读 10 s、写设备 120 s、整份方案应用与 DFU 600 s。
 //!
 //! 连接是**懒建 + 自动重连**的：`Bridge` 先被 `manage` 进 Tauri，第一条命令
@@ -198,20 +198,17 @@ command!(DEFAULT_TIMEOUT;
     read_sleep {},
     read_led_colors {},
     read_macros {},
-    profile_list {},
     get_app_settings {},
     read_rgb { record: u8 },
-    profile_show { id: String },
     pulse_arrow_light { action: Value },
     // 设置：要写 `settings.json` 与 HKCU Run 项，但都是毫秒级，走读超时足够。
     update_app_settings { settings: Value },
     reset_app_settings {},
-    // 方案：除 `profile_save`（要抓设备，几十毫秒到数秒）外都是纯文件操作。
-    profile_rename { id: String, name: String },
-    profile_duplicate { id: String, name: String },
-    profile_delete { id: String },
-    profile_export { id: String, path: String },
-    profile_import { path: String },
+    // 上色预设：只读写数据目录下的 JSON 文件，不碰设备。
+    paint_preset_list {},
+    paint_preset_save { name: String, cells: Value },
+    paint_preset_rename { id: String, name: String },
+    paint_preset_delete { id: String },
     // 律动：`start` 要开 WASAPI 采集（COM 初始化 + 端点打开），`stop` 要 join 采集线程，
     // 都在守护进程的 `spawn_blocking` 里跑；10 s 对这两步足够。
     start_rhythm {},
@@ -241,15 +238,8 @@ command!(WRITE_TIMEOUT;
     write_sleep { minutes: u8 },
 );
 
-command!(WRITE_TIMEOUT;
-    profile_save { name: String },
-);
-
-// 整份写事务：5 层键位 + 宏 + 灯效 + 147 格 RGB + 休眠，几十秒是常态。
-// DFU 整片擦写更慢（分钟级），同样走 600 s。
+// 整份 DFU 刷写是分钟级，必须用 600 s 超时。
 command!(LONG_TIMEOUT;
-    profile_apply { id: String },
-    profile_restore { path: String },
     dfu_status {},
     dfu_info {},
     firmware_catalog {},

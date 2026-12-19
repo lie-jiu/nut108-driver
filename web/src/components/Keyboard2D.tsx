@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import type { HsColor } from "../api/types";
 import { findArrowCluster } from "../lib/arrowCluster";
 import type { KeycapTone } from "../lib/keycapTheme";
-import { PAINT_MIME, isEraseDrag, parsePaintDrag } from "../lib/paintDrag";
+import { hasPaintDrag, isEraseDrag, parsePaintDrag, readPaintDrag } from "../lib/paintDrag";
 import type { KeyboardKey, KeyboardLayout } from "../store/app";
 import { liveLedIndex, useLiveAnchorColors, useLiveKeyColors } from "../store/liveFrame";
 import { useWorkspace } from "../store/workspace";
@@ -112,7 +112,7 @@ function KeyGrid({
       return;
     }
     event.preventDefault();
-    const raw = event.dataTransfer.getData(PAINT_MIME);
+    const raw = readPaintDrag(event.dataTransfer);
     if (!raw) {
       return;
     }
@@ -161,7 +161,7 @@ function KeyGrid({
               .join(" ")}
             title={`键位 ${key.keyIndex} · 矩阵槽位 ${key.matrixCell}${label ? ` · ${label}` : ""}`}
             onDragOver={(event) => {
-              if (onDropPaint && event.dataTransfer.types.includes(PAINT_MIME)) {
+              if (onDropPaint && hasPaintDrag(event.dataTransfer)) {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
               }
