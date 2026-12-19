@@ -1,0 +1,45 @@
+version: 2
+
+updates:
+  # Rust 工作区：Tauri 应用、守护进程、DFU 与 runtime 共用一份 Cargo.lock
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "chore(deps)"
+
+  # 前端：pnpm-lock.yaml 在 web/ 下
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "chore(web-deps)"
+    ignore:
+      # 字体必须走 pnpm font:build 子集；@fontsource 完整包会把 dist 从 2 MB 推到 10 MB，
+      # exe 直接翻倍（2026-12-06 踩过），所以这一族锁死不动，升级由人工评估。
+      - dependency-name: "@fontsource/*"
+
+  # workflow 里的 action 已固定到 commit SHA，Dependabot 会按 `# vX` 注释同步升级 SHA
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "chore(ci)"

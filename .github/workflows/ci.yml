@@ -12,34 +12,50 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# 最小权限：默认只读仓库内容；需要写入的 job（release）在 job 级单独提权。
+permissions:
+  contents: read
+
+# 同一分支的新推送取消旧运行；tag 出包 / 发布（v*）不取消，避免打断正在上传的 Release。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
 jobs:
   rust:
     name: rust (${{ matrix.toolchain }})
     runs-on: windows-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         # stable 开发用；1.94 是声明的 MSRV，不允许静默漂移
         toolchain: [stable, "1.94.0"]
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: 安装工具链
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master @ 2026-12-10
         with:
           toolchain: ${{ matrix.toolchain }}
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.toolchain }}
 
       # Tauri 的 generate_context! 在编译期把 web/dist 打进二进制，必须先有产物
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -92,16 +108,23 @@ jobs:
   linux:
     name: linux
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: 安装工具链
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master @ 2026-12-10
         with:
           toolchain: stable
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: linux
 
@@ -115,11 +138,11 @@ jobs:
             libssl-dev libudev-dev pkg-config patchelf \
             xdg-desktop-portal pulseaudio-utils
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -167,17 +190,24 @@ jobs:
   web:
     name: web
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -204,7 +234,8 @@ jobs:
       - name: 产物体积门禁（防字体包回归）
         run: |
           set -euo pipefail
-          FONTS=$(ls dist/assets/*.woff2 dist/assets/*.woff 2>/dev/null | wc -l)
+          # 用 find 计数（SC2012）：文件名里出现非常规字符时 ls 会漏数
+          FONTS=$(find dist/assets -maxdepth 1 -type f \( -name '*.woff2' -o -name '*.woff' \) | wc -l | tr -d ' ')
           SIZE=$(du -sk dist | cut -f1)
           echo "dist ${SIZE} KB · 字体文件 ${FONTS} 个"
           # 正常只剩 noto 子集 2 个 + fira 拉丁 6 个（见 docs/fonts.md）
@@ -216,10 +247,17 @@ jobs:
   fixtures:
     name: fixtures
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
 
@@ -255,18 +293,25 @@ jobs:
     # 缺失的资产由 `fail_on_unmatched_files: false` 放行，人工补发或重跑即可。
     continue-on-error: true
     runs-on: ubuntu-22.04
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: 安装工具链
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master @ 2026-12-10
         with:
           toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: linux-release
 
@@ -281,11 +326,11 @@ jobs:
             xdg-desktop-portal pulseaudio-utils \
             rpm libfuse2
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -366,45 +411,53 @@ jobs:
 
       - name: 上传构建产物
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: driver-linux
           path: out/*
+          retention-days: 14
 
   release:
     name: release
     needs: [rust, web, fixtures, release-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    timeout-minutes: 120
     permissions:
       contents: write
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - name: 加固 runner（审计出网）
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Linux 产物由 `release-linux` 造好并上传，这里只负责并进同一个 Release。
       # 一个 tag 只能有一个发布者：两个 job 同时往同一个 Release 传资产会互相覆盖，
       # 所以"造"与"发"拆开，发只在 Windows 这条线上做。
       - name: 取回 Linux 产物
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: driver-linux
           path: out
 
       - name: 安装工具链
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master @ 2026-12-10
         with:
           toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -440,9 +493,11 @@ jobs:
               exit 1
             fi
           done
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          {
+            echo "TAG=$TAG"
+            echo "VERSION=$VERSION"
+            echo "BASE=$BASE"
+          } >> "$GITHUB_ENV"
           echo "tag: $TAG · base: $BASE（三处版本一致）"
 
       - name: 构建前端产物（供 Tauri 嵌入）
@@ -514,10 +569,11 @@ jobs:
 
       - name: 上传构建产物
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: driver-v${{ env.VERSION }}
           path: out/*
+          retention-days: 14
 
       # exe 体积是前端 dist 的直接函数：dist 多 10 MB，便携版就多 10 MB。
       # 设计目标 ≤25 MB，子集化后实测 14.7 MB；留 18 MB 余量，超了就是回归。
@@ -543,7 +599,7 @@ jobs:
           fi
 
       - name: 发布 Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ github.ref_name }}
           name: NUT108 Driver ${{ github.ref_name }}
