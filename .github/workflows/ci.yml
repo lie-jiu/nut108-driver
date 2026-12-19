@@ -22,7 +22,7 @@ jobs:
         # stable 开发用；1.92 是声明的 MSRV，不允许静默漂移
         toolchain: [stable, "1.92.0"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装工具链
         uses: dtolnay/rust-toolchain@master
@@ -35,11 +35,11 @@ jobs:
           key: ${{ matrix.toolchain }}
 
       # Tauri 的 generate_context! 在编译期把 web/dist 打进二进制，必须先有产物
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -93,7 +93,7 @@ jobs:
     name: linux
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装工具链
         uses: dtolnay/rust-toolchain@master
@@ -115,11 +115,11 @@ jobs:
             libssl-dev libudev-dev pkg-config patchelf \
             xdg-desktop-portal pulseaudio-utils
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -171,13 +171,13 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -217,9 +217,9 @@ jobs:
     name: fixtures
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -259,7 +259,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 安装工具链
         uses: dtolnay/rust-toolchain@master
@@ -281,11 +281,11 @@ jobs:
             xdg-desktop-portal pulseaudio-utils \
             rpm libfuse2
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -366,7 +366,7 @@ jobs:
 
       - name: 上传构建产物
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: driver-linux
           path: out/*
@@ -382,13 +382,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Linux 产物由 `release-linux` 造好并上传，这里只负责并进同一个 Release。
       # 一个 tag 只能有一个发布者：两个 job 同时往同一个 Release 传资产会互相覆盖，
       # 所以"造"与"发"拆开，发只在 Windows 这条线上做。
       - name: 取回 Linux 产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: driver-linux
           path: out
@@ -400,11 +400,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.30.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -514,7 +514,7 @@ jobs:
 
       - name: 上传构建产物
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: driver-v${{ env.VERSION }}
           path: out/*
