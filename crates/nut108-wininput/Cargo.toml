@@ -21,7 +21,7 @@ authors.workspace = true
 [dependencies]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     # WNDCLASSEXW / RegisterClassExW 被 gate 在这个 feature 后；不显式声明的话
     # 单独构建本 crate 会 E0432（workspace 里靠 tauri 间接打开才算碰巧编过）。
