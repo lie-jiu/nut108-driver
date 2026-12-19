@@ -4,7 +4,8 @@
 //! 默认 DACL 只允许创建者本人。名字里折进会话名与用户名，避免同机多用户 / RDP
 //! 会话互相连到对方的守护进程。
 //!
-//! 非 Windows 分支用 Unix socket，仅供 `cargo test` 与 CI；正式产物只发 Windows。
+//! Linux 分支用 `$XDG_RUNTIME_DIR/nut108/` 下的 Unix socket（目录 0700、socket 0600），
+//! 供 Linux 正式产物与 `cargo test` / CI 共用；没有 XDG 时回落到临时目录并告警。
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};

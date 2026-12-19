@@ -17,9 +17,9 @@
 
 ## 0.1 技术栈定案（2026-11-29）
 
-定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（WASAPI 回环，v0.2）+ `rubato` 5.1（重采样）+ `realfft` 3.5（v0.2）+ `tauri` 2.13；GUI 使用 React 19.3 + TypeScript 7 + Mantine 9.8 + React Three Fiber 9.8，Rust 独占 HID/runtime，便携 exe 目标 ≤25 MB。v0.3 的 DFU 用 `nusb` 0.2.9 做 USB 传输，WB32 私有命令层按官方 Apache-2.0 工具移植（标准 DFU 栈不适用，见 plan.md D7 / baseline/m8-dfu.md）。
+定为 **Rust 核心 + Web 前端**：`hidapi` 2.6 + `wasapi` 0.28（Windows WASAPI 回环）/ `pulse.rs`（Linux `parec`）+ `rubato` 5.1（重采样）+ `realfft` 3.5 + `tauri` 2.13；GUI 现行是 React 19.3 + TypeScript 7 + **Tailwind v4 + Radix UI** + React Three Fiber 9.8（Mantine 9.8 是 2026-12-05 前的历史选型，已替换），Rust 独占设备逻辑，便携 exe 目标 ≤25 MB。v0.3 的 DFU 用 `nusb` 0.2.9 做 USB 传输，WB32 私有命令层按官方 Apache-2.0 工具移植（标准 DFU 栈不适用，见 plan.md D7 / baseline/m8-dfu.md）。
 
-工具链以 **Rust 1.94 / edition 2024** 为最低版本（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要求 Rust 1.94；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端固定 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7 这一组兼容版本；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
+工具链以 **Rust 1.94 / edition 2024** 为最低版本（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要求 Rust 1.94；开发用 stable 1.100+），`Cargo.lock` 与 `pnpm-lock.yaml` 都必须提交。前端现行组合为 React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Tailwind v4 + Radix UI + Vite 8 + TS 7（Mantine 9.8 已下线）；VIA 的 React 18/R3F 8 只作移植参考，不再作为版本基线。
 
 各路回环方案都查过，结论是**每门语言都有轮子，不该由它决定选型**：
 
@@ -85,12 +85,15 @@ DMLit 给 VEGA108 做适配，要在厂商网页驱动里注入钩子抓 HID 包
 
 ```
 crates/
-  nut108-core/     VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x2E，初稿只到 0x29）+ 索引映射与灯表常量
+  nut108-core/     VIA 协议（0x01–0x13、custom channel）+ srgb 协议（0x21–0x2F）+ 索引映射与灯表常量
   nut108-runtime/  hidapi 适配、专用 actor 线程、设备租约、ProfileStore、快照/事件
-  nut108-audio/    回环采集 + FFT + 21 段分析 + 配色（不认识 HID，只吐 [u8; 21]）
-  nut108-cli/      probe / keymap / macro / light / rgb / sleep / status / colors / raw / watch / profile / rhythm / dfu
-  nut108-app/      Tauri 2 commands/events、托盘、单实例
-web/               React 19 + TypeScript 7 + Vite 8 + Mantine 9 + R3F 9 3D 键盘
+  nut108-audio/    Windows WASAPI / Linux parec 回环采集 + FFT + 21 段分析 + 配色（不认识 HID）
+  nut108-cli/      probe / keymap / macro / light / rgb / sleep / status / colors / raw / watch / profile / rhythm / snake / dfu
+  nut108-ipc/      双进程 RPC / 事件 / 灯色帧（Windows 命名管道，Linux Unix socket）
+  nut108-daemon/   nut108d：设备会话、托盘、单实例、配置与音频线程
+  nut108-app/      Tauri 2 界面壳：只做 commands/events 到 IPC 的转发，不含设备逻辑
+  nut108-wininput/ Windows 物理键取数（贪吃蛇放苹果）
+web/               React 19 + TypeScript 7 + Vite 8 + Tailwind v4 + Radix UI + R3F 9 3D 键盘
 ```
 
 关键约束：
@@ -103,7 +106,7 @@ web/               React 19 + TypeScript 7 + Vite 8 + Mantine 9 + R3F 9 3D 键�
 - v0.1 四记录 RGB 可读，只有固件渲染用的记录 0 可写（1/2/3 只读）；147 个矩阵槽位、130 颗逻辑灯、109 个键帽使用不同类型隔离。
 - GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约；未持有者返回 `DeviceBusy`，不允许并发收发 HID。
 - v0.2 单页工作台无页面跳转，切出律动模式不自动停律动；要交还固件灯效需用户手动停止（或托盘退出/断开连接时自动停止并发 `0x26`）。
-- 降低后台占用（plan.md D15/D16）：关闭窗口默认隐藏到托盘，设备会话与律动继续；用户显式开启开机自启且 `startup_mode=rhythm` 时启动即律动；静音/暂停/断连即停 WASAPI 采集与推流，窗口最小化可继续，只有托盘「退出」才结束并发 `0x26` 交还固件。
+- 降低后台占用（plan.md D15/D16）：关窗只退出界面进程，设备会话与律动留在 `nut108d` 继续（托盘归守护进程）；用户显式开启开机自启且 `startup_mode=rhythm` 时启动即律动；静音/暂停/断连即停 WASAPI 采集与推流，窗口最小化可继续，只有托盘「退出」才结束并发 `0x26` 交还固件。
 - **CLI 与 GUI 共用同一个 runtime**；CLI 的每个子命令都对应 GUI 的一个动作，保证两条路行为一致。
 
 ## 5. 页面

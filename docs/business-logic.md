@@ -5,6 +5,12 @@
 >
 > 配套图稿：[写事务流程](diagrams/write-transaction.svg) · [Profile 应用事务](diagrams/profile-apply.svg)
 
+> **2026-12-19 现状更正**：本文 §3 的 `CLI / React → RuntimeClient → 设备 actor` 是单进程时期（v0.1）的图。
+> 2026-12-06 起设备 actor、托盘、配置与音频都住在 `nut108d`；界面壳 `nut108-app` 只通过
+> `bridge.rs` 把 Tauri 命令转发到 `nut108-ipc`，再交给守护进程。写事务、actor、索引与错误语义
+> 在守护进程内仍然成立；跨进程路径见 `crates/nut108-ipc` / `crates/nut108-daemon` 与
+> [HANDOFF.md](HANDOFF.md) 顶部更正。
+
 ## 0. 一句话结论
 
 所有设备写操作都是同一个事务模板的变体：

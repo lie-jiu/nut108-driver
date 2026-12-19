@@ -11,7 +11,7 @@
 | 拉丁（Fira Sans / Fira Code） | 1.0 MB / 68 文件（400/500/600，含 cyrillic、greek、symbols2） | 145.0 KB / 6 文件（只有 latin，只有 400/500） |
 | `web/dist` 全量 | 17 MB | 3.6 MB |
 
-字体子集的两个指标：字符 693 个（582 汉字 + 16 符号 + 95 ASCII），每档 716 字形；无缺字。
+字体子集的两个指标（以当前 `web/src/fonts/static-glyphs.json` 为准）：字符 **783** 个（**664 汉字** + 24 标点/符号 + 95 ASCII）；693 / 582 是 2026-12-06 初次落地时的快照。
 
 ## 1. 字集怎么来的：只收静态文案
 
@@ -132,10 +132,10 @@ CI 的 `--frozen-lockfile` 仍成立），并新增 `font:chars` / `font:build` 
 ## 5. 验证
 
 1. **字形级**：`subset_font.py` 每次生成后回读 cmap，断言字符清单全部命中
-   （上次构建：693 字符 / 716 字形，`400: 85.5 KB`、`500: 86.3 KB`）。
-   **2026-12-10 提示**：新增「贪吃蛇」上下文后 `static-glyphs.txt` 已到 783 字符（含「贪 / 吃 / 蛇」），
-   但本机没有 fontTools，`web/src/fonts/*.woff2` 还没重跑 `pnpm font:build`——在补跑之前，
-   这几个新字会回退到系统字体（Windows 雅黑 / Linux Noto Sans CJK），不会出现豆腐块。
+   （初次构建：693 字符 / 716 字形，`400: 85.5 KB`、`500: 86.3 KB`；当前字符清单 783，产物是否同步以仓库 woff2 为准）。
+   **当前提示**：`static-glyphs.txt` 已到 783 字符（含「贪 / 吃 / 蛇」）。若本机没有 fontTools，
+   `web/src/fonts/*.woff2` 就无法重跑 `pnpm font:build`——在补跑之前，新增字会回退到系统字体
+   （Windows 雅黑 / Linux Noto Sans CJK），不会出现豆腐块；是否已重跑以仓库里的 woff2 产物为准。
 2. **界面级**：`tools/ui/font-coverage.mjs` 起 `vite preview` + headless Chrome，
    遍历 9 个模式与设置抽屉各页，收集 `document.body.innerText`，
    把每个字分成「子集命中 / 运行时数据 / 意外缺失」三类，有第三类即退出码 1。

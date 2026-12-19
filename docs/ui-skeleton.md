@@ -2,7 +2,7 @@
 
 > 配套 [plan.md](plans/plan.md) 与 [business-logic.md](business-logic.md)。本文只定界面骨架、组件边界和交互契约，不写实现细节。
 > 状态：骨架已按实机基线与 3D spike 对齐；与 [plan.md](plans/plan.md) 冲突时以 plan.md 为准（尤其 D15 后台占用、宏容量与索引口径）。
-> **口径**：§0–§8 是 v0.1 多页方案的骨架与 2026-11-30 视觉移植记录，保留作历史参考；**当前实现以 §9（2026-12-02 单页工作台）为准**，旧 `pages/*` 已于 2026-12-03 删除。
+> **口径**：§0–§8 是 v0.1 多页方案的骨架与 2026-11-30 视觉移植记录，§9–§10 是 2026-12-02～12-10 的工作台形态，均保留作历史参考；**当前实现以 §11（2026-12-11 底栏 3 模式改版）为准**，旧 `pages/*` 已于 2026-12-03 删除。
 >
 > 配套图稿：[改键页线框 HTML](mockups/keymap.html)（浏览器直接打开）
 
@@ -239,7 +239,7 @@ VIA 的 KLE 定义里有一项 `3,12\n\n\n0,1`：ISO Enter 布局的备用键，
 ## 9. 结构演进
 
 单页工作台的形态没变：3D 键盘常驻、不做页面跳转、所有写操作统一走
-「本地草稿 → 差异摘要 → 确认 → 进度 → 结果」。变的是外壳，前后两轮；当前结构以 §10 为准。
+「本地草稿 → 差异摘要 → 确认 → 进度 → 结果」。变的是外壳，前后三轮；§10 为 2026-12-05～10 形态，**当前结构以 §11 为准**。
 
 | 时间 | 外壳 | 关键变化 |
 |---|---|---|
@@ -272,7 +272,9 @@ VIA 的 KLE 定义里有一项 `3,12\n\n\n0,1`：ISO Enter 布局的备用键，
 - **宏**：槽位、动作编辑器、编码说明都在「宏」上下文；写入按设备实读容量校验。
 - **设置**：右侧抽屉，四个分区（通用 / 开机自启 / 关于 / 许可），方案管理在「方案」上下文。
 
-## 10. 2026-12-05 工作台 2.0（全面重构；2026-12-09 补充对齐与改键页）
+## 10. 2026-12-05 工作台 2.0（历史形态；2026-12-11 后已被 §11 取代）
+
+> 本节记录 2026-12-05～10 的 9 上下文 / ModeRail 形态。2026-12-11 的 `61c2695` 已删除 ModeRail 与独立 DFU 页，现行结构见 §11；下文中的组件树与快捷键仅作历史对照。
 
 在原 UI 重构计划指导下重写（计划已清理，见 [plans/README.md](plans/README.md)）：UI 库从 Mantine 换成 **Tailwind v4 + Radix UI**，
 布局从「底栏承载一切」换成「顶栏 + 模式导航 + 3D 舞台 + 底部配置坞」。§9 描述的单页工作台
@@ -313,7 +315,7 @@ AppShell
   教程写清四件事：进 DFU 的 `Fn + 右 Shift + Esc`（热键，**不用拔线/断电**）、
   **Windows 认不出 `342D:DFA0` 是正常的**（无 HID 接口、无标准 DFU 描述符，需 Zadig 绑 WinUSB）、
   退出与断电恢复、刷完自检（键位 diff + layer 1 row 2 col 8）。危险操作仍需解锁 + 二次确认；
-  命令在 `crates/nut108-app/src/dfu.rs`（`dfu_status/info/backup/flash/restore/reset`，进度事件 `dfu://progress`）。
+  命令由 `crates/nut108-app/src/bridge.rs` 转发到 `nut108d`（`dfu_status/info/backup/flash/restore/install/reset` 等，进度事件 `dfu://progress`）；`crates/nut108-app/src/dfu.rs` 已在双进程改造中删除。此段为历史形态，现行入口见 §11。
 - **统一对齐（2026-12-09）**：顶栏 / 模式导航 / 配置坞 / 刷机页共用一个居中容器
   `--shell-max: 1360px`（`mx-auto` + `--gutter-x`，外壳背景仍满幅）；`--shell-inset` 是内容真实左边界，
   舞台浮层与 Toast 对齐它。容器不能照抄刷机页早先的 1180 —— 上色上下文那一排（四列 + 动作列）
@@ -347,7 +349,7 @@ AppShell
 cd web && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 cargo clippy -p nut108-app --features tauri --all-targets
 
-# 冒烟（73 项；安全断言：写前确认 + 取消零写）
+# 冒烟（历史口径 73 项；断言数以当前脚本输出为准，安全断言：写前确认 + 取消零写）
 cd web && pnpm dev &
 chrome --headless=new --disable-gpu --remote-debugging-port=9224 about:blank &
 node tools/ui/ui-smoke.mjs 9224 .workbuddy
@@ -379,3 +381,41 @@ node tools/ui/ui-shot.mjs 375x820  out/375.png  "http://localhost:1420/?view=2d"
   69.2.1+ 会在厂商侧灯效果 `hs_rgblight_increase()` 之后补写锚点并镜像 99 颗从灯，
   锁定格在动态灯效/律动以及 `Fn+Back` 切换侧灯模式时都保持；未锁定格继续跟随
   固件侧灯效果。
+
+## 11. 2026-12-11 现行结构：底栏 3 模式 + 舞台检查器 + 设置抽屉
+
+> 对应提交 `61c2695 feat(ui): 底栏折叠模式选择器、舞台综合检查器与设置分区迁移`。
+> 代码基准：`web/src/store/workspace.ts`、`web/src/layout/AppShell.tsx`、`web/src/layout/Dock.tsx`、
+> `web/src/features/inspector/StageInspector.tsx`、`web/src/features/settings/SettingsDrawer.tsx`。
+
+### 11.1 结构
+
+```
+AppShell
+├── TopBar        品牌 · 设备胶囊 · 3D/2D · 连接/断开 · 宏浮层入口 · 设置入口
+├── main
+│   ├── Stage     3D 常驻（懒加载 + WebGL 回退 2D）+ 综合检查器浮层（改键 / 上色）
+│   └── Dock      折叠式模式选择器（默认只占一行）+ 当前模式配置区
+├── SettingsDrawer  通用 / 自启 / 方案 / 设备 / 刷机 / 关于 / 许可
+├── MacroPanel   顶栏唤起的宏浮层（不再是底栏上下文）
+├── WriteWarningDialog / ConfirmDialog / ToastHost
+```
+
+一级上下文只有 **3 个**（`WORKSPACE_MODES`）：`lighting`、`rhythm`、`snake`；快捷键
+`Ctrl/⌘ + 1…3`（认 `event.code`，输入框与模态框内不抢键）。旧值 `remap / paint /
+profiles / device / dfu / macros` 由 `LEGACY_MODE_MAP` 折算到 `lighting`，不再作为导航模式。
+
+### 11.2 与 §10 的实质差异
+
+- **删掉 `ModeRail.tsx`**：9 个一级上下文改为底栏折叠选择器；源码里不要再找
+  `web/src/layout/ModeRail.tsx` 或 `features/remap/DockRemap.tsx`。
+- **刷机不再独立成页**：`DfuPage.tsx` 仍存在，但只在设置抽屉的 `flash` 分区以
+  `<DfuPage embedded />` 渲染；入口是顶栏设置 → 「刷机」，不是顶栏模式导航。
+- **方案 / 设备 / 刷机 / 关于 / 许可**全部迁入设置抽屉；**宏**改为 `MacroPanel` 浮层。
+- **改键与上色**不再各自占一个上下文：选中键后由舞台右侧 `StageInspector` 承载，
+  上色画笔仍在底栏常驻（`usePaintLayerSync()` 挂在外壳上）。
+- Tauri 命令仍由 `crates/nut108-app/src/bridge.rs` 转发，`generate_handler!` 为权威清单
+  （当前 58 个）；`crates/nut108-app/src/dfu.rs` 已不存在。
+
+§10.2 的交互约定（上下文互斥、切模式守卫、上色层语义、前灯条 21 锚点）在现行 3 模式中
+继续成立；变化只在入口位置与模式数量。

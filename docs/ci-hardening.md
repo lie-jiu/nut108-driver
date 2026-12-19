@@ -9,7 +9,7 @@
 | 权限 | 顶层 `permissions: contents: read`；`release` 保留 job 级 `contents: write` | 默认 `GITHUB_TOKEN` 过大，写权限只给真正发布的那一个 job |
 | 并发 | 顶层 `concurrency`，`cancel-in-progress: !startsWith(ref, 'refs/tags/v')` | 同分支新推送取消旧运行；tag 出包不取消，避免两个 release 抢同一个 tag |
 | 超时 | 每个 job 显式 `timeout-minutes`（rust 90 / linux 90 / web 30 / fixtures 15 / release-linux 120 / release 120） | 默认 360 分钟，挂住的 job 会一直占 runner |
-| 固定版本 | 所有 `uses:` 从 `@vN` / `@master` 改为 40 位 commit SHA，行内保留 `# v4` 注释 | 浮动 tag 与 `@master` 不可复现；注释供人读，Dependabot 按注释同步 SHA |
+| 固定版本 | 所有 `uses:` 从 `@vN` / `@master` 改为 40 位 commit SHA，行内保留可读注释（如 `# v4`；`dtolnay/rust-toolchain` 为 `# master @ 日期`） | 浮动 tag 与 `@master` 不可复现；注释供人读，Dependabot 按 `# vX` 同步 SHA，因此注释必须与实际主版本一致（2026-12-19 已把 CodeQL 的 `# v3` 改为 `# v4`） |
 | 凭据 | `actions/checkout` 统一 `persist-credentials: false` | 没有 push 步骤，不必把 token 留在 `.git/config` |
 | 出网审计 | 各 job 首步 `step-security/harden-runner`（`egress-policy: audit`，只记录不拦截） | 固件仓库 `build` 是 job 容器，harden-runner 不支持容器 job，故只加在 `release` |
 | 产物保留 | `upload-artifact` 显式 `retention-days: 14` | 默认 90 天，白占额度 |

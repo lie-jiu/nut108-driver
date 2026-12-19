@@ -104,7 +104,7 @@ KDE、Xfce、Cinnamon、MATE 等原生支持；**GNOME 需要装 AppIndicator �
 
 ### 3. 使用
 
-GUI 是单页工作台：顶部模式导航（改键 / 灯效 / 上色 / 律动 / 贪吃蛇 / 宏 / 方案 / 设备 / 刷机，`Ctrl/⌘+1…9`）+ 3D 键盘常驻 + 底部配置坞；**「刷机」是唯一独立成页的上下文**（进入后顶掉 3D 舞台与配置坞，整屏放操作面板与准备清单）。WebGL 不可用或上下文丢失会自动回退 2D。未连接时也能用打包布局预览。
+GUI 是单页工作台：**顶栏**（连接状态 / 3D·2D / 宏浮层 / 设置抽屉）+ **3D 键盘常驻** + **底部配置坞**。底栏用折叠式选择器切换 3 个模式（`灯效 / 律动 / 贪吃蛇`，快捷键 `Ctrl/⌘+1…3`）；选中键后从舞台右侧的综合检查器改键与上色，宏是顶栏浮层，方案、设备与刷机放在设置抽屉的对应分区（刷机在「刷机」分区，内嵌 `DfuPage`）。WebGL 不可用或上下文丢失会自动回退 2D。未连接时也能用打包布局预览。
 
 CLI 示例：
 
@@ -163,7 +163,7 @@ nut108 profile rename <方案> "<新名>" | copy <方案> "<新名>" | delete <�
 nut108 profile export <方案> <文件> | import <文件> | restore <备份> [--dry-run] | backups
 
 # 音频、灯效与刷机
-nut108 rhythm [--seconds N] [--device 名称] [--fps 30] [--peak 0.3]  # Ctrl-C 交还灯效
+nut108 rhythm [--seconds N] [--device 名称] [--fps 30] [--peak 0.3] [--full]  # compact 上限 30 fps；--full 上限 10 fps，Ctrl-C 交还灯效
 nut108 snake [--fps 4] [--hue 100] [--sat 255] [--seconds N] [--seed N]  # 主机侧贪吃蛇；全量模式上限 10 fps
 nut108 dfu status | info | backup | flash <镜像> --yes | restore <备份> --yes | reset | keyboot | restore-esc
 nut108 dfu catalog                      # 内置固件清单（一键更新 / 一键还原用的那两份）
@@ -186,7 +186,7 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | `crates/nut108-dfu` | WB32 私有 DFU（ `nusb` ）、SHA-256 镜像校验、整片备份、页擦写与读回 |
 | `crates/nut108-audio` | WASAPI 回环、rubato 重采样、2048 FFT、21 段频谱算法与离线 fixture |
 | `crates/nut108-app` | 界面进程：Tauri 2 窗口 + 到后台服务的 IPC 桥（命令代理、事件转发）。**不含设备逻辑**，关窗即退出 |
-| `crates/nut108-ipc` | 双进程 IPC：命名管道上的带版本 RPC、事件通道与二进制灯色帧（P0 已落地） |
+| `crates/nut108-ipc` | 双进程 IPC：Windows 命名管道 / Linux `$XDG_RUNTIME_DIR` Unix socket 上的带版本 RPC、事件通道与二进制灯色帧 |
 | `crates/nut108-daemon` | `nut108d` 守护进程：常驻、无 WebView2，持有设备会话/镜像缓存/托盘与配置（P1a 读路径已落地） |
 | `web/` | React 19 + R3F 9 + Tailwind v4 + Radix UI 单页工作台；配色单一来源 `src/lib/theme.ts` |
 | `tools/` | 开发期脚本，按用途分四个子目录：`ui/` 前端冒烟与 CDP 截图、`gen/` 派生数据生成、`research/` 抓包取证、`firmware/` 内置固件同步 |
@@ -209,7 +209,8 @@ nut108 dfu install stock --yes          # 一键还原官方固件
 | [真机实测](docs/baseline/m1b-results.md) | 逐项验证结论与未决项 |
 | [索引推导](docs/baseline/layout-derivation.md) · [trace 格式](docs/baseline/trace-format.md) | 147 / 230 / 130 / 109 / 21 的来历与抓包对拍 |
 | [DFU 刷机](docs/baseline/m8-dfu.md) · [固件更新](docs/firmware-update.md) · [验证手册](docs/verification-runbook.md) | 私有协议、一键更新 / 还原、备份 / 刷写 / 回滚与真机验收流程 |
-| [Linux 复验记录](docs/baseline/linux-verification.md) | S0–S6 逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`） |
+| [CI 加固说明](docs/ci-hardening.md) | 工作流权限 / 并发 / 超时 / SHA 固定，以及 audit、CodeQL、Dependabot 三条旁路 |
+| [Linux 复验记录](docs/baseline/linux-verification.md) · [S0 探针结果](docs/baseline/linux-s0-results.md) | S0–S6 逐条真机证据（udev / `XDG_RUNTIME_DIR` / `parec`）与 hidraw 33 字节写前提验证 |
 | [已清理的计划索引](docs/plans/README.md) | 双进程、Linux 移植、UI 重构、视觉改造、性能、CI 发布：主题、结论落点与 git 取回方式 |
 
 计划执行完即清理，`docs/plans/` 只留决策记录 `plan.md`；**发布内容不进仓库**，只写在 GitHub Release。

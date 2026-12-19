@@ -2,7 +2,7 @@
 
 > 对象：`nut108-driver-check-report.md` 10 项修复的端到端复核，外加 HANDOFF §6 遗留真机项。  
 > 硬件：NUT108 **USB 有线模式**（`342D:E554`，VIA 12 / SignalRgb / 5 层 / 16 宏 / 1380 B）。  
-> 本轮代码**未提交**，验证前先确认工作区就是待验版本：`git status --short` 应有 14 个 M。  
+> 本轮代码**未提交**是 2026-11-30 的历史前提；当前工作区以 `git status` 为准，不要再期待固定 14 个 M。
 > 证据统一回填 `docs/baseline/m1b-results.md` 新章节，别只靠肉眼「看着对」。
 > **执行状态（2026-11-30）**：P0-1 / P0-3 / P0-2 三项已真机通过并恢复设备，详见 `m1b-results.md` §12。
 > 新发现：写入中拔线后 WM_CLOSE 失效（actor 阻塞），需 `//F` 强杀释放租约——见 §5 与 HANDOFF §7。
@@ -198,12 +198,13 @@ gl.getExtension("WEBGL_lose_context").loseContext();
 ## 13. DFU 刷机验收（M8，2026-12-02 新增，待执行）
 
 前置：USB 有线；`342D:DFA0` 已用 Zadig 绑 WinUSB；已 `nut108 keymap dump --out keymap.json`。
-进 DFU 必须人工按 Esc，脚本无法代替。
+进 DFU 必须人工按 **`Fn` + 右 `Shift` + `Esc`** 热键（2026-12-08 真机结论：单按 Esc 无效，
+不用拔线/断电），脚本无法代替。
 
 | 步骤 | 命令 / 动作 | 期望 |
 |---|---|---|
 | 1 | `nut108 dfu keyboot` | 打印 Esc 原值；`%LOCALAPPDATA%\nut108\dfu-esc.json` 出现 |
-| 2 | 按一下 Esc | 键盘灯灭、设备断开 |
+| 2 | 按 `Fn` + 右 `Shift` + `Esc` | 键盘灯灭、设备断开 |
 | 3 | `nut108 dfu status` | DFU 在线 1 台、app 不在 |
 | 4 | `nut108 dfu info` | bootloader `0.4`、芯片 ID `0x3A50E980`（低 14 位 `0x2980`）、flash 大小合理 |
 | 5 | `nut108 dfu backup --out before.bin` | 生成 `before.bin` + `before.bin.json`，SHA-256 打印一致 |

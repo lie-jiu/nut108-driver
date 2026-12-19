@@ -1,6 +1,22 @@
-# 会话交接（2026-12-03 更新：UI 修整与死代码清理）
+# 会话交接（现状更正至 2026-12-19；正文多为 2026-12-03～12-10 的逐阶段记录）
 
 > 新会话从这一页开始。本文只记**现状与入口**；决策过程见 [plan.md](plans/plan.md)，官方事实见 [m1b-results.md](baseline/m1b-results.md)。
+
+> **⚠️ 2026-12-19 现状更正（与下方历史正文冲突时以本块为准）**
+>
+> - **UI 形态**：2026-12-11 `61c2695` 删除 `ModeRail.tsx`，现行是**底栏 3 模式**
+>   （`lighting / rhythm / snake`，`Ctrl/⌘+1…3`）、舞台右侧综合检查器、顶栏宏浮层、
+>   设置抽屉（通用 / 自启 / 方案 / 设备 / 刷机 / 关于 / 许可）。**刷机不是独立页**，
+>   `DfuPage` 在设置抽屉 `flash` 分区内嵌。权威描述见 [ui-skeleton.md §11](ui-skeleton.md)。
+> - **命令数**：`bridge.rs` / `generate_handler!` 当前为 **58 个** Tauri 命令（下方「52」是旧数）。
+> - **`beforeBuildCommand`**：当前 `tauri.conf.json` 为 `cargo build --release -p nut108-daemon`，
+>   并非置空；前端仍需先 `pnpm --dir web build`（该命令不构建前端）。下方「已置空 / 写 pnpm」两条已失效。
+> - **测试数**：`tools/ui/ui-smoke.mjs` 现有 74 个 `check()`（2026-12-19 已把模式数改为 3、
+>   宏/方案/设备/刷机入口改为现行位置）；vitest 数量以 `pnpm test` 输出为准。
+>   下方 59/73/35 等均为各阶段历史快照。
+> - **`release-linux`**：除 tag 外也接受 `workflow_dispatch`（只出包、不发布）。
+> - **字体字形**：`web/src/fonts/static-glyphs.json` 当前 `totalChars = 783`、`hanziCount = 664`；
+>   下方 693 / 750 / 634 均为旧快照。
 
 > **⚠️ 架构已改（2026-12-06）：单进程 → 双进程。**
 > 本文档正文仍按**单进程**描述（`nut108-app` 持有设备会话、托盘、律动线程）。
@@ -15,7 +31,7 @@
 > - 界面进程不再依赖 `nut108-runtime`（hidapi / actor / 租约）、`nut108-audio`
 >   （WASAPI）、`nut108-dfu`（nusb）；「不含设备逻辑」是编译期保证。
 > - 托盘与单实例归 `nut108d`；关窗即退出界面进程。
-> - 命令层是 `bridge.rs` 的 52 个命令，全部转发到守护进程（2026-12-06 起没有「未实现」桩）。
+> - 命令层是 `bridge.rs` 的 58 个命令，全部转发到守护进程（2026-12-06 起没有「未实现」桩）。
 > - 文中提到的 `commands.rs` 门禁、`AppState`、`prevent_close`、`tauri-plugin-single-instance`
 >   等均已失效，照抄会失败。
 
@@ -81,7 +97,7 @@
 
 ## 0.2 M7 律动能力（2026-12-02 代码完成，已并入单页工作台）
 
-**代码完成、离线门禁与 UI 冒烟 59/59 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §10 为准。
+**代码完成、离线门禁与 UI 冒烟 59/59 通过；真机状态矩阵与登录自启未验。** M7 阶段落地记录见 [`baseline/m7-rhythm-page.md`](baseline/m7-rhythm-page.md)——其中「独立律动页 / `ui-smoke` 29/29」是**历史口径**；当前 UI 结构以 [`ui-skeleton.md`](ui-skeleton.md) §11 为准（§10 是 12-05～10 的历史形态）。
 
 | 层 | 落点 |
 |---|---|
@@ -221,7 +237,10 @@
 - 守则不变：bootloader 不点灯、键盘不出字。退出用 `wb32-dfu-updater_cli -R`，或断电重开
   （`nut108 dfu reset` 走 USB 批量端点，Windows 端仍需先给 `342D:DFA0` 绑 WinUSB）。
 
-## 0.9 刷机（DFU）独立成页（2026-12-08）
+## 0.9 刷机（DFU）独立成页（2026-12-08；历史形态，2026-12-11 后迁入设置抽屉）
+
+> 本节中的 `mode: "dfu"`、独立页与模式数 7→8 均为历史口径；现行入口是
+> 「设置抽屉 → 刷机」分区内嵌 `DfuPage`，见 [ui-skeleton.md §11](ui-skeleton.md)。
 
 「设备」上下文最下面那行 `DfuPanel` 拆成一级上下文 **刷机**（`mode: "dfu"`）：进入后
 `AppShell` 用 `DfuPage` 顶掉 `Stage` + `Dock`，整屏放操作面板 + 「准备清单」。
@@ -404,14 +423,14 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" ./target/de
 CDP_NAVIGATE="http://localhost:1420/?view=2d&mode=2&effects=0" CDP_WAIT_MS=9000 node tools/ui/cdp-shot.mjs out.png 9223
 ```
 
-**前端交互冒烟（必须对着 mock，别指向真机窗口）**：当前 `tools/ui/ui-smoke.mjs` 共 **59 项断言**，覆盖单页工作台的启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏抽屉覆盖、设置五分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
+**前端交互冒烟（必须对着 mock，别指向真机窗口）**：`tools/ui/ui-smoke.mjs` 的断言数随 UI 改版变化，当前以脚本实际输出为准（现状见本文顶部更正）。历史覆盖范围包括启动自动连接且只读一次、连接徽章、单一主视图、键位草稿/确认/零写/读回、灯效互斥与动态折叠、读色 130 颗、宏浮层覆盖、设置分区与自启保存、律动启停/暂停包/s 归零、断开后主视图不空白、未连接 3D 全景。
 
 ```bash
 cd web && pnpm dev &
 "/c/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --disable-gpu --remote-debugging-port=9224 \
   --user-data-dir=<临时目录> --window-size=1440,920 about:blank &
 CHROME_PID=$!
-node tools/ui/ui-smoke.mjs 9224 .workbuddy     # 59 项断言，含「取消路径零写命令」
+node tools/ui/ui-smoke.mjs 9224 .workbuddy     # 断言数以脚本输出为准，含「取消路径零写命令」
 kill $CHROME_PID                            # 收尾按 PID；**不要** `taskkill //IM chrome.exe`，那会把烈酒开着的 Chrome 一起杀掉
 ```
 
@@ -440,7 +459,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 | ProfileStore：默认值、损坏 JSON、数量上限、导入校验、原子替换 | ☑ 单测 | `profile_store.rs` 14 个用例 |
 | 方案应用：单事务、失败即停、不回滚、进度上报 | ☑ 单测 | `tests/m4_apply.rs` 5 个用例 |
 | Profile 应用后全量读回 + 真机回归整层改键与 RGB（M4 当时写通道 3，现为记录 0） | ☑ **真机** | `profile save` → `profile apply` 原样写回：键位 5 层 / 宏 / 灯效 / RGB 147 格 / 休眠全部读回一致；独立 `keymap diff` 5 层一致、RGB 0/147 不同。**副作用**：亮度被固件量化成 125（见 m1b-results §10.5；旧 H4/S4 记录受读取 bug 污染已更正） |
-| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本 59/59 仍含「取消路径零写命令」。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
+| GUI 写入前弹窗，取消时零写帧 | ☑ UI 路径 / ☐ 真机 | `tools/ui/ui-smoke.mjs` 历史口径 14/14（M4，mock，断言写命令 0 次）；当前脚本仍含「取消路径零写命令」（断言数见顶部更正）。真机点一次「取消」后 `nut108 keymap diff` 无变化（未做） |
 | 启动先取快照再订阅；丢弃旧 revision | ☑ 实现 | `store/app.ts` `bootstrap` |
 | GUI 与 CLI 不同时持有设备 | ☑ **真机** | GUI 开着时 `nut108 probe` 报 `device-busy` |
 | 关闭窗口行为 | ☑ 改口径（2026-12-01） | 关闭窗口默认**隐藏到托盘**，设备会话与律动继续；托盘「退出」才结束进程并交还灯效。历史 M4 的「关窗即退出」记录保留作追溯，不再代表当前行为。 |
@@ -461,7 +480,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 前灯独立模式（拾音灯等）由固件自定义键码切换，协议无主机写模式通道；VIA 的 21 个 customKeycodes 已按 `QK_KB_0..20`（0x7E00+）补进 catalog 与 mock，改键页「自定义」分类可选。拾音灯主机侧实时预览属 v0.2（`nut108-audio` 目前只有常量）。
 
-许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（当前单页工作台见 §9）。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前为前端 vitest 35 测试 / `ui-smoke` 59 项断言。
+许可：移植了 VIA 的代码与 GLB 资产（GPL-3.0），清单与源码获取方式见 `THIRD_PARTY_NOTICES.md`；UI 细节与真机对照见 `docs/ui-skeleton.md` §8（历史视觉移植），现行工作台形态见 §11。门禁（GUI 移植当时，**历史口径**）：前端 20 测试 / oxlint 0 / typecheck / build / `ui-smoke` 14/14；当前测试数一律以 `pnpm test` / `ui-smoke.mjs` 实际输出为准（见本文顶部更正）。
 
 **下一步建议顺序**（2026-12-02 更新；M7 功能已并入单页工作台，M8 代码已落地）：
 0. ~~M8 真机刷写验收~~ **已完成（2026-12-02 18:45）**：备份→刷 69.0.3→重枚举→整片恢复→`keymap diff` 0 差异，官方工具交叉验证哈希一致；记录见 [`baseline/m8-dfu.md`](baseline/m8-dfu.md) §6。
@@ -513,7 +532,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **进 DFU 是热键，不是上电复位（2026-12-08 真机）**：`Fn` + 右 `Shift` + `Esc` 在**连着 USB 的运行状态**下直接按就进（灯全灭即成功），**不用拔线、不用断电、不用重插**；单按 Esc 无效，也不是「按住 Esc 插电」那种 bootmagic。`keyboot`（写 `QK_BOOT`）仍是已验证的软件路径，GUI 尚无入口。
 - **M8 的 `0x2A`/`0x2B` 冲突已解决**：这两个命令号已被固件律动占用（帧提交 / 频段电平）；读色/连接方式/电量后来重分配为 `0x2D`/`0x2E`，已在固件 69.1.0 落地并接入驱动（见 `baseline/m8-firmware-ext.md`）。
 - **发布包体积只由 `web/dist` 决定**（2026-12-06）：`generate_context!` 把 dist 原样压进 `.rdata`，字体是唯一大头。`@fontsource` 完整包混进来时 exe 从 **12.3 MB 涨到 26.8 MB**（460 个 `.woff`/`.woff2`）、MSI 18.1 MiB；子集化后 exe **12.25 MB**、MSI 只有 **5.05 MiB**（app 瘦身为「窗口 + IPC 桥」、audio/dfu 移入 daemon 后实测）。两道 CI 门禁兜底（dist ≤10 个字体且 ≤8 MB；exe ≤18 MB）。另外：MSVC 下 COFF 符号表本来就是 0 条，`strip` 对体积零收益，别浪费一轮编译。
-- **`beforeBuildCommand` 已置空**（2026-12-06，`tauri.conf.json`）：`tauri build` 不再自动跑 `pnpm --dir web build`。CI 的 release job 与本机都必须先显式构建前端，否则嵌进 exe 的是上一次的 `web/dist`——26.8 MB 那个包就是这么来的。`beforeDevCommand` 保留（`tauri dev` 需要 Vite）。
+- **`beforeBuildCommand` 当前只构建守护进程**（`tauri.conf.json`）：值是 `cargo build --release -p nut108-daemon`，不是置空、也不构建前端。CI 的 release job 与本机都必须先显式跑 `pnpm --dir web build`，否则嵌进 exe 的是上一次的 `web/dist`——26.8 MB 那个包就是这么来的。`beforeDevCommand` 仍保留 `pnpm --dir ../web dev`。
 - **`0x2C` 方向键装饰灯三坑**：① 只能「下一档 / 加亮度」，固件和外部芯片都没有读回通道，UI 不要做「当前第几档」；② 固件是**同步**发脉冲（50/100 ms 阻塞），响应在脉冲结束后才回，别把它塞进 30 fps 推流；③ 能力位是 `supports_arrow_light`（69.0.3 起），老固件必须置灰并提示刷机，不要靠「发一帧试试」探测——老固件对未知命令回 `0xFE`/不回包，会被当成协议错误弹窗。
 - 官方 16 项灯效表里**没有 45**，而真机当前就是效果 45：灯效页显示「未知效果（45）」是正确行为，不要为了好看把它塞进表里。
 - **启动连接慢 = 设备数据被读两遍（2026-12-02）**：StrictMode 在 dev 下双调用 `bootstrap()`，且 `device-state-changed` 与 `connect()` 都会触发 `refreshDeviceData()`。现在 `bootstrap` 幂等、`refreshDeviceData` 按 `snapshot.revision` 去重并把键位读取与其他只读项并行；WASAPI 设备枚举也推迟到切到律动模式时（`LightingBar.tsx` 中 `modeKind === "rhythm"` 的 effect）。UI 冒烟断言 `read_keymap` 启动只调用 1 次。
@@ -535,7 +554,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 - **灯效「原样写回」不是无损**：方案只能存读回值（亮度 127），写回后固件再量化成 125。原样写回验证别把灯效当「一定一致」，读回比对靠 ±4 容差。（旧记录里的 S0→S4 是读取 bug 误判，已更正。）
 - 方案里存**紧凑的宏字节**（`compact_macro_bytes` 去掉容量补零），否则空宏也会把 1380 个零再写一遍（50 个空块）。
 - **关窗不再退出进程**（2026-12-01 改）：`CloseRequested` 走 `prevent_close() + hide()`，窗口关闭后托盘常驻、设备租约仍被 GUI 持有，CLI 会报 `device-busy`。要释放设备必须从托盘「退出」（会先停律动、发 `0x26`、3 秒看门狗兜底）。测试时 `taskkill //IM nut108-app.exe` 只会隐藏窗口，不能用它释放租约；需要强制收尾时按 PID 用 `//F`。
-- **`tauri build` 的 `beforeBuildCommand` 跑在 tauri.conf.json 目录的“上一级”**（本仓库 = `crates/`），既不是仓库根也不是 tauri 目录。所以 `beforeBuildCommand` 写 `pnpm --dir ../web build`；写 `../../web` 会解析成 `GitHub/web`，报 `ENOENT: no such file or directory`。`beforeDevCommand` 同理。
+- **`tauri build` 的 `beforeBuildCommand` 跑在 tauri.conf.json 目录的“上一级”**（本仓库 = `crates/`），既不是仓库根也不是 tauri 目录。当前值是 `cargo build --release -p nut108-daemon`（守护进程 sidecar 必须在 build script 阶段就存在）；`beforeDevCommand` 为 `pnpm --dir ../web dev`，写 `../../web` 会解析成 `GitHub/web` 并报 `ENOENT`。
 - **打包版才有 CSP，dev 没有**（dev 走 Vite 的 devUrl，Tauri 注不进 CSP 头）——所以「dev 好好的、装完就坏」先查 CSP。2026-11-30 一次性踩了三层：① `connect-src` 一旦显式声明就不再继承 `default-src 'self'`，同源取 GLB/资源要补 `'self'`；② WASM 需要 `script-src 'wasm-unsafe-eval'`；③ Draco 解码器在 **Blob Worker** 里跑，需要 `worker-src 'self' blob:`。缺任何一条，`useGLTF` 的 Suspense 都不 resolve，表现为 3D 永远「正在加载」。
 - **drei 的 `useGLTF` 默认去 `gstatic.com` 下 Draco 解码器**：打包版 CSP 不允许外网，且我们离线分发不该依赖谷歌。解码器已放 `web/public/draco/`（three 自带的 gltf 版，Apache-2.0，已记进 THIRD_PARTY_NOTICES），代码里 `useGLTF(MODEL_URL, "/draco/", false)`。
 - **`webglcontextlost` 不等于「真的丢上下文」**：three 的 `WebGLRenderer.dispose()` 会调 `forceContextLoss()`，正常卸载/切 2D 也会触发。监听里要延迟一拍再判断 `canvas.isConnected`，否则会把正常销毁误报成「上下文丢失」并踢回 2D（2026-11-30 GLB 加载失败时就误报过）。
@@ -625,7 +644,7 @@ kill $CHROME_PID                            # 收尾按 PID；**不要** `taskki
 
 - `linux`（ubuntu-22.04）：fmt / clippy `-D warnings` / test / `--features tauri` /
   `custom-protocol` / S0 探针可编译。**不含真机测试**。
-- `release-linux`（仅 tag）：出 deb / rpm / AppImage 并上传 artifact，
+- `release-linux`（tag 或 `workflow_dispatch`）：出 deb / rpm / AppImage 并上传 artifact，
   由 Windows 的 `release` job 取回后并入同一个 Release。它标了
   `continue-on-error`：Linux 出包失败**不阻断** Windows 发版（缺的资产由
   `fail_on_unmatched_files: false` 放行），但失败态在 run 里看得见。

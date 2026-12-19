@@ -11,10 +11,11 @@
 | [HANDOFF.md](HANDOFF.md) | **现状入口**：已验 / 未验、真机事实、门禁命令、坑清单 |
 | [design.md](design.md) | 能力矩阵、协议边界、crate 选型与不做的理由 |
 | [business-logic.md](business-logic.md) | 写事务、actor、索引映射、方案应用与错误语义 |
-| [ui-skeleton.md](ui-skeleton.md) | 单页工作台结构与交互约定（§9 为当前形态，§0–§8 是历史多页口径） |
+| [ui-skeleton.md](ui-skeleton.md) | 单页工作台结构与交互约定（§11 为当前形态，§0–§10 是历史口径） |
 | [fonts.md](fonts.md) | 字体子集：字符清单、抽取与 `pyftsubset` 流程 |
 | [firmware-update.md](firmware-update.md) | 内置固件的来源、同步方式与一键更新 / 还原 |
 | [verification-runbook.md](verification-runbook.md) | 真机验证流程与逐项清单 |
+| [ci-hardening.md](ci-hardening.md) | CI 加固与旁路工作流（audit / CodeQL / Dependabot）说明 |
 | [plans/plan.md](plans/plan.md) | 决策记录（D1–D16）与里程碑口径；其他文档引用「plan.md §X」即指此文件 |
 
 ## baseline/ — 协议基线与真机验收

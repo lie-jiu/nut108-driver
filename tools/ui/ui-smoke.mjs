@@ -1,5 +1,7 @@
 /**
- * 前端交互冒烟：验证「工作台 2.0」（顶栏 + 模式导航 + 3D 舞台 + 底部配置坞）。
+ * 前端交互冒烟：验证现行工作台（顶栏 + 3D 舞台 + 底栏折叠模式选择器 + 设置抽屉）。
+ * 2026-12-11 `61c2695` 后：模式只有 lighting / rhythm / snake；宏在顶栏浮层，
+ * 方案 / 设备 / 刷机在设置抽屉，DfuPage 以 embedded 方式内嵌在「刷机」分区。
  *
  *   cd web && pnpm dev                                   # vite 在 1420
  *   chrome --headless=new --disable-gpu \
@@ -75,6 +77,18 @@ async function go(query) {
   await sleep(2200);
 }
 
+async function openSettingsSection(key) {
+  await clickTestId("open-settings");
+  await sleep(400);
+  await clickTestId(`settings-nav-${key}`);
+  await sleep(400);
+}
+
+async function closeSettings() {
+  await cdp.evaluate(`document.querySelector('[data-testid="settings-drawer"] button[aria-label="关闭"]')?.click()`);
+  await sleep(300);
+}
+
 async function confirmDialog(expectOk = true) {
   const opened = await waitFor('[role="dialog"]', 3000);
   if (!opened) {
@@ -95,7 +109,7 @@ try {
   await cdp.send("Runtime.enable");
 
   /* ------------------------------ 启动 ------------------------------ */
-  await go("view=2d&ctx=remap");
+  await go("view=2d");
   const badge = await text('[data-testid="device-state"]');
   check("启动后自动连接（mock 设备）", /已连接/.test(badge), badge);
   const startupKeymapCalls = await calls("read_keymap");
@@ -110,8 +124,12 @@ try {
   check("不再有旧的多页侧栏", !(await exists(".pane-rail")));
 
   /* ------------------------------ 导航 ------------------------------ */
-  const modeCount = await count('[data-testid^="mode-"]');
-  check("顶部有 8 个一级上下文", modeCount === 8, String(modeCount));
+  await clickTestId("mode-picker-trigger");
+  await sleep(300);
+  const modeCount = await count('[data-testid="mode-picker-menu"] [data-testid^="mode-"]');
+  check("底栏折叠选择器有 3 个模式", modeCount === 3, String(modeCount));
+  await clickTestId("mode-picker-trigger");
+  await sleep(200);
 
   /* ------------------------------ 改键 ------------------------------ */
   await cdp.evaluate(`document.querySelectorAll('.kb2d-key')[41].click()`);
@@ -193,9 +211,11 @@ try {
   await sleep(600);
   check("停止律动交还固件", (await calls("stop_rhythm")) >= 1);
 
-  /* ------------------------------ 宏 ------------------------------ */
-  await go("view=2d&ctx=macros");
-  check("宏上下文有槽位", (await count('[data-testid^="macro-slot-"]')) > 0);
+  /* ------------------------------ 宏（顶栏浮层） ------------------------------ */
+  await go("view=2d");
+  await clickTestId("open-macros");
+  await sleep(400);
+  check("宏浮层有槽位", (await count('[data-testid^="macro-slot-"]')) > 0);
   const usedBefore = await text('[data-testid="macro-used"]');
   await clickTestId("macro-add-action");
   await sleep(300);
@@ -207,8 +227,9 @@ try {
   await sleep(800);
   check("确认后写入宏一次", (await calls("write_macros")) === 1);
 
-  /* ------------------------------ 方案 ------------------------------ */
-  await go("view=2d&ctx=profiles");
+  /* ------------------------------ 方案（设置抽屉） ------------------------------ */
+  await go("view=2d");
+  await openSettingsSection("profiles");
   await clickTestId("profile-save");
   await waitFor('[data-testid="profile-prompt-dialog"]', 3000);
   await clickTestId("profile-prompt-confirm");
@@ -222,22 +243,26 @@ try {
   check("应用方案先弹确认框并标危险", profileConfirmed.opened && /覆盖/.test(profileConfirmed.body));
   await sleep(1200);
   check("确认后应用方案一次", (await calls("profile_apply")) === 1);
+  await closeSettings();
 
-  /* ------------------------------ 设备 ------------------------------ */
-  await go("view=2d&ctx=device");
+  /* ------------------------------ 设备（设置抽屉） ------------------------------ */
+  await go("view=2d");
+  await openSettingsSection("device");
   await clickTestId("read-device-colors");
   await sleep(700);
   check("读取灯色后显示 130 颗色条", (await count('[data-testid="device-color-strip"] > span')) === 130);
   check("有实时预览开关", await exists('[data-testid="led-preview-switch"]'));
   check("有装饰灯预览色板", (await count('[data-testid^="arrow-swatch-"]')) === 7);
   check("有休眠输入", await exists('[data-testid="sleep-input"]'));
-  check("设备页不再挂着 DFU 面板（已独立成页）", !(await exists('[data-testid="dfu-panel"]')));
+  check("设备分区不挂 DFU 面板（在刷机分区）", !(await exists('[data-testid="dfu-panel"]')));
+  await closeSettings();
 
-  /* ------------------------------ 刷机（独立页） ------------------------------ */
-  await go("view=2d&ctx=dfu");
-  check("刷机是独立页面", await exists('[data-testid="dfu-page"]'));
-  check("刷机页顶掉 3D 舞台（不再渲染画布）", (await count(".stage-canvas")) === 0);
-  check("刷机有独立导航入口", await exists('[data-testid="mode-dfu"]'));
+  /* ------------------------------ 刷机（设置抽屉的「刷机」分区） ------------------------------ */
+  await go("view=2d");
+  await openSettingsSection("flash");
+  check("刷机页内嵌在设置抽屉", await exists('[data-testid="dfu-page"]'));
+  check("刷机不顶掉 3D 舞台", (await count(".stage-canvas")) === 1);
+  check("设置抽屉有刷机分区入口", await exists('[data-testid="settings-nav-flash"]'));
   const enterGuide = await text('[data-testid="dfu-guide-enter"]');
   check(
     "引导写明按键组合且不用拔电",
@@ -283,14 +308,15 @@ try {
   check("确认词通过后刷写一次", (await calls("dfu_flash")) === 1);
 
   // 回到有画布的上下文：后面的断开断言仍要看 109 个键帽。
-  await go("view=2d&ctx=remap");
+  await closeSettings();
+  await go("view=2d");
 
   /* ------------------------------ 设置 ------------------------------ */
   await clickTestId("open-settings");
   await sleep(500);
   check("设置抽屉打开", await exists('[data-testid="settings-drawer"]'));
   const navCount = await count('[data-testid^="settings-nav-"]');
-  check("设置只剩 4 个分区", navCount === 4, String(navCount));
+  check("设置抽屉有 7 个分区", navCount === 7, String(navCount));
   await clickTestId("settings-theme-amber");
   await sleep(400);
   const themeAttr = await cdp.evaluate(`document.documentElement.dataset.theme`);

@@ -2,6 +2,12 @@
 
 > 更新：2026-12-02。方向修正：**先移植官方普通驱动，再叠加音乐律动**；许可采用 **GPL-3.0**，GUI 使用 **Tauri 2 + React + React Three Fiber** 实现 VIA 风格 3D 键盘。
 >
+> **2026-12-19 现状更正**：本文 D11 / §5.2 的 Mantine 9.8 是历史选型，现行前端为
+> Tailwind v4 + Radix UI（2026-12-05 工作台 2.0 替换；2026-12-11 又改为底栏 3 模式，
+> 见 `ui-skeleton.md` §11）。文中的 59 项冒烟 / vitest 35 等是各阶段快照，当前测试数以
+> `pnpm test` 与 `tools/ui/ui-smoke.mjs` 实际输出为准；命令数权威清单是
+> `crates/nut108-app/src/lib.rs` 的 `generate_handler!`（58 个）。
+>
 > 2026-12-02 同步：前端重构为**单页键盘工作台**——启动即渲染 3D 键盘，未连接时用 `FALLBACK_LAYOUT` 预览，设备连接与画布解耦；顶栏、底部灯效栏、右侧设置抽屉与宏抽屉叠加在同一主视图，不做页面跳转。旧 `pages/*` 已于 2026-12-03 删除（连同 `components/Shell.tsx`、`PaneShell.tsx`），详见 [ui-skeleton.md](../ui-skeleton.md) §9。`tools/ui/ui-smoke.mjs` 现为 59 项断言，web vitest 现为 35 项；真机门禁口径仍以 [HANDOFF.md](../HANDOFF.md) 为准（M7 真机状态矩阵/自启/30 分钟门禁未验）。
 >
 > 2026-12-01 同步：固件侧音乐律动已完成并实机刷入（`nut108-signalrgb` 69.0.2-rc1，新增 `0x2A` 帧提交 / `0x2B` 频段电平）。**M6 代码已落地**：`nut108-audio` 的 capture/Processor/21 段算法、`0x2A`/`0x2B`、actor 推流与 CLI `rhythm`；release 实机 60 秒 29.6 fps / 148 包/s、零队列丢帧。**30 分钟连续门禁与真机拔插/切换设备仍未验**。
@@ -140,7 +146,7 @@
 | D8 | 项目许可 | **已确认：GPL-3.0**；复用 VIA 代码/资产保留许可与版权声明 |
 | D9 | GUI 与 3D | **已确认：Tauri 2 + React + TypeScript + R3F**；Rust 独占 HID/runtime，3D 只负责展示与交互 |
 | D10 | 工具链版本 | **Tauri 2.13 / MSRV Rust 1.94 / edition 2024**；开发用 stable，锁定 `Cargo.lock`，CI 同时验证声明 MSRV |
-| D11 | 前端版本 | **React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7**；VIA 只作交互参考，不再跟随其 React 18 基线；提交 `pnpm-lock.yaml` |
+| D11 | 前端版本 | **历史决策**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 + Vite 8 + TS 7；**现状**：Mantine 已换成 Tailwind v4 + Radix UI（见页首更正与 `ui-skeleton.md` §11）；提交 `pnpm-lock.yaml` |
 | D12 | 设备所有权 | **单进程独占**：GUI 与 CLI 通过 `std::fs` 独占文件锁（必要时命名互斥量）竞争设备租约，未持有者快速失败并提示，不并发收发 HID；官方 Web Driver 的 WebHID 句柄不受租约约束，GUI 写入前必须弹窗提示关闭官方页面 |
 | D13 | RGB 写范围 | **v0.1 四通道可读、只写固件渲染用的记录 0**（官方 `setKeyColor=07 00 03 00 ...`，2026-11-29 真机验证；旧决策「写通道 3」是误读子命令号，写 3 读 3 自洽但物理不亮）；1/2/3 仅只读备份与 fixture，不提供覆盖入口 |
 | D14 | 失败恢复 | **不自动回滚**；保留备份与首个失败阶段，由用户手动恢复并重新读回验证 |
@@ -186,7 +192,7 @@ MSRV **1.94**、edition 2024（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要
 | 用途 | 选型 | 说明 |
 |---|---|---|
 | 前端框架 | React 19.3 + TypeScript 7 + Vite 8 | React 19 是当前生态基线；VIA 的 React 18 仅作交互参考 |
-| DOM 组件 | Mantine 9.8（peer React ^19.2） | 表单、弹窗、标签页、通知；3D 键盘单独实现 |
+| DOM 组件 | 历史：Mantine 9.8；现行：Tailwind v4 + Radix UI | 历史方案为表单/弹窗/标签/通知；现行基础组件在 `web/src/ui/`，见页首更正 |
 | 3D 渲染 | Three.js 0.187 + `@react-three/fiber` 9.8 | WebGL 场景、键帽、拾取、灯光；与 React 19 配套 |
 | 3D 工具 | `@react-three/drei` 10.7 | PresentationControls、RoundedBox、Html、Instances、加载与相机工具 |
 | 3D 动效 | 规划：`@react-spring/three` 10.1；**实际：R3F `useFrame` 插值 + drei `PresentationControls` damping** | 悬浮、按压、选中；`prefers-reduced-motion` 下关闭阻尼与插值。spring 依赖未引入，规划值仅作参考 |
@@ -195,7 +201,7 @@ MSRV **1.94**、edition 2024（tauri-plugin-dialog 2.9 / tauri-plugin-fs 2.8 要
 | 前后端桥接 | Tauri 2.13 commands / `Channel` / events | 使用 serde 类型；JS 不直接调用 hidapi 或读写 HID；30fps 预览走 Channel。ts-rs 规划未引入，TS 类型在 `web/src/api/types.ts` 手工维护 |
 | 构建工具 | Node.js 26 LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
 
-**兼容组合是门禁**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 是一组，不得只升级其中一项；R3F 9.8 的 peer 是 React ≥19 <19.4，Mantine 9 要求 React ≥19.2，不要单独升到 React 19.4。M0 记录实际解析版本并跑 3D 验收；VIA 的 React 18/R3F 8 代码只能作为移植来源，不得直接接入主树。
+**兼容组合是门禁（历史口径）**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 曾是同一组；当前 DOM 层已换成 Tailwind v4 + Radix UI，Mantine 相关 peer 约束不再适用，3D 三项仍不得单独升级。VIA 的 React 18/R3F 8 代码只能作为移植来源，不得直接接入主树。
 
 3D 首版优先移植 VIA 的几何/材质/UV 算法（不含 Redux 接线），或自写 `RoundedBox + CanvasTexture Atlas`；109 键用合并几何/InstancedMesh，避免 109 个 draw call。Bloom 走 `@react-three/postprocessing` 3.2（要求 R3F ≥9.7），低端 GPU 可关。复用 VIA 的 GLB 或组件按 GPL-3.0 保留声明并记录来源。
 

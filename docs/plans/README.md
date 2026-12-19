@@ -14,8 +14,8 @@ git show 64cc313:docs/plans/plan-dual-process.md
 | `plan-linux-port.md` | Linux S0–S6 移植阶段与决策点 | [baseline/linux-verification.md](../baseline/linux-verification.md) 逐条证据 |
 | `linux-port-research.md` | Linux 移植前期调研（hidraw / 音频 / 打包形态） | 同上 |
 | `plan-live-led-preview.md` | 实时灯色预览：`0x2D` 回读、窗口与 30 fps | `crates/nut108-runtime` 的分窗口回读、[baseline/m7-rhythm-page.md](../baseline/m7-rhythm-page.md) |
-| `ui-rebuild-plan.md` | 工作台重构：结构、组件边界、迁移步骤 | [ui-skeleton.md](../ui-skeleton.md) §9、`web/src/layout` |
-| `design-refresh-brief.md`、`design-refresh-plan.md` | 视觉改造需求与实施记录 | `web/src/styles/tokens.css`、[ui-skeleton.md](../ui-skeleton.md) §9.4 |
+| `ui-rebuild-plan.md` | 工作台重构：结构、组件边界、迁移步骤 | [ui-skeleton.md](../ui-skeleton.md) §11（现行 3 模式）、`web/src/layout` |
+| `design-refresh-brief.md`、`design-refresh-plan.md` | 视觉改造需求与实施记录 | `web/src/styles/tokens.css`、[ui-skeleton.md](../ui-skeleton.md) §10–§11 |
 | `performance-optimization-plan.md` | 性能候选清单与三批实施 | [HANDOFF.md](../HANDOFF.md) 的性能条目 |
 | `plan-github-actions.md` | tag 驱动出包、版本校验与产物约定 | `.github/workflows/ci.yml` 本身 |
 
