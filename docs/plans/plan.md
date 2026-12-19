@@ -193,7 +193,7 @@ MSRV **1.92**、edition 2024（Tauri 2.13 的 MSRV 是 1.92；开发用 stable 1
 | 3D 后处理 | `@react-three/postprocessing` 3.2（可选，未引入） | Bloom 做键帽发光；低端 GPU 可关闭；当前未装此依赖 |
 | 前端状态 | Zustand 5.1 | 只存 UI 草稿与视图状态；设备真相以 Rust runtime 快照/事件为准 |
 | 前后端桥接 | Tauri 2.13 commands / `Channel` / events | 使用 serde 类型；JS 不直接调用 hidapi 或读写 HID；30fps 预览走 Channel。ts-rs 规划未引入，TS 类型在 `web/src/api/types.ts` 手工维护 |
-| 构建工具 | Node.js 24 LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
+| 构建工具 | Node.js 26 LTS + pnpm | `.nvmrc` / `packageManager` 固定；提交 `pnpm-lock.yaml`，仅构建需要 |
 
 **兼容组合是门禁**：React 19.3 + R3F 9.8 + Drei 10.7 + Three 0.187 + Mantine 9.8 是一组，不得只升级其中一项；R3F 9.8 的 peer 是 React ≥19 <19.4，Mantine 9 要求 React ≥19.2，不要单独升到 React 19.4。M0 记录实际解析版本并跑 3D 验收；VIA 的 React 18/R3F 8 代码只能作为移植来源，不得直接接入主树。
 
