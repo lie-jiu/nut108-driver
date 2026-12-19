@@ -16,6 +16,7 @@
 | [firmware-update.md](firmware-update.md) | 内置固件的来源、同步方式与一键更新 / 还原 |
 | [verification-runbook.md](verification-runbook.md) | 真机验证流程与逐项清单 |
 | [ci-hardening.md](ci-hardening.md) | CI 加固与旁路工作流（audit / CodeQL / Dependabot）说明 |
+| [development.md](development.md) | 门禁、GUI 开发、发布构建（`custom-protocol` / `binaries/`）与 CI 发布流程 |
 | [plans/plan.md](plans/plan.md) | 决策记录（D1–D16）与里程碑口径；其他文档引用「plan.md §X」即指此文件 |
 
 ## baseline/ — 协议基线与真机验收
@@ -40,6 +41,7 @@
 
 | 资源 | 用途 |
 |---|---|
+| [images/hero.jpg](images/hero.jpg) | README 首屏截图：灯效上下文与实时回读（31 fps） |
 | [diagrams/profile-apply.svg](diagrams/profile-apply.svg) | 方案应用的单事务分阶段流程 |
 | [diagrams/write-transaction.svg](diagrams/write-transaction.svg) | 写事务状态机 |
 | [mockups/keymap.html](mockups/keymap.html) | 改键页线框（浏览器直接打开） |

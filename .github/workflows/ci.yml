@@ -11,6 +11,14 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # 发行资产名**不带版本号**：README 与 Release 正文的快速下载用
+  # `releases/latest/download/<name>` / `releases/download/<tag>/<name>` 稳定直链。
+  # 不要改回 Tauri 原生带版本的产物名；便携版只发布 zip，不再单独发布两个 exe。
+  MSI_ASSET: NUT108-Driver_x64_en-US.msi
+  ZIP_ASSET: NUT108-Driver_x64-portable.zip
+  DEB_ASSET: NUT108-Driver_amd64.deb
+  RPM_ASSET: NUT108-Driver_x86_64.rpm
+  APPIMAGE_ASSET: NUT108-Driver_amd64.AppImage
 
 # 最小权限：默认只读仓库内容；需要写入的 job（release）在 job 级单独提权。
 permissions:
@@ -391,22 +399,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          # tauri 的产物名带空格（`NUT108 Driver_0.4.0_amd64.deb`），GitHub 会把
-          # 资产名里的空格换成点，`sha256sum -c` 就对不上——统一改成连字符。
-          # （2026-12-06 在 MSI 上踩过同一条）
+          # 发行资产统一用不带版本号的固定名（见工作流顶层 env）：
+          # 1) Tauri 的产物名带版本号，且可能带空格（`NUT108 Driver_0.4.0_amd64.deb`），
+          #    GitHub 会把空格换成点，`sha256sum -c` 会对不上，统一改成连字符；
+          # 2) 去掉版本号后，`releases/latest/download/<name>` 才能始终指向最新正式版。
           shopt -s nullglob
           for file in target/release/bundle/deb/*.deb; do
-            base=$(basename "$file" | tr ' ' '-')
-            cp "$file" "out/$base"
+            cp "$file" "out/$DEB_ASSET"
           done
           for file in target/release/bundle/rpm/*.rpm; do
-            base=$(basename "$file" | tr ' ' '-')
-            cp "$file" "out/$base"
+            cp "$file" "out/$RPM_ASSET"
           done
           for file in target/release/bundle/appimage/*.AppImage; do
-            base=$(basename "$file" | sed 's/_amd64\.AppImage/_amd64.AppImage/' | tr ' ' '-')
-            cp "$file" "out/$base"
+            cp "$file" "out/$APPIMAGE_ASSET"
           done
+          test -f "out/$DEB_ASSET" || { echo "::error::缺少 $DEB_ASSET"; exit 1; }
+          test -f "out/$RPM_ASSET" || { echo "::error::缺少 $RPM_ASSET"; exit 1; }
+          test -f "out/$APPIMAGE_ASSET" || { echo "::error::缺少 $APPIMAGE_ASSET"; exit 1; }
           ls -lh out
 
       - name: 上传构建产物
@@ -522,19 +531,19 @@ jobs:
           test -f "$MSI_SRC" || { echo "::error::缺少 $MSI_SRC"; exit 1; }
           test -f "$EXE_SRC" || { echo "::error::缺少 $EXE_SRC"; exit 1; }
           test -f "$DAEMON_SRC" || { echo "::error::缺少 $DAEMON_SRC"; exit 1; }
-          # 资产名必须和 SHA256SUMS.txt 里的名字逐字节一致：GitHub 会把资产名里
-          # 的空格换成点（`NUT108 Driver_…` → `NUT108.Driver_…`），用户下载后
-          # `sha256sum -c` 会报找不到文件（2026-12-06 v0.3.3 踩到）。统一用连字符。
-          cp "$MSI_SRC" "out/NUT108-Driver_${BASE}_x64_en-US.msi"
-          cp "$EXE_SRC" "out/nut108-app_${VERSION}_x64.exe"
-          cp "$DAEMON_SRC" "out/nut108d_${VERSION}_x64.exe"
-          # 便携版打成 zip：界面进程按同目录找 `nut108d.exe`，散着下载很容易只拿一个。
+          # 发行资产用不带版本号的固定名（见顶层 env）：`releases/latest/download/<文件名>`
+          # 才是稳定直链；名字必须与 SHA256SUMS.txt 逐字节一致（GitHub 会把空格换成点，
+          # 2026-12-06 v0.3.3 踩过，统一用连字符 + 下划线）。
+          cp "$MSI_SRC" "out/$MSI_ASSET"
+          # 便携版**只发布 zip**：两个 exe 不再单独作为资产发布，只放进压缩包。
+          # 界面进程按同目录找 `nut108d.exe`，散着下载很容易只拿一个。
           mkdir -p out/portable
           cp "$EXE_SRC" out/portable/nut108-app.exe
           cp "$DAEMON_SRC" out/portable/nut108d.exe
-          powershell -NoProfile -Command "Compress-Archive -Path 'out/portable/*' -DestinationPath 'out/NUT108-Driver_${VERSION}_x64-portable.zip' -Force"
+          powershell -NoProfile -Command "Compress-Archive -Path 'out/portable/*' -DestinationPath 'out/${ZIP_ASSET}' -Force"
           rm -rf out/portable
           # 版本更新内容只写在本 Release 正文，仓库里不放 release-notes 文档。
+          DL_BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           {
             echo "# NUT108 Driver ${TAG}"
             echo
@@ -544,24 +553,35 @@ jobs:
               echo "> 预发行版：供验证，确认无误后再打无后缀 tag。"
             fi
             echo
+            echo "## 快速下载"
+            echo
+            echo "**Windows**"
+            echo
+            echo "[![MSI-x64](https://img.shields.io/badge/MSI-x64-2d7d9a?logo=windows)](${DL_BASE}/${MSI_ASSET})"
+            echo "[![Portable-x64](https://img.shields.io/badge/Portable-x64-67b7d1?logo=windows)](${DL_BASE}/${ZIP_ASSET})"
+            echo
+            echo "**Linux**"
+            echo
+            echo "[![DebPackage-x64](https://img.shields.io/badge/DebPackage-x64-FF9966?logo=debian)](${DL_BASE}/${DEB_ASSET})"
+            echo "[![RpmPackage-x64](https://img.shields.io/badge/RpmPackage-x64-F1B42F?logo=redhat)](${DL_BASE}/${RPM_ASSET})"
+            echo "[![AppImage-x64](https://img.shields.io/badge/AppImage-x64-f84e29?logo=linux)](${DL_BASE}/${APPIMAGE_ASSET})"
+            echo
+            echo "校验：[SHA256SUMS.txt](${DL_BASE}/SHA256SUMS.txt)（下载后同目录运行 \`sha256sum -c SHA256SUMS.txt\`）。资产文件名不带版本号，README 的快速下载用 \`releases/latest/download/<文件名>\`，始终指向最新正式版。"
+            echo
             echo "## 产物"
             echo
-            echo "- \`NUT108-Driver_${BASE}_x64_en-US.msi\`（安装版，含守护进程）"
-            echo "- \`NUT108-Driver_${VERSION}_x64-portable.zip\`（便携版，解压到任意目录即用）"
-            echo "- \`nut108-app_${VERSION}_x64.exe\` / \`nut108d_${VERSION}_x64.exe\`（便携版的两个文件，必须放在同一目录）"
-            echo "- \`NUT108-Driver_${VERSION}_amd64.deb\`（Debian/Ubuntu；udev 规则随包，装完即用）"
-            echo "- \`NUT108-Driver-${VERSION}-1.x86_64.rpm\`（Fedora）"
-            echo "- \`NUT108-Driver_${VERSION}_amd64.AppImage\`（免安装；udev 规则需手工装一次，首次连不上时界面会给指引）"
-            echo "- \`SHA256SUMS.txt\`（下载后运行 \`sha256sum -c SHA256SUMS.txt\`）"
+            echo "- \`${MSI_ASSET}\`（Windows 安装版，含守护进程）"
+            echo "- \`${ZIP_ASSET}\`（Windows 便携版，解压到任意目录即用，内含 \`nut108-app.exe\` 与 \`nut108d.exe\`，必须放在同一目录）"
+            echo "- \`${DEB_ASSET}\`（Debian/Ubuntu；udev 规则随包，装完即用）"
+            echo "- \`${RPM_ASSET}\`（Fedora）"
+            echo "- \`${APPIMAGE_ASSET}\`（免安装；udev 规则需手工装一次，首次连不上时界面会给指引）"
+            echo "- \`SHA256SUMS.txt\`（覆盖以上全部资产）"
             echo
             echo "MSI 每次打包哈希会变（WiX 写时间戳），以本次 \`SHA256SUMS.txt\` 为准。"
           } > out/RELEASE_NOTES.md
-          # 全平台一份 SHA256SUMS：Linux 产物按扩展名抓，Windows 侧仍按精确名。
+          # 全平台一份 SHA256SUMS：Windows 两项写固定名，Linux 产物按扩展名抓。
           (cd out && {
-            sha256sum "NUT108-Driver_${BASE}_x64_en-US.msi" \
-                      "NUT108-Driver_${VERSION}_x64-portable.zip" \
-                      "nut108-app_${VERSION}_x64.exe" \
-                      "nut108d_${VERSION}_x64.exe"
+            sha256sum "$MSI_ASSET" "$ZIP_ASSET"
             # `set -o pipefail` 下「没有匹配」会让整条管道失败，所以要显式兜住
             (ls ./*.deb ./*.rpm ./*.AppImage 2>/dev/null || true) | xargs -r sha256sum
           } > SHA256SUMS.txt)
@@ -581,7 +601,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -l out
-          SZ=$(stat -c%s out/nut108-app_*.exe)
+          # 两个 exe 已不再单独发布（只进便携 zip）；体积门禁直接量构建产物。
+          SZ=$(stat -c%s target/release/nut108-app.exe)
           echo "便携版 $((SZ / 1048576)) MB"
           if [ "$SZ" -gt $((18 * 1024 * 1024)) ]; then
             echo "::error::便携版 $((SZ / 1048576)) MB 超过 18 MB 门限：web/dist 很可能又混入了未子集化的 @fontsource 分片（应只剩 noto 子集 2 个 + fira 拉丁 6 个）"
@@ -608,12 +629,12 @@ jobs:
           working_directory: out
           files: |
             *.msi
-            *.exe
             *.zip
             *.deb
             *.rpm
             *.AppImage
             SHA256SUMS.txt
-          # Windows 三件套的存在性由「收集产物」里的 `test -f` 硬保证（缺了直接挂）；
+          # Windows 两项（MSI + 便携 zip）的存在性由「收集产物」里的 `test -f` 硬保证
+          # （缺了直接挂）；两个 exe 只进 zip，不再作为独立资产发布。
           # 这里放开是为了 Linux 资产缺失时不至于连 Windows 包都发不出去。
           fail_on_unmatched_files: false
