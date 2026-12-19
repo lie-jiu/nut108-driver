@@ -37,7 +37,7 @@ jobs:
       # Tauri 的 generate_context! 在编译期把 web/dist 打进二进制，必须先有产物
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 12.30.1
 
       - uses: actions/setup-node@v4
         with:
@@ -117,7 +117,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 12.30.1
 
       - uses: actions/setup-node@v4
         with:
@@ -175,7 +175,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 12.30.1
 
       - uses: actions/setup-node@v4
         with:
@@ -283,7 +283,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 12.30.1
 
       - uses: actions/setup-node@v4
         with:
@@ -402,7 +402,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 12.30.1
 
       - uses: actions/setup-node@v4
         with:
