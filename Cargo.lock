@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-app"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "nut108-ipc",
  "serde",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-audio"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "realfft",
  "rubato",
@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-cli"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "clap",
  "ctrlc",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-daemon"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "ksni",
  "nut108-audio",
@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-dfu"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "nusb",
  "serde",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-ipc"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "nut108-core",
  "serde",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-runtime"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "hidapi",
  "nut108-core",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "nut108-wininput"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "windows-sys 0.101.0",
 ]
