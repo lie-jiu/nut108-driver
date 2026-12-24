@@ -1,3 +1,7 @@
+overrides:
+  # @react-three/drei -> cross-env 传递依赖的 cross-spawn 存在命令注入告警（修复于 >=7.1.1）
+  cross-spawn: ^7.1.1
+
 minimumReleaseAgeExclude:
   - '@radix-ui/env-check@0.0.2'
   - '@radix-ui/number@1.1.4'
